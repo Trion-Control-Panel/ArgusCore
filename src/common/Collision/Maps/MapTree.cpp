@@ -293,11 +293,22 @@ namespace VMAP
 
     LoadResult StaticMapTree::LoadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm)
     {
+        TileLoadPlan plan;
+        LoadResult result = PrepareLoadMapTile(tileX, tileY, vm, plan);
+        ApplyLoadMapTile(tileX, tileY, plan);
+        return result;
+    }
+
+    // MP-075: everything LoadMapTile used to do except the writes to iTreeValues/iLoadedTiles, which
+    // are recorded in the plan in the same order (same partial-load behaviour on a read error)
+    LoadResult StaticMapTree::PrepareLoadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm, TileLoadPlan& plan) const
+    {
         if (iTreeValues.empty())
         {
             TC_LOG_ERROR("misc", "StaticMapTree::LoadMapTile() : tree has not been initialized [{}, {}]", tileX, tileY);
             return LoadResult::ReadFromFileFailed;
         }
+        plan.Applies = true;
         LoadResult result = LoadResult::FileNotFound;
 
         TileFileOpenResult fileResult = OpenMapTileFile(iBasePath, iMapID, tileX, tileY, vm);
@@ -345,18 +356,7 @@ namespace VMAP
                         continue;
                     }
 
-                    if (!iTreeValues[referencedVal].getWorldModel())
-                        iTreeValues[referencedVal] = ModelInstance(spawn, std::move(model));
-#ifdef VMAP_DEBUG
-                    else
-                    {
-                        if (iTreeValues[referencedVal].ID != spawn.ID)
-                            TC_LOG_DEBUG("maps", "StaticMapTree::LoadMapTile() : trying to load wrong spawn in node");
-                        else if (iTreeValues[referencedVal].name != spawn.name)
-                            TC_LOG_DEBUG("maps", "StaticMapTree::LoadMapTile() : name collision on GUID={}", spawn.ID);
-                    }
-#endif
-                    iTreeValues[referencedVal].AddTileReference();
+                    plan.Spawns.push_back({ referencedVal, std::move(spawn), std::move(model) });
                 }
                 else
                 {
@@ -364,26 +364,60 @@ namespace VMAP
                     result = LoadResult::ReadFromFileFailed;
                 }
             }
-            iLoadedTiles[packTileID(tileX, tileY)] = true;
+            plan.TileFileFound = true;
         }
         else
-            iLoadedTiles[packTileID(tileX, tileY)] = false;
+            plan.TileFileFound = false;
+
+        return result;
+    }
+
+    void StaticMapTree::ApplyLoadMapTile(uint32 tileX, uint32 tileY, TileLoadPlan& plan)
+    {
+        if (!plan.Applies)
+            return;
+
+        for (TileLoadPlan::Spawn& spawn : plan.Spawns)
+        {
+            // a model not taken here (node already loaded by another tile) stays in the plan and is released by the caller
+            if (!iTreeValues[spawn.ReferencedVal].getWorldModel())
+                iTreeValues[spawn.ReferencedVal] = ModelInstance(spawn.Data, std::move(spawn.Model));
+#ifdef VMAP_DEBUG
+            else
+            {
+                if (iTreeValues[spawn.ReferencedVal].ID != spawn.Data.ID)
+                    TC_LOG_DEBUG("maps", "StaticMapTree::LoadMapTile() : trying to load wrong spawn in node");
+                else if (iTreeValues[spawn.ReferencedVal].name != spawn.Data.name)
+                    TC_LOG_DEBUG("maps", "StaticMapTree::LoadMapTile() : name collision on GUID={}", spawn.Data.ID);
+            }
+#endif
+            iTreeValues[spawn.ReferencedVal].AddTileReference();
+        }
+        iLoadedTiles[packTileID(tileX, tileY)] = plan.TileFileFound;
         TC_METRIC_EVENT("map_events", "LoadMapTile",
             "Map: " + std::to_string(iMapID) + " TileX: " + std::to_string(tileX) + " TileY: " + std::to_string(tileY));
-        return result;
     }
 
     //=========================================================
 
     void StaticMapTree::UnloadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm)
     {
+        TileUnloadPlan plan;
+        PrepareUnloadMapTile(tileX, tileY, vm, plan);
+        ApplyUnloadMapTile(tileX, tileY, plan);
+    }
+
+    // MP-075: the file reading half of UnloadMapTile; the node list is applied in the same order
+    void StaticMapTree::PrepareUnloadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm, TileUnloadPlan& plan) const
+    {
         uint32 tileID = packTileID(tileX, tileY);
-        loadedTileMap::iterator tile = iLoadedTiles.find(tileID);
+        loadedTileMap::const_iterator tile = iLoadedTiles.find(tileID);
         if (tile == iLoadedTiles.end())
         {
             TC_LOG_ERROR("misc", "StaticMapTree::UnloadMapTile() : trying to unload non-loaded tile - Map:{} X:{} Y:{}", iMapID, tileX, tileY);
             return;
         }
+        plan.Applies = true;
         if (tile->second) // file associated with tile
         {
             TileFileOpenResult fileResult = OpenMapTileFile(iBasePath, iMapID, tileX, tileY, vm);
@@ -424,14 +458,25 @@ namespace VMAP
                         continue;
                     }
 
-                    if (!iTreeValues[referencedNode].getWorldModel())
-                        TC_LOG_ERROR("misc", "StaticMapTree::UnloadMapTile() : trying to unload non-referenced model '{}' (ID:{})", spawn.name, spawn.ID);
-                    else if (!iTreeValues[referencedNode].RemoveTileReference())
-                        iTreeValues[referencedNode].setUnloaded();
+                    plan.Nodes.push_back({ referencedNode, std::move(spawn) });
                 }
             }
         }
-        iLoadedTiles.erase(tile);
+    }
+
+    void StaticMapTree::ApplyUnloadMapTile(uint32 tileX, uint32 tileY, TileUnloadPlan& plan)
+    {
+        if (!plan.Applies)
+            return;
+
+        for (TileUnloadPlan::Node const& node : plan.Nodes)
+        {
+            if (!iTreeValues[node.ReferencedNode].getWorldModel())
+                TC_LOG_ERROR("misc", "StaticMapTree::UnloadMapTile() : trying to unload non-referenced model '{}' (ID:{})", node.Data.name, node.Data.ID);
+            else if (!iTreeValues[node.ReferencedNode].RemoveTileReference())
+                plan.ReleasedModels.push_back(iTreeValues[node.ReferencedNode].takeModel());
+        }
+        iLoadedTiles.erase(packTileID(tileX, tileY));
         TC_METRIC_EVENT("map_events", "UnloadMapTile",
             "Map: " + std::to_string(iMapID) + " TileX: " + std::to_string(tileX) + " TileY: " + std::to_string(tileY));
     }

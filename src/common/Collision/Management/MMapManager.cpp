@@ -238,6 +238,7 @@ namespace MMAP
             return false;
 
         MMapData* mmap = loadedMMaps[meshMapId];
+        std::unique_lock<std::shared_mutex> queriesLock(mmap->NavMeshQueriesLock);
         auto [queryItr, inserted] = mmap->navMeshQueries.try_emplace(NavMeshQueryKey{ instanceMapId, instanceId, layerId, partitionId });
         if (!inserted)
         {
@@ -363,6 +364,7 @@ namespace MMAP
         }
 
         MMapData* mmap = itr->second;
+        std::unique_lock<std::shared_mutex> queriesLock(mmap->NavMeshQueriesLock);
         auto queryItr = mmap->navMeshQueries.find(NavMeshQueryKey{ instanceMapId, instanceId, layerId, partitionId });
         if (queryItr == mmap->navMeshQueries.end())
         {
@@ -401,23 +403,19 @@ namespace MMAP
         if (itr == loadedMMaps.end())
             return nullptr;
 
+        std::shared_lock<std::shared_mutex> queriesLock(itr->second->NavMeshQueriesLock);
         NavMeshQuerySet const& queries = itr->second->navMeshQueries;
         auto queryItr = queries.find(NavMeshQueryKey{ instanceMapId, instanceId, layerId, partitionId });
-
-        // MP-015 compatibility: a layer whose owner did not pass its layerId to loadMapInstance only has the
-        // layer 0 queries (shared, as before). Remove once every loader passes the layer; logged once until then.
-        if (queryItr == queries.end() && layerId)
-        {
-            queryItr = queries.find(NavMeshQueryKey{ instanceMapId, instanceId, 0, partitionId });
-
-            static std::atomic<bool> reported{ false };
-            if (queryItr != queries.end() && !reported.exchange(true))
-                TC_LOG_ERROR("maps", "MMAP:GetNavMeshQuery: mapId {:04} instanceId {} layerId {} has no dtNavMeshQuery of its own, "
-                    "sharing layer 0's (loadMapInstance was called without the layer)", instanceMapId, instanceId, layerId);
-        }
-
         if (queryItr == queries.end())
+        {
+            // MP-015: no fallback to layer 0's queries - those are in use by layer 0's own threads. A miss
+            // here on a layer copy means its Map did not pass its layer to loadMapInstance; logged once.
+            static std::atomic<bool> reported{ false };
+            if (layerId && !reported.exchange(true))
+                TC_LOG_ERROR("maps", "MMAP:GetNavMeshQuery: mapId {:04} instanceId {} layerId {} partitionId {} has no dtNavMeshQuery "
+                    "(loadMapInstance was not called with this layer), pathfinding disabled for it", instanceMapId, instanceId, layerId, partitionId);
             return nullptr;
+        }
 
         return queryItr->second.query;
     }

@@ -88,6 +88,12 @@ namespace MMAP
         // threads may share one - see NavMeshQueryKey.
         NavMeshQuerySet navMeshQueries;     // {instance, layer, partition} to query
 
+        // Guards the navMeshQueries container (not the queries themselves): unique in
+        // loadMapInstance/unloadMapInstance, which run from Map's constructor and destructor -
+        // MapManager::Update can destroy one Map while Maps it already scheduled are updating and
+        // looking queries up - and shared in GetNavMeshQuery.
+        mutable std::shared_mutex NavMeshQueriesLock;
+
         dtNavMesh* navMesh;
         MMapTileSet loadedTileRefs;        // maps [map grid coords] to [dtTile]
 
@@ -134,6 +140,9 @@ namespace MMAP
             // the returned [dtNavMeshQuery const*] is NOT threadsafe - the whole point of
             // partitionId is that two different partitions of the same instance must never be
             // handed the SAME query concurrently; each partitionId gets its own. Same for layerId (MP-015).
+            // Lifetime (MP-080): valid only until the owning Map's unloadMapInstance for that key, so a
+            // caller must not keep it beyond the current update of an object of that Map (PathGenerator
+            // resolves it again on every CalculatePath).
             dtNavMeshQuery const* GetNavMeshQuery(uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId = 0,
                 uint32 layerId = 0);
             dtNavMesh const* GetNavMesh(uint32 mapId);

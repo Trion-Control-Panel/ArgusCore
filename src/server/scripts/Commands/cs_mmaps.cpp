@@ -148,7 +148,7 @@ public:
         // Partition-scoped query (Map Partitioning design - see ARGUSCORE_FIXES.md, Phase 3) -
         // matches whichever query the player's own pathfinding would actually use.
         dtNavMeshQuery const* navmeshquery = MMAP::MMapFactory::createOrGetMMapManager()->GetNavMeshQuery(terrainMapId, player->GetMapId(),
-            player->GetInstanceId(), player->GetMap()->GetPartitionIndexForObject(player), player->GetMap()->GetWorldLayer());
+            player->GetInstanceId(), player->GetMap()->CurrentFanOutShardForThisMap().value_or(0), player->GetMap()->GetWorldLayer());
         if (!navmesh || !navmeshquery)
         {
             handler->PSendSysMessage("NavMesh not loaded for current map.");
@@ -209,7 +209,7 @@ public:
         // Partition-scoped query (Map Partitioning design - see ARGUSCORE_FIXES.md, Phase 3) -
         // matches whichever query the player's own pathfinding would actually use.
         dtNavMeshQuery const* navmeshquery = MMAP::MMapFactory::createOrGetMMapManager()->GetNavMeshQuery(terrainMapId, player->GetMapId(),
-            player->GetInstanceId(), player->GetMap()->GetPartitionIndexForObject(player), player->GetMap()->GetWorldLayer());
+            player->GetInstanceId(), player->GetMap()->CurrentFanOutShardForThisMap().value_or(0), player->GetMap()->GetWorldLayer());
         if (!navmesh || !navmeshquery)
         {
             handler->PSendSysMessage("NavMesh not loaded for current map.");
