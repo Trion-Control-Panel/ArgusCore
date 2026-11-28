@@ -23,6 +23,8 @@
 #include "ConversationAI.h"
 #include "CreatureAIImpl.h"
 #include "EventProcessor.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
 #include "GridNotifiersImpl.h"
 #include "MapUtils.h"
 #include "MotionMaster.h"
@@ -1611,6 +1613,141 @@ public:
     }
 };
 
+// Demon lords killed for "slain & power taken" objectives. On death they cast a spell whose force cast is serverside and
+// missing from the data: it makes everyone who fought them channel Taking Power on the corpse.
+void StartTakingPower(Creature* demonLord, uint32 questId, uint32 takingPowerSpellId)
+{
+    for (ObjectGuid const& tapperGuid : demonLord->GetTapList())
+    {
+        Player* player = ObjectAccessor::GetPlayer(*demonLord, tapperGuid);
+        if (!player || player->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE)
+            continue;
+
+        player->CastSpell(demonLord, takingPowerSpellId, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
+    }
+}
+
+// 210093 - Taking Power (Before We're Overrun)
+// 210105 - Taking Power (Hidden No More)
+// 210453 / 210467 - Taking Power (Stop Gul'dan!, in the Vault of the Wardens: Vengeful Retreat / Fiery Brand)
+class spell_mardum_taking_power : public SpellScript
+{
+    void PreventMissingForceCast(SpellEffIndex effIndex)
+    {
+        // The force cast is serverside and missing from the data; the aura below gives its credit
+        PreventHitDefaultEffect(effIndex);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_mardum_taking_power::PreventMissingForceCast, EFFECT_1, SPELL_EFFECT_FORCE_CAST_2);
+    }
+};
+
+template<uint32 KillCreditId>
+class spell_mardum_taking_power_aura : public AuraScript
+{
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+
+        if (Player* player = GetTarget()->ToPlayer())
+            player->KilledMonsterCredit(KillCreditId);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_mardum_taking_power_aura::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL,
+            AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+enum StopGuldanTakingPowerData
+{
+    NPC_STOP_GULDAN_POWER_KILLCREDIT    = 106241
+};
+
+enum ForgedInFireTakingPowerData
+{
+    NPC_FORGED_IN_FIRE_POWER_KILLCREDIT = 106254
+};
+
+enum BetweenUsAndFreedomTakingPowerData
+{
+    NPC_BETWEEN_US_AND_FREEDOM_POWER_KILLCREDIT = 106255
+};
+
+enum BeforeWereOverrunData
+{
+    QUEST_BEFORE_WERE_OVERRUN           = 38766,
+
+    NPC_BELIASH_POWER_KILLCREDIT        = 106003,
+
+    EVENT_BELIASH_SHADOW_BOLT_VOLLEY    = 1,
+    EVENT_BELIASH_SHADOW_RETREAT,
+
+    SPELL_BELIASH_SHADOW_BOLT_VOLLEY    = 196403,
+    SPELL_BELIASH_SHADOW_RETREAT        = 196625,
+    SPELL_BELIASH_SHADOW_RETREAT_AT     = 195402,
+    SPELL_BELIASH_TAKING_POWER          = 210093
+};
+
+// 93221 - Doom Commander Beliash
+struct npc_doom_commander_beliash : public ScriptedAI
+{
+    npc_doom_commander_beliash(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_BELIASH_SHADOW_BOLT_VOLLEY, 8s);
+        _events.ScheduleEvent(EVENT_BELIASH_SHADOW_RETREAT, 12s);
+    }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        StartTakingPower(me, QUEST_BEFORE_WERE_OVERRUN, SPELL_BELIASH_TAKING_POWER);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_BELIASH_SHADOW_BOLT_VOLLEY:
+                    DoCastSelf(SPELL_BELIASH_SHADOW_BOLT_VOLLEY);
+                    _events.ScheduleEvent(EVENT_BELIASH_SHADOW_BOLT_VOLLEY, 15s);
+                    break;
+                case EVENT_BELIASH_SHADOW_RETREAT:
+                    // Shadow Blaze (area trigger 5177) is left where he leaps from
+                    me->CastSpell(me->GetPosition(), SPELL_BELIASH_SHADOW_RETREAT_AT, true);
+                    DoCastSelf(SPELL_BELIASH_SHADOW_RETREAT);
+                    _events.ScheduleEvent(EVENT_BELIASH_SHADOW_RETREAT, 20s);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    EventMap _events;
+};
+
 enum GiveMeSightBeyondSightData
 {
     QUEST_GIVE_ME_SIGHT_BEYOND_SIGHT    = 39262,
@@ -1662,6 +1799,8 @@ enum HiddenNoMoreData
     NPC_JAYCE_CRYPTIC_HOLLOW            = 96436,
     NPC_SHIVARRA_CRYPTIC_HOLLOW         = 96504,
     NPC_ROCKSLIDE_KILLCREDIT            = 98755,
+
+    GO_ROCKSLIDE                        = 245045,
 
     SAY_JAYCE_ATTACK_ILLIDARI           = 1,
 
@@ -1825,8 +1964,19 @@ struct npc_jayce_darkweaver_cryptic_hollow_private : public ScriptedAI
             return;
 
         Player* player = me->GetDemonCreatorPlayer();
+        if (!player)
+            return;
 
-        player->KilledMonsterCredit(NPC_ROCKSLIDE_KILLCREDIT);
+        // The rocks fall away for this player only (the door's 6.7 s open animation). The credit waits until they are down,
+        // because a player with the objective done no longer sees the Rockslide, and this clone despawns before then
+        if (GameObject* rockslide = me->FindNearestGameObjectWithOptions(50.0f, { .GameObjectId = GO_ROCKSLIDE, .IgnorePhases = true }))
+            rockslide->SetGoStateFor(GO_STATE_ACTIVE, player);
+
+        player->m_Events.AddEventAtOffset([player]()
+        {
+            player->KilledMonsterCredit(NPC_ROCKSLIDE_KILLCREDIT);
+        }, 7s);
+
         Talk(SAY_JAYCE_ATTACK_ILLIDARI);
         _scheduler.Schedule(1s, [this](TaskContext /*task*/)
         {
@@ -1969,6 +2119,583 @@ CreatureAI* DemonHunterHiddenNoMoreAISelector(Creature* creature)
     return new NullCreatureAI(creature);
 };
 
+enum FelLordCazaData
+{
+    NPC_CAZA_POWER_KILLCREDIT           = 106014,
+
+    EVENT_CAZA_SWEEPING_SLASH           = 1,
+    EVENT_CAZA_FEL_INFUSION,
+
+    SPELL_CAZA_SWEEPING_SLASH           = 197002,
+    SPELL_CAZA_FEL_INFUSION             = 197180,
+    SPELL_CAZA_VIOLENT_FEL_ENERGY       = 196989,
+    SPELL_CAZA_TAKING_POWER             = 210105
+};
+
+// 96441 - Fel Lord Caza
+struct npc_fel_lord_caza : public ScriptedAI
+{
+    npc_fel_lord_caza(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_CAZA_SWEEPING_SLASH, 6s);
+        _events.ScheduleEvent(EVENT_CAZA_FEL_INFUSION, 12s);
+    }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        StartTakingPower(me, QUEST_HIDDEN_NO_MORE, SPELL_CAZA_TAKING_POWER);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_CAZA_SWEEPING_SLASH:
+                    DoCastVictim(SPELL_CAZA_SWEEPING_SLASH);
+                    _events.ScheduleEvent(EVENT_CAZA_SWEEPING_SLASH, 10s);
+                    break;
+                case EVENT_CAZA_FEL_INFUSION:
+                    DoCastSelf(SPELL_CAZA_FEL_INFUSION);
+                    _events.ScheduleEvent(EVENT_CAZA_FEL_INFUSION, 20s);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    EventMap _events;
+};
+
+// 197181 - Fel Infusion
+class spell_mardum_caza_fel_infusion : public SpellScript
+{
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        // The effect is serverside; the description says the infused axe deals Violent Fel Energy, so hit whoever stands where the fel lands
+        WorldLocation const* dest = GetHitDest();
+        if (!dest)
+            return;
+
+        Unit* caster = GetCaster();
+        std::list<Player*> players;
+        caster->GetPlayerListInGrid(players, 30.0f);
+        for (Player* player : players)
+            if (player->GetExactDist2d(dest) <= 3.0f && caster->IsValidAttackTarget(player))
+                caster->CastSpell(player, SPELL_CAZA_VIOLENT_FEL_ENERGY, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_mardum_caza_fel_infusion::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// Illidari and the demons they hold off: in Cryptic Hollow (spawns with StringId CrypticHollowSquad), in Tyranna's
+// command chamber (FelHammerCommandChamber), and in the Vault of the Wardens' Illidari Ward (IllidariWardSquad). Each
+// fights the nearest enemy that shares its spawn StringId.
+struct npc_mardum_squad_fighter : public ScriptedAI
+{
+    npc_mardum_squad_fighter(Creature* creature) : ScriptedAI(creature), _findOpponentTimer(0s) { }
+
+    void Reset() override
+    {
+        // Busy with the squad fight, so the player is left alone unless they join in
+        me->SetReactState(REACT_DEFENSIVE);
+        _findOpponentTimer = 2s;
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo = nullptr*/) override
+    {
+        // The squad fights never end on their own: damage from other creatures stops at 30% health
+        if (!attacker || attacker->IsControlledByPlayer() || !me->HealthBelowPctDamaged(30, damage))
+            return;
+
+        uint64 floorHealth = me->CountPctFromMaxHealth(30);
+        damage = me->GetHealth() > floorHealth ? uint32(me->GetHealth() - floorHealth) : 0;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (UpdateVictim())
+            return;
+
+        if (me->IsInEvadeMode())
+            return;
+
+        _findOpponentTimer -= Milliseconds(diff);
+        if (_findOpponentTimer > 0s)
+            return;
+
+        _findOpponentTimer = 3s;
+        if (Creature* opponent = FindOpponent())
+            AttackStart(opponent);
+    }
+
+private:
+    Creature* FindOpponent() const
+    {
+        std::string_view squad = me->GetStringId(StringIdType::Spawn);
+        if (squad.empty())
+            return nullptr;
+
+        std::list<Creature*> fighters;
+        me->GetCreatureListWithOptionsInGrid(fighters, 15.0f, { .StringId = squad, .IsAlive = FindCreatureAliveState::EffectivelyAlive });
+        fighters.remove_if([this](Creature const* fighter) { return !me->IsValidAttackTarget(fighter); });
+        if (fighters.empty())
+            return nullptr;
+
+        fighters.sort(Trinity::ObjectDistanceOrderPred(me));
+        return fighters.front();
+    }
+
+    Milliseconds _findOpponentTimer;
+};
+
+enum ProlificaData
+{
+    SAY_PROLIFICA_AGGRO                     = 0,
+    SAY_PROLIFICA_MINIONS                   = 1,
+
+    GO_PROLIFICA_TOME                       = 245169,
+
+    POINT_PROLIFICA_RISE                    = 1,
+
+    EVENT_PROLIFICA_GASEOUS_BREATH          = 1,
+    EVENT_PROLIFICA_FEL_GEYSER,
+    EVENT_PROLIFICA_FEL_GEYSER_ERUPTION,
+
+    SPELL_PROLIFICA_GASEOUS_BREATH          = 197240,
+    SPELL_PROLIFICA_FEL_GEYSER_ERUPTION     = 188000
+};
+
+// She waits below the floor of her fel pool, where the client does not draw her, and rises out of it once a player
+// comes near; she fights hovering over the pool (spawn has CREATURE_STATIC_FLAG_FLOATING)
+static constexpr float ProlificaRiseRange = 20.0f;
+static constexpr float ProlificaRiseHeight = 5.7f;
+static constexpr uint8 ProlificaFelGeyserEruptions = 3;
+
+// 98986 - Prolifica
+struct npc_prolifica : public ScriptedAI
+{
+    npc_prolifica(Creature* creature) : ScriptedAI(creature), _tomeSpawnId(0), _rising(false), _eruptions(0), _calledMinions(false) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _calledMinions = false;
+
+        // Back down in the pool, out of reach until she rises again
+        _rising = false;
+        me->SetControlled(false, UNIT_STATE_ROOT);
+        me->SetReactState(REACT_PASSIVE);
+        me->SetImmuneToPC(true);
+        me->SetUninteractible(true);
+
+        // The tome is back once she leaves combat
+        if (_tomeSpawnId)
+            me->GetMap()->Respawn(SPAWN_TYPE_GAMEOBJECT, _tomeSpawnId);
+        _tomeSpawnId = 0;
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (_rising)
+        {
+            ScriptedAI::MoveInLineOfSight(who);
+            return;
+        }
+
+        if (!who->IsPlayer() || me->IsEngaged() || me->GetExactDist2d(who) > ProlificaRiseRange)
+            return;
+
+        _rising = true;
+        _riseTargetGUID = who->GetGUID();
+        Talk(SAY_PROLIFICA_AGGRO, who);
+
+        Position risePos = me->GetHomePosition();
+        risePos.m_positionZ += ProlificaRiseHeight;
+        me->GetMotionMaster()->MovePoint(POINT_PROLIFICA_RISE, risePos, false);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE || id != POINT_PROLIFICA_RISE)
+            return;
+
+        // She fights from above her pool and never leaves it
+        me->SetControlled(true, UNIT_STATE_ROOT);
+        me->SetUninteractible(false);
+        me->SetImmuneToPC(false);
+        me->SetReactState(REACT_AGGRESSIVE);
+
+        if (Unit* target = ObjectAccessor::GetUnit(*me, _riseTargetGUID))
+            if (me->IsValidAttackTarget(target))
+                AttackStart(target);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_PROLIFICA_GASEOUS_BREATH, 6s);
+        _events.ScheduleEvent(EVENT_PROLIFICA_FEL_GEYSER, 12s);
+
+        // The tome is gone for the fight; if she dies it comes back with her
+        if (GameObject* tome = me->FindNearestGameObject(GO_PROLIFICA_TOME, 40.0f))
+        {
+            _tomeSpawnId = tome->GetSpawnId();
+            tome->DespawnOrUnsummon(0s, Seconds(me->GetRespawnDelay()));
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_PROLIFICA_GASEOUS_BREATH:
+                    // Leaves a Gaseous Cloud and spawns her imps where it lands
+                    if (!_calledMinions)
+                    {
+                        Talk(SAY_PROLIFICA_MINIONS);
+                        _calledMinions = true;
+                    }
+                    DoCastVictim(SPELL_PROLIFICA_GASEOUS_BREATH);
+                    _events.ScheduleEvent(EVENT_PROLIFICA_GASEOUS_BREATH, 18s);
+                    break;
+                case EVENT_PROLIFICA_FEL_GEYSER:
+                    _eruptions = 0;
+                    _events.ScheduleEvent(EVENT_PROLIFICA_FEL_GEYSER_ERUPTION, 0s);
+                    _events.ScheduleEvent(EVENT_PROLIFICA_FEL_GEYSER, 20s);
+                    break;
+                case EVENT_PROLIFICA_FEL_GEYSER_ERUPTION:
+                    // Fel Geyser (197217) erupts the cave's geysers through a spell that is missing from the data, and
+                    // no geysers are spawned; a fel geyser (188000, picked in game) erupts around her target
+                    // instead. Her own Fel Explosion (197222) shows nothing unless it hits.
+                    if (Unit* victim = me->GetVictim())
+                        me->CastSpell(victim->GetRandomNearPosition(9.0f), SPELL_PROLIFICA_FEL_GEYSER_ERUPTION);
+                    if (++_eruptions < ProlificaFelGeyserEruptions)
+                        _events.ScheduleEvent(EVENT_PROLIFICA_FEL_GEYSER_ERUPTION, 1500ms);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    EventMap _events;
+    ObjectGuid::LowType _tomeSpawnId;
+    ObjectGuid _riseTargetGUID;
+    bool _rising;
+    uint8 _eruptions;
+    bool _calledMinions;
+};
+
+enum StopTheBombardmentData
+{
+    QUEST_STOP_THE_BOMBARDMENT                  = 38727,
+
+    GO_ILLIDARI_BANNER_DOOM_FORTRESS            = 243965,
+    GO_ILLIDARI_BANNER_FORGE_OF_CORRUPTION      = 243967,
+    GO_ILLIDARI_BANNER_SOUL_ENGINE              = 243968,
+
+    NPC_BROKEN_TROOP                            = 96768,
+    NPC_SHIVAN_TROOP                            = 93764,
+    NPC_NAGA_TROOP                              = 96767,
+
+    POINT_BOMBARDMENT_TROOP_CHARGE              = 1
+};
+
+struct BombardmentSite
+{
+    uint32 BannerCredit;
+    uint32 BannerObjective;
+    uint32 Devastator;
+    uint32 DevastatorObjective;
+    uint32 Troop;
+};
+
+// The captains briefed in Orders for Your Captains send their forces: Gaardoun's Broken, Malevolence's Shivan, S'theno's naga
+std::unordered_map<uint32, BombardmentSite> const BombardmentSites =
+{
+    { GO_ILLIDARI_BANNER_DOOM_FORTRESS,         { 96734, 279861, 96732, 279862, NPC_BROKEN_TROOP } },
+    { GO_ILLIDARI_BANNER_FORGE_OF_CORRUPTION,   { 96733, 279863, 96731, 279864, NPC_SHIVAN_TROOP } },
+    { GO_ILLIDARI_BANNER_SOUL_ENGINE,           { 96692, 278669, 93762, 279857, NPC_NAGA_TROOP } }
+};
+
+// 243965, 243967, 243968 - Illidari Banner
+struct go_stop_the_bombardment_illidari_banner : public GameObjectAI
+{
+    go_stop_the_bombardment_illidari_banner(GameObject* go) : GameObjectAI(go) { }
+
+    bool OnGossipHello(Player* player) override
+    {
+        // The banners' use spells (191480, 191519, 191520) are serverside and missing from the data, so the event is scripted here
+        auto site = BombardmentSites.find(me->GetEntry());
+        if (site == BombardmentSites.end() || player->GetQuestStatus(QUEST_STOP_THE_BOMBARDMENT) != QUEST_STATUS_INCOMPLETE
+            || player->IsQuestObjectiveComplete(QUEST_STOP_THE_BOMBARDMENT, site->second.BannerObjective))
+            return true;
+
+        player->KilledMonsterCredit(site->second.BannerCredit);
+
+        Creature* devastator = me->FindNearestCreatureWithOptions(80.0f, { .CreatureId = site->second.Devastator, .IgnorePhases = true });
+        for (uint8 i = 0; i < 5; ++i)
+        {
+            Position spawnPos = me->GetNearPosition(3.0f, float(M_PI) / 2.5f * i);
+            TempSummon* troop = player->SummonCreature(site->second.Troop, spawnPos, TEMPSUMMON_TIMED_DESPAWN, 25s, 0, 0, player->GetGUID());
+            if (!troop || !devastator)
+                continue;
+
+            troop->SetEmoteState(EMOTE_STATE_ATTACK1H);
+            troop->GetMotionMaster()->MovePoint(POINT_BOMBARDMENT_TROOP_CHARGE, devastator->GetNearPosition(6.0f + frand(0.0f, 4.0f), frand(0.0f,
+                2 * float(M_PI))));
+        }
+
+        // The troops wreck the devastator; once its objective is done the player no longer sees it
+        player->m_Events.AddEventAtOffset([player, devastatorCredit = site->second.Devastator]()
+        {
+            player->KilledMonsterCredit(devastatorCredit);
+        }, 8s);
+        return true;
+    }
+};
+
+enum FelSecretsData
+{
+    QUEST_FEL_SECRETS                               = 40051,
+
+    PLAYERCHOICE_RESPONSE_FEL_SECRETS_HAVOC         = 2311,
+    PLAYERCHOICE_RESPONSE_FEL_SECRETS_VENGEANCE     = 2312,
+
+    SPELL_FEL_SECRETS_HAVOC_SPEC_CHOSEN             = 194939,
+    SPELL_FEL_SECRETS_VENGEANCE_SPEC_CHOSEN         = 194940
+};
+
+// 231 - Fel Secrets: Choice - Havoc/Vengeance
+class playerchoice_fel_secrets : public PlayerChoiceScript
+{
+public:
+    playerchoice_fel_secrets() : PlayerChoiceScript("playerchoice_fel_secrets") { }
+
+    void OnResponse(WorldObject* /*object*/, Player* player, PlayerChoice const* /*choice*/, PlayerChoiceResponse const* response) override
+    {
+        // The tome is consumed by the first pick; a late click on it must not pick the other spec as well
+        if (player->GetQuestStatus(QUEST_FEL_SECRETS) != QUEST_STATUS_INCOMPLETE)
+            return;
+
+        // Each gives the Fel Secrets credit and completes the tracking quest that decides which quest Kayn offers next
+        if (response->ResponseId == PLAYERCHOICE_RESPONSE_FEL_SECRETS_HAVOC)
+            player->CastSpell(player, SPELL_FEL_SECRETS_HAVOC_SPEC_CHOSEN, CastSpellExtraArgsInit{ .TriggerFlags = TRIGGERED_FULL_MASK });
+        else if (response->ResponseId == PLAYERCHOICE_RESPONSE_FEL_SECRETS_VENGEANCE)
+            player->CastSpell(player, SPELL_FEL_SECRETS_VENGEANCE_SPEC_CHOSEN, CastSpellExtraArgsInit{ .TriggerFlags = TRIGGERED_FULL_MASK });
+    }
+};
+
+enum TheKeystoneData
+{
+    SAY_TYRANNA_INTRO                       = 0,
+    SAY_TYRANNA_KEYSTONE                    = 1,
+    SAY_TYRANNA_QUEENS_BITE                 = 2,
+    SAY_TYRANNA_INTO_THE_SHADOWS            = 3,
+    SAY_TYRANNA_DEATH                       = 4,
+
+    SAY_KAYN_GRAB_THE_KEYSTONE              = 0,
+
+    NPC_KAYN_SUNFURY_COMMAND_CHAMBER        = 97244,
+
+    EVENT_TYRANNA_QUEENS_BITE               = 1,
+    EVENT_TYRANNA_BROOD_SWARM,
+
+    SPELL_TYRANNA_INTO_THE_SHADOWS          = 197414,
+    SPELL_TYRANNA_QUEENS_BITE               = 197486,
+    SPELL_TYRANNA_BROOD_SWARM               = 197627
+};
+
+static constexpr float TyrannaIntroRange = 30.0f;
+// Kayn's group cannot kill her before a demon hunter joins in
+static constexpr uint8 TyrannaIllidariDamageFloorPct = 60;
+static constexpr uint8 TyrannaIntoTheShadowsPct = 50;
+
+// 93802 - Brood Queen Tyranna
+// Already fighting Kayn, Jace and Allari when the player arrives (all spawned with StringId FelHammerCommandChamber)
+struct npc_brood_queen_tyranna : public ScriptedAI
+{
+    npc_brood_queen_tyranna(Creature* creature) : ScriptedAI(creature), _findOpponentTimer(0s), _introDone(false), _wentIntoTheShadows(false) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _findOpponentTimer = 2s;
+        _wentIntoTheShadows = false;
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_TYRANNA_QUEENS_BITE, 6s, 9s);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (!_introDone && who->IsPlayer() && me->IsWithinDist(who, TyrannaIntroRange) && me->IsValidAttackTarget(who))
+        {
+            _introDone = true;
+            Talk(SAY_TYRANNA_INTRO, who);
+            // Said while she keeps fighting, so not on her combat events
+            me->m_Events.AddEventAtOffset([this] { Talk(SAY_TYRANNA_KEYSTONE); }, 5s);
+        }
+
+        ScriptedAI::MoveInLineOfSight(who);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo = nullptr*/) override
+    {
+        if (!_wentIntoTheShadows && me->HealthBelowPctDamaged(TyrannaIntoTheShadowsPct, damage) && attacker && attacker->IsControlledByPlayer())
+        {
+            _wentIntoTheShadows = true;
+            Talk(SAY_TYRANNA_INTO_THE_SHADOWS);
+            DoCastSelf(SPELL_TYRANNA_INTO_THE_SHADOWS);
+            _events.ScheduleEvent(EVENT_TYRANNA_BROOD_SWARM, 2s);
+        }
+
+        if (!attacker || attacker->IsControlledByPlayer() || !me->HealthBelowPctDamaged(TyrannaIllidariDamageFloorPct, damage))
+            return;
+
+        uint64 floorHealth = me->CountPctFromMaxHealth(TyrannaIllidariDamageFloorPct);
+        damage = me->GetHealth() > floorHealth ? uint32(me->GetHealth() - floorHealth) : 0;
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        Talk(SAY_TYRANNA_DEATH);
+        if (Creature* kayn = me->FindNearestCreature(NPC_KAYN_SUNFURY_COMMAND_CHAMBER, 40.0f))
+            kayn->AI()->Talk(SAY_KAYN_GRAB_THE_KEYSTONE);
+
+        // Fresh lines for whoever comes after her respawn
+        _introDone = false;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+        {
+            if (me->IsInEvadeMode())
+                return;
+
+            _findOpponentTimer -= Milliseconds(diff);
+            if (_findOpponentTimer > 0s)
+                return;
+
+            _findOpponentTimer = 3s;
+            if (Creature* opponent = FindOpponent())
+                AttackStart(opponent);
+            return;
+        }
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_TYRANNA_QUEENS_BITE:
+                    // Spell target conditions limit the bite to the Illidari fighting her
+                    if (me->CastSpell(nullptr, SPELL_TYRANNA_QUEENS_BITE) == SPELL_CAST_OK)
+                        Talk(SAY_TYRANNA_QUEENS_BITE);
+                    _events.Repeat(14s, 18s);
+                    break;
+                case EVENT_TYRANNA_BROOD_SWARM:
+                    // Her swarm keeps biting while she hides
+                    if (me->HasAura(SPELL_TYRANNA_INTO_THE_SHADOWS))
+                    {
+                        DoCastSelf(SPELL_TYRANNA_BROOD_SWARM, CastSpellExtraArgsInit{ .TriggerFlags = TRIGGERED_FULL_MASK });
+                        _events.Repeat(3s);
+                    }
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+    }
+
+private:
+    Creature* FindOpponent() const
+    {
+        std::string_view squad = me->GetStringId(StringIdType::Spawn);
+        if (squad.empty())
+            return nullptr;
+
+        std::list<Creature*> fighters;
+        me->GetCreatureListWithOptionsInGrid(fighters, 15.0f, { .StringId = squad, .IsAlive = FindCreatureAliveState::EffectivelyAlive });
+        fighters.remove_if([this](Creature const* fighter) { return !me->IsValidAttackTarget(fighter); });
+        if (fighters.empty())
+            return nullptr;
+
+        fighters.sort(Trinity::ObjectDistanceOrderPred(me));
+        return fighters.front();
+    }
+
+    EventMap _events;
+    Milliseconds _findOpponentTimer;
+    bool _introDone;
+    bool _wentIntoTheShadows;
+};
+
+enum ReturnToTheBlackTempleData
+{
+    MOVIE_RETURN_TO_THE_BLACK_TEMPLE            = 471,
+
+    SPELL_RETURN_TO_THE_BLACK_TEMPLE_TELEPORT   = 192141
+};
+
+// The quest's reward spell (192140) plays the cinematic of the Illidari's return to the Black Temple, which ends with
+// them imprisoned: the player wakes in the Vault of the Wardens (192141 also binds their hearthstone there)
+class player_return_to_the_black_temple : public PlayerScript
+{
+public:
+    player_return_to_the_black_temple() : PlayerScript("player_return_to_the_black_temple") { }
+
+    void OnMovieComplete(Player* player, uint32 movieId) override
+    {
+        if (movieId != MOVIE_RETURN_TO_THE_BLACK_TEMPLE)
+            return;
+
+        player->CastSpell(player, SPELL_RETURN_TO_THE_BLACK_TEMPLE_TELEPORT, true);
+    }
+};
+
 void AddSC_zone_mardum()
 {
     // Creature
@@ -1981,6 +2708,14 @@ void AddSC_zone_mardum()
     RegisterCreatureAI(npc_illidari_fighting_invasion_begins);
     RegisterCreatureAI(npc_inquisitor_baleful_molten_shore);
     RegisterCreatureAI(npc_baleful_beaming_eye);
+    RegisterCreatureAI(npc_doom_commander_beliash);
+    RegisterCreatureAI(npc_fel_lord_caza);
+    RegisterCreatureAI(npc_mardum_squad_fighter);
+    RegisterCreatureAI(npc_brood_queen_tyranna);
+    RegisterCreatureAI(npc_prolifica);
+
+    // GameObject
+    RegisterGameObjectAI(go_stop_the_bombardment_illidari_banner);
     RegisterCreatureAI(npc_sevis_brightflame_shivarra_gateway);
 
     // AISelector
@@ -2014,6 +2749,10 @@ void AddSC_zone_mardum()
     // Quests
     new quest_enter_the_illidari_shivarra();
     new quest_hidden_no_more();
+    new playerchoice_fel_secrets();
+
+    // Player
+    new player_return_to_the_black_temple();
 
     // Spells
     RegisterSpellScript(spell_demon_hunter_intro_aura);
@@ -2022,6 +2761,17 @@ void AddSC_zone_mardum()
     RegisterSpellScript(spell_mardum_coloss_infernal_smash_selector);
     RegisterSpellScript(spell_mardum_baleful_beaming_gaze_selector);
     RegisterSpellScript(spell_give_me_sight_beyond_sight_periodic);
+    RegisterSpellAndAuraScriptPairWithArgs(spell_mardum_taking_power, spell_mardum_taking_power_aura<NPC_BELIASH_POWER_KILLCREDIT>,
+        "spell_before_were_overrun_taking_power");
+    RegisterSpellAndAuraScriptPairWithArgs(spell_mardum_taking_power, spell_mardum_taking_power_aura<NPC_CAZA_POWER_KILLCREDIT>,
+        "spell_hidden_no_more_taking_power");
+    RegisterSpellAndAuraScriptPairWithArgs(spell_mardum_taking_power, spell_mardum_taking_power_aura<NPC_STOP_GULDAN_POWER_KILLCREDIT>,
+        "spell_stop_guldan_taking_power");
+    RegisterSpellAndAuraScriptPairWithArgs(spell_mardum_taking_power, spell_mardum_taking_power_aura<NPC_FORGED_IN_FIRE_POWER_KILLCREDIT>,
+        "spell_forged_in_fire_taking_power");
+    RegisterSpellAndAuraScriptPairWithArgs(spell_mardum_taking_power, spell_mardum_taking_power_aura<NPC_BETWEEN_US_AND_FREEDOM_POWER_KILLCREDIT>,
+        "spell_between_us_and_freedom_taking_power");
+    RegisterSpellScript(spell_mardum_caza_fel_infusion);
     RegisterSpellScriptWithArgs(spell_freed_killcredit_set_them_free<NPC_CYANA_NIGHTGLAIVE_FREED>, "spell_cyana_nightglaive_killcredit_set_them_free");
     RegisterSpellScriptWithArgs(spell_freed_killcredit_set_them_free<NPC_IZAL_WHITEMOON_FREED>, "spell_izal_whitemoon_killcredit_set_them_free");
     RegisterSpellScriptWithArgs(spell_freed_killcredit_set_them_free<NPC_BELATH_DAWNBLADE_FREED>, "spell_belath_dawnblade_killcredit_set_them_free");
