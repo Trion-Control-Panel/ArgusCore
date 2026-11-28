@@ -53,6 +53,9 @@ class TC_GAME_API Totem final : public Minion
         bool IsImmunedToSpellEffect(SpellInfo const* spellInfo, SpellEffectInfo const& spellEffectInfo, WorldObject const* caster, bool requireImmunityPurgesEffectAttribute = false) const override;
 
     protected:
+        // Map Partitioning (MP-044): does UnSummon touch a unit owned by another shard's thread
+        bool IsUnSummonUnsafeForCurrentThread() const;
+
         TotemType m_type;
         Milliseconds m_duration;
 };

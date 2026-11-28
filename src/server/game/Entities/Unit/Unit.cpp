@@ -92,6 +92,11 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <mutex>
 #include <queue>
 #include <sstream>
 #include <cmath>
@@ -204,6 +209,13 @@ DamageInfo::DamageInfo(SpellNonMeleeDamage const& spellNonMeleeDamage, DamageEff
         m_hitMask |= PROC_HIT_ABSORB;
 }
 
+DamageInfo::DamageInfo(DamageInfo const& other, Unit* attacker, Unit* victim)
+    : m_attacker(attacker), m_victim(victim), m_damage(other.m_damage), m_spellInfo(other.m_spellInfo), m_schoolMask(other.m_schoolMask),
+    m_damageType(other.m_damageType), m_attackType(other.m_attackType), m_absorb(other.m_absorb), m_resist(other.m_resist), m_block(other.m_block),
+    m_hitMask(other.m_hitMask)
+{
+}
+
 void DamageInfo::ModifyDamage(int32 amount)
 {
     amount = std::max(amount, -static_cast<int32>(GetDamage()));
@@ -250,6 +262,12 @@ ProcFlagsHit DamageInfo::GetHitMask() const
 
 HealInfo::HealInfo(Unit* healer, Unit* target, uint32 heal, SpellInfo const* spellInfo, SpellSchoolMask schoolMask)
     : _healer(healer), _target(target), _heal(heal), _originalHeal(heal), _effectiveHeal(0), _absorb(0), _spellInfo(spellInfo), _schoolMask(schoolMask), _hitMask(0)
+{
+}
+
+HealInfo::HealInfo(HealInfo const& other, Unit* healer, Unit* target)
+    : _healer(healer), _target(target), _heal(other._heal), _originalHeal(other._originalHeal), _effectiveHeal(other._effectiveHeal), _absorb(other._absorb),
+    _spellInfo(other._spellInfo), _schoolMask(other._schoolMask), _hitMask(other._hitMask)
 {
 }
 
@@ -400,6 +418,7 @@ Unit::~Unit()
 
     m_Events.KillAllEvents(true);
 
+    m_heldRemovedAuras.clear(); // MP-002: nothing may outlive us, the pending replay only compares addresses
     _DeleteRemovedAuras();
 
     ASSERT(!m_duringRemoveFromWorld);
@@ -2892,6 +2911,22 @@ float Unit::GetUnitCriticalChanceAgainst(WeaponAttackType attackType, Unit const
 
 void Unit::_DeleteRemovedAuras()
 {
+    // MP-002: a held aura is still listed in its caster's GetSingleCastAuras() until the map barrier
+    if (!m_heldRemovedAuras.empty())
+    {
+        m_removedAuras.remove_if([this](Aura* aura)
+        {
+            if (std::find(m_heldRemovedAuras.begin(), m_heldRemovedAuras.end(), aura) != m_heldRemovedAuras.end())
+                return false;
+
+            delete aura;
+            return true;
+        });
+
+        m_removedAurasCount = 0;
+        return;
+    }
+
     while (!m_removedAuras.empty())
     {
         delete m_removedAuras.front();
@@ -3774,38 +3809,25 @@ void Unit::RemoveOwnedAura(AuraMap::iterator& i, AuraRemoveMode removeMode)
     // Unregister single target aura
     if (aura->IsSingleTarget())
     {
-        // Cross-partition guard (Stage 7 recheck fix, ARGUSCORE_FIXES.md) -
-        // Aura::UnregisterSingleTarget erases `aura` from its CASTER's own GetSingleCastAuras()
-        // std::list, a real cross-unit write executing on `this` (the aura's owner)'s thread.
-        // Symmetric counterpart of the already-guarded insert side (Piece 6b,
-        // Unit::_AddAura) - missed by the Stage 5c aura-removal audit because every OTHER
-        // cross-unit reach on this path funnels through Aura::_UnapplyForTarget (fixed then), but
-        // this one doesn't go through that function at all. GetWeakPtr() capture matches every
-        // other Aura capture in this guard pattern - an Aura mid-removal (m_isRemoved already true
-        // by the time a deferred replay could run) is a normal, expected state to observe, not a
-        // dangling one.
+        // Cross-partition guard - Aura::UnregisterSingleTarget erases `aura` from its CASTER's own
+        // GetSingleCastAuras() list, so it is only deferred when the caster is the unsafe side.
+        // MP-002: _Remove() below expires every weak ptr, so the replay knows the aura by address only
+        // (never dereferenced) and the aura is held allocated while the caster's list still points at it.
         Unit* caster = aura->GetCaster();
-        if (caster && caster != this)
+        Map* map = caster && caster != this ? FindMap() : nullptr;
+        if (map && map->IsUnsafeForCurrentThreadToTouch(caster))
         {
-            if (Map* map = GetMap(); map->IsUnsafeForCurrentThreadToTouch(this) || map->IsUnsafeForCurrentThreadToTouch(caster))
+            m_heldRemovedAuras.push_back(aura);
+            aura->SetIsSingleTarget(false);
+            map->AddFarSpellCallback([auraKey = aura, ownerGuid = GetGUID(), casterGuid = caster->GetGUID()](Map* map)
             {
-                Trinity::unique_weak_ptr<Aura> auraWeak = aura->GetWeakPtr();
-                ObjectGuid casterGuid = caster->GetGUID();
-                map->AddFarSpellCallback([auraWeak, casterGuid](Map* map)
-                {
-                    Trinity::unique_strong_ref_ptr<Aura> aura = auraWeak.lock();
-                    if (!aura || !aura->IsSingleTarget())
-                        return;
+                if (Unit* caster = ObjectAccessor::GetUnit(map, casterGuid))
+                    Trinity::Containers::Lists::RemoveUnique(caster->GetSingleCastAuras(), auraKey);
 
-                    Unit* caster = ObjectAccessor::GetUnit(map, casterGuid);
-                    if (!caster || !caster->IsInWorld())
-                        return;
-
-                    aura->UnregisterSingleTarget();
-                });
-            }
-            else
-                aura->UnregisterSingleTarget();
+                // an owner that is gone has already deleted the aura in its destructor
+                if (Unit* owner = ObjectAccessor::GetUnit(map, ownerGuid))
+                    std::erase(owner->m_heldRemovedAuras, auraKey);
+            });
         }
         else
             aura->UnregisterSingleTarget();
@@ -4286,7 +4308,8 @@ void Unit::RemoveNotOwnSingleTargetAuras(bool onPhaseChange /*= false*/)
     for (AuraList::iterator iter = scAuras.begin(); iter != scAuras.end();)
     {
         Aura* aura = *iter;
-        if (aura->GetUnitOwner() != this && (!onPhaseChange || !aura->GetUnitOwner()->InSamePhase(this)))
+        // MP-002: an already removed aura stays listed until the barrier when its unregistration was deferred
+        if (!aura->IsRemoved() && aura->GetUnitOwner() != this && (!onPhaseChange || !aura->GetUnitOwner()->InSamePhase(this)))
         {
             aura->Remove();
             iter = scAuras.begin();
@@ -5662,6 +5685,75 @@ void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage const* log)
         return;
     }
 
+    // MP-010: the proc pass writes both units and their proc handlers reach each other, so with an unsafe actor or
+    // target all of it runs at the map barrier. Infos are copied; the Spell is only held weakly and may be gone by then.
+    if (Unit const* anchor = actionTarget ? actionTarget : actor)
+    {
+        Map* map = anchor->FindMap();
+        if (map && map->CurrentFanOutShardForThisMap())
+        {
+            auto isUnsafe = [map](Unit const* unit) { return unit && unit->FindMap() == map && map->IsUnsafeForCurrentThreadToTouch(unit); };
+            if (isUnsafe(actor) || isUnsafe(actionTarget))
+            {
+                auto guidOf = [](Unit const* unit) { return unit ? unit->GetGUID() : ObjectGuid::Empty; };
+                Optional<DamageInfo> damageCopy;
+                if (damageInfo)
+                    damageCopy.emplace(*damageInfo);
+                Optional<HealInfo> healCopy;
+                if (healInfo)
+                    healCopy.emplace(*healInfo);
+                Trinity::unique_weak_ptr<Spell> spellWeak;
+                if (spell)
+                    spellWeak = spell->GetWeakPtr();
+
+                map->AddFarSpellCallback([actorGuid = guidOf(actor), actionTargetGuid = guidOf(actionTarget),
+                    attackerGuid = guidOf(damageInfo ? damageInfo->GetAttacker() : nullptr),
+                    victimGuid = guidOf(damageInfo ? damageInfo->GetVictim() : nullptr),
+                    healerGuid = guidOf(healInfo ? healInfo->GetHealer() : nullptr), healTargetGuid = guidOf(healInfo ? healInfo->GetTarget() : nullptr),
+                    actorMask = typeMaskActor, targetMask = typeMaskActionTarget, spellTypeMask, spellPhaseMask, hitMask,
+                    hadSpell = spell != nullptr, spellWeak, damageCopy, healCopy](Map* map)
+                {
+                    // an empty guid was a null pointer in the original call and stays one
+                    auto resolve = [map](ObjectGuid const& guid, Unit*& unit)
+                    {
+                        if (guid.IsEmpty())
+                            return true;
+
+                        unit = ObjectAccessor::GetUnit(map, guid);
+                        return unit && unit->IsInWorld();
+                    };
+
+                    // a participant left the world since: the event has nobody left to proc from or for
+                    Unit* actor = nullptr;
+                    Unit* actionTarget = nullptr;
+                    Unit* attacker = nullptr;
+                    Unit* victim = nullptr;
+                    Unit* healer = nullptr;
+                    Unit* healTarget = nullptr;
+                    if (!resolve(actorGuid, actor) || !resolve(actionTargetGuid, actionTarget) || !resolve(attackerGuid, attacker) ||
+                        !resolve(victimGuid, victim) || !resolve(healerGuid, healer) || !resolve(healTargetGuid, healTarget))
+                        return;
+
+                    Optional<DamageInfo> damageInfo;
+                    if (damageCopy)
+                        damageInfo.emplace(*damageCopy, attacker, victim);
+                    Optional<HealInfo> healInfo;
+                    if (healCopy)
+                        healInfo.emplace(*healCopy, healer, healTarget);
+
+                    // without the Spell and without an info carrying its SpellInfo the procs cannot be matched correctly
+                    Trinity::unique_strong_ref_ptr<Spell> spell = spellWeak.lock();
+                    if (hadSpell && !spell && !damageInfo && !healInfo)
+                        return;
+
+                    Unit::ProcSkillsAndAuras(actor, actionTarget, actorMask, targetMask, spellTypeMask, spellPhaseMask, hitMask,
+                        spell ? spell.get() : nullptr, damageInfo ? &*damageInfo : nullptr, healInfo ? &*healInfo : nullptr);
+                });
+                return;
+            }
+        }
+    }
+
     WeaponAttackType attType = damageInfo ? damageInfo->GetAttackType() : BASE_ATTACK;
     SpellInfo const* spellInfo = [&]() -> SpellInfo const*
     {
@@ -5710,45 +5802,8 @@ void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage const* log)
 
     if (typeMaskActionTarget && actionTarget && !(spellInfo && spellInfo->HasAttribute(SPELL_ATTR3_SUPPRESS_TARGET_PROCS)))
     {
-        // Cross-partition guard (Stage 5c, ARGUSCORE_FIXES.md) - actionTarget->ProcSkillsAndReactives
-        // mutates a DIFFERENT unit's own state than `actor` (and, per the precondition documented
-        // above, than whichever thread this function is running on). Deferring only this one call,
-        // not the whole function: `spell`/`damageInfo`/`healInfo` below are transient, caller-owned
-        // pointers (often stack-allocated by the caller, e.g.
-        // Spell::TargetInfo::DoDamageAndTriggers's own CalcDamageInfo) that cannot be captured
-        // across a defer boundary the way a GUID or value type can - actor->TriggerAurasProcOnEvent
-        // needs them and so can't be deferred the same way. That's a real, honest, documented
-        // residual scope boundary (same class as Unit::DealDamage's own accepted one, see its
-        // comment) - not fixed here, only the actionTarget call, which takes none of those
-        // pointers, is closeable this way.
-        if (actor && actor != actionTarget)
-        {
-            if (Map* map = actionTarget->GetMap(); map->IsUnsafeForCurrentThreadToTouch(actor) || map->IsUnsafeForCurrentThreadToTouch(actionTarget))
-            {
-                ObjectGuid actorGuid = actor->GetGUID();
-                ObjectGuid actionTargetGuid = actionTarget->GetGUID();
-                ProcFlagsInit capturedTypeMask = typeMaskActionTarget;
-                ProcFlagsHit capturedHitMask = hitMask;
-                WeaponAttackType capturedAttType = attType;
-                map->AddFarSpellCallback([actorGuid, actionTargetGuid, capturedTypeMask, capturedHitMask, capturedAttType](Map* map)
-                {
-                    Unit* actor = ObjectAccessor::GetUnit(map, actorGuid);
-                    if (!actor || !actor->IsInWorld())
-                        return;
-
-                    Unit* actionTarget = ObjectAccessor::GetUnit(map, actionTargetGuid);
-                    if (!actionTarget || !actionTarget->IsInWorld())
-                        return;
-
-                    map->ResolveCrossPartitionPair(actor, actionTarget);
-                    actionTarget->ProcSkillsAndReactives(true, actor, capturedTypeMask, capturedHitMask, capturedAttType);
-                });
-            }
-            else
-                actionTarget->ProcSkillsAndReactives(true, actor, typeMaskActionTarget, hitMask, attType);
-        }
-        else
-            actionTarget->ProcSkillsAndReactives(true, actor, typeMaskActionTarget, hitMask, attType);
+        // MP-010: an unsafe pair never gets here, the whole pass was deferred above
+        actionTarget->ProcSkillsAndReactives(true, actor, typeMaskActionTarget, hitMask, attType);
     }
 
     if (actor)
@@ -6043,15 +6098,6 @@ bool Unit::Attack(Unit* victim, bool meleeAttack, bool bypassPartitionGuard /*= 
     // CallAssistance reach further still. Deferred as the whole call, same shape as
     // Unit::DealDamage/DealHeal.
     //
-    // Known, honest scope boundary, same as DealDamage/DealHeal's own: returns false on defer
-    // (the attack did not synchronously start this tick) rather than the real outcome. Review
-    // found the return value is checked far more widely than a first pass suggested - the base
-    // UnitAI::AttackStart/AttackStartCaster (used by most creature AI), CreatureAI, SmartAI, and
-    // 15+ boss scripts all follow it - but every sampled caller only gates same-tick, non-critical
-    // follow-up (chase/idle motion; PetAI additionally gates a combat flag/reaction sound) that
-    // simply doesn't fire this tick in the rare cross-partition case, never a hard correctness
-    // requirement - matching Stage 1's "spawn failed is already a handled outcome" precedent. Not
-    // exhaustively re-verified caller-by-caller beyond that sample.
     // CurrentFanOutShardForThisMap() gate (Stage 5a fix, ARGUSCORE_FIXES.md review finding) -
     // bare IsCrossPartition is not enough: a review found Unit::SetMinion's identical-shaped
     // guard fired from Minion::RemoveFromWorld, which runs in Map::RemoveAllObjectsInRemoveList's
@@ -6062,9 +6108,13 @@ bool Unit::Attack(Unit* victim, bool meleeAttack, bool bypassPartitionGuard /*= 
     // RemoveFromActive's already-correct Stage 3 precedent) fixes this: outside an active
     // fan-out task - including this same serial phase - there is no concurrent thread to race
     // against, so running synchronously is always both safe and necessary.
+    //
+    // MP-027: only an unsafe attacker defers the whole call (and returns false). When just a victim is unsafe our own
+    // half runs now, so callers that start movement on a true return still do; see the m_attackers handling below.
+    Map* map = victim->GetMap();
     if (!bypassPartitionGuard)
     {
-        if (Map* map = victim->GetMap(); map->IsUnsafeForCurrentThreadToTouch(this) || map->IsUnsafeForCurrentThreadToTouch(victim))
+        if (map->IsUnsafeForCurrentThreadToTouch(this))
         {
             ObjectGuid attackerGuid = GetGUID();
             ObjectGuid victimGuid = victim->GetGUID();
@@ -6079,7 +6129,12 @@ bool Unit::Attack(Unit* victim, bool meleeAttack, bool bypassPartitionGuard /*= 
                     return;
 
                 map->ResolveCrossPartitionPair(attacker, victim);
-                attacker->Attack(victim, meleeAttack, /*bypassPartitionGuard=*/true);
+
+                // MP-027: the caller saw false and started no movement, so a creature goes through its AI (which chases)
+                if (Creature* attackerCreature = attacker->ToCreature(); meleeAttack && attackerCreature && attackerCreature->IsAIEnabled())
+                    attackerCreature->AI()->AttackStart(victim);
+                else
+                    attacker->Attack(victim, meleeAttack, /*bypassPartitionGuard=*/true);
             });
             return false;
         }
@@ -6118,11 +6173,55 @@ bool Unit::Attack(Unit* victim, bool meleeAttack, bool bypassPartitionGuard /*= 
             ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
     }
 
+    // MP-027/MP-068: m_attackers of a victim another thread may be using is only written at the map barrier. The
+    // captured raw pointers are compared, never dereferenced.
     if (m_attacking)
-        m_attacking->_removeAttacker(this);
+    {
+        if (!bypassPartitionGuard && map->IsUnsafeForCurrentThreadToTouch(m_attacking))
+        {
+            map->AddFarSpellCallback([attackerKey = this, attackerGuid = GetGUID(), oldVictimGuid = m_attacking->GetGUID()](Map* map)
+            {
+                Unit* oldVictim = ObjectAccessor::GetUnit(map, oldVictimGuid);
+                if (!oldVictim)
+                    return;
+
+                // unless we went back to attacking it in the meantime
+                Unit* attacker = ObjectAccessor::GetUnit(map, attackerGuid);
+                if (!attacker || attacker->m_attacking != oldVictim)
+                    oldVictim->_removeAttacker(attackerKey);
+            });
+        }
+        else
+            m_attacking->_removeAttacker(this);
+    }
 
     m_attacking = victim;
-    m_attacking->_addAttacker(this);
+    if (!bypassPartitionGuard && map->IsUnsafeForCurrentThreadToTouch(victim))
+    {
+        map->AddFarSpellCallback([attackerGuid = GetGUID(), victimKey = victim, victimGuid = victim->GetGUID()](Map* map)
+        {
+            // stopped or switched since: that call took care of this victim's list itself
+            Unit* attacker = ObjectAccessor::GetUnit(map, attackerGuid);
+            if (!attacker || !attacker->IsInWorld() || attacker->m_attacking != victimKey)
+                return;
+
+            Unit* victim = ObjectAccessor::GetUnit(map, victimGuid);
+            if (victim && victim->IsInWorld() && victim->IsAlive() && !(victim->GetTypeId() == TYPEID_UNIT && victim->ToCreature()->IsEvadingAttacks()))
+                victim->_addAttacker(attacker);
+            else if (victim)
+                attacker->AttackStop(/*bypassPartitionGuard=*/true); // died or evaded meanwhile, its RemoveAllAttackers could not see us
+            else
+            {
+                // no longer on the map: drop our side without touching the pointer
+                attacker->m_attacking = nullptr;
+                attacker->SetTarget(ObjectGuid::Empty);
+                attacker->ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
+                attacker->InterruptSpell(CURRENT_MELEE_SPELL);
+            }
+        });
+    }
+    else
+        m_attacking->_addAttacker(this);
 
     // Set our target
     SetTarget(victim->GetGUID());
@@ -6547,6 +6646,119 @@ Guardian* Unit::GetGuardianPet() const
     return nullptr;
 }
 
+// Everything Unit::_UnlinkMinion needs from a minion that may no longer exist when it runs (MP-004)
+struct Unit::MinionUnlinkInfo
+{
+    Unit* Key = nullptr;        // only compared against m_Controlled entries, never dereferenced
+    ObjectGuid Guid;
+    bool IsCompanion = false;
+    bool IsGuardianPet = false;
+    bool IsTotem = false;
+    uint32 TotemSpell = 0;
+    uint32 CreatedBySpell = 0;
+};
+
+namespace
+{
+void ReplayDeferredSetMinionApply(Map* map, ObjectGuid ownerGuid, ObjectGuid minionGuid, bool allowRequeue)
+{
+    Unit* owner = ObjectAccessor::GetUnit(map, ownerGuid);
+    if (!owner || !owner->IsInWorld())
+        return;
+
+    Unit* minionUnit = ObjectAccessor::GetUnit(map, minionGuid);
+    if (!minionUnit || !minionUnit->IsInWorld())
+    {
+        // MP-021: the minion's own deferred AddToMap is queued behind this callback - retry once after it
+        if (allowRequeue)
+            map->AddFarSpellCallback([ownerGuid, minionGuid](Map* map) { ReplayDeferredSetMinionApply(map, ownerGuid, minionGuid, false); });
+        return;
+    }
+
+    Minion* minion = dynamic_cast<Minion*>(minionUnit);
+    if (!minion || !minion->GetOwnerGUID().IsEmpty())
+        return;
+
+    map->ResolveCrossPartitionPair(owner, minion);
+    owner->SetMinion(minion, true, /*bypassPartitionGuard=*/true);
+}
+}
+
+// Owner half of SetMinion(minion, false)
+void Unit::_UnlinkMinion(MinionUnlinkInfo const& info)
+{
+    m_Controlled.erase(info.Key);
+
+    if (info.IsCompanion)
+        if (GetCritterGUID() == info.Guid)
+            SetCritterGUID(ObjectGuid::Empty);
+
+    if (info.IsGuardianPet)
+    {
+        if (GetPetGUID() == info.Guid)
+            SetPetGUID(ObjectGuid::Empty);
+    }
+    else if (info.IsTotem)
+    {
+        // All summoned by totem minions must disappear when it is removed.
+        if (SpellInfo const* spInfo = sSpellMgr->GetSpellInfo(info.TotemSpell, DIFFICULTY_NONE))
+        {
+            for (SpellEffectInfo const& spellEffectInfo : spInfo->GetEffects())
+            {
+                if (!spellEffectInfo.IsEffect(SPELL_EFFECT_SUMMON))
+                    continue;
+
+                RemoveAllMinionsByEntry(spellEffectInfo.MiscValue);
+            }
+        }
+    }
+
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(info.CreatedBySpell, DIFFICULTY_NONE);
+    // Remove infinity cooldown
+    if (spellInfo && (spellInfo->IsCooldownStartedOnEvent()))
+        GetSpellHistory()->SendCooldownEvent(spellInfo);
+
+    //if (minion->HasUnitTypeMask(UNIT_MASK_GUARDIAN))
+    {
+        if (GetMinionGUID() == info.Guid)
+        {
+            SetMinionGUID(ObjectGuid::Empty);
+            // Check if there is another minion
+            for (ControlList::iterator itr = m_Controlled.begin(); itr != m_Controlled.end(); ++itr)
+            {
+                // do not use this check, creature do not have charm guid
+                //if (GetCharmedGUID() == (*itr)->GetGUID())
+                // MP-007: a charm that already dropped its half is only listed until the barrier erases it
+                if (GetGUID() == (*itr)->GetCharmerGUID() || (*itr)->IsCharmerSideRemovalDeferred())
+                    continue;
+
+                //ASSERT((*itr)->GetOwnerGUID() == GetGUID());
+                if ((*itr)->GetOwnerGUID() != GetGUID())
+                {
+                    OutDebugInfo();
+                    (*itr)->OutDebugInfo();
+                    ABORT();
+                }
+                ASSERT((*itr)->GetTypeId() == TYPEID_UNIT);
+
+                if (!(*itr)->HasUnitTypeMask(UNIT_MASK_CONTROLABLE_GUARDIAN))
+                    continue;
+
+                SetMinionGUID((*itr)->GetGUID());
+                // show another pet bar if there is no charm bar
+                if (GetTypeId() == TYPEID_PLAYER && !GetCharmedGUID())
+                {
+                    if ((*itr)->IsPet())
+                        ToPlayer()->PetSpellInitialize();
+                    else
+                        ToPlayer()->CharmSpellInitialize();
+                }
+                break;
+            }
+        }
+    }
+}
+
 void Unit::SetMinion(Minion *minion, bool apply, bool bypassPartitionGuard /*= false*/)
 {
     TC_LOG_DEBUG("entities.unit", "SetMinion {} for {}, apply {}", minion->GetEntry(), GetEntry(), apply);
@@ -6558,7 +6770,8 @@ void Unit::SetMinion(Minion *minion, bool apply, bool bypassPartitionGuard /*= f
     // style flows calling GetOwner()->SetMinion(this, true)) or removal - owner and minion aren't
     // guaranteed to share a shard (a minion summoned at a destination location away from its
     // owner, or an owner that has since moved, can land on either side of a partition boundary).
-    // Deferred as the whole call, same shape as Unit::Attack/DealDamage/DealHeal.
+    // apply=true is deferred as the whole call, same shape as Unit::Attack/DealDamage/DealHeal;
+    // apply=false only writes the owner and defers just that half (MP-004, below).
     //
     // Known, honest scope boundary: on defer, the owner<->minion linkage (m_Controlled entry,
     // pet/minion/critter GUIDs, owner GUID on the minion) simply isn't established/torn down this
@@ -6578,28 +6791,16 @@ void Unit::SetMinion(Minion *minion, bool apply, bool bypassPartitionGuard /*= f
     // a live PartitionWorkerPool worker thread, so the serial teardown phase (and the boundary
     // pass, and any plain non-fan-out call) correctly falls through to synchronous execution
     // instead, where no race is possible and nothing is ever missed.
-    if (!bypassPartitionGuard)
+    if (!bypassPartitionGuard && apply)
     {
-        if (Map* map = minion->GetMap(); map->IsUnsafeForCurrentThreadToTouch(this) || map->IsUnsafeForCurrentThreadToTouch(minion))
+        // MP-021: a minion that is not in world yet (Minion::InitStats runs before AddToMap) is private to
+        // this thread, its position says nothing about who may touch it - only the owner decides then.
+        Map* map = minion->GetMap();
+        if (map->IsUnsafeForCurrentThreadToTouch(this) || (minion->IsInWorld() && map->IsUnsafeForCurrentThreadToTouch(minion)))
         {
-            ObjectGuid ownerGuid = GetGUID();
-            ObjectGuid minionGuid = minion->GetGUID();
-            map->AddFarSpellCallback([ownerGuid, minionGuid, apply](Map* map)
+            map->AddFarSpellCallback([ownerGuid = GetGUID(), minionGuid = minion->GetGUID()](Map* map)
             {
-                Unit* owner = ObjectAccessor::GetUnit(map, ownerGuid);
-                if (!owner || !owner->IsInWorld())
-                    return;
-
-                Unit* minionUnit = ObjectAccessor::GetUnit(map, minionGuid);
-                if (!minionUnit || !minionUnit->IsInWorld())
-                    return;
-
-                Minion* minion = dynamic_cast<Minion*>(minionUnit);
-                if (!minion)
-                    return;
-
-                map->ResolveCrossPartitionPair(owner, minion);
-                owner->SetMinion(minion, apply, /*bypassPartitionGuard=*/true);
+                ReplayDeferredSetMinionApply(map, ownerGuid, minionGuid, true);
             });
             return;
         }
@@ -6701,75 +6902,31 @@ void Unit::SetMinion(Minion *minion, bool apply, bool bypassPartitionGuard /*= f
             return;
         }
 
-        m_Controlled.erase(minion);
+        MinionUnlinkInfo info;
+        info.Key = minion;
+        info.Guid = minion->GetGUID();
+        info.IsCompanion = minion->m_Properties && SummonTitle(minion->m_Properties->Title) == SummonTitle::Companion;
+        info.IsGuardianPet = minion->IsGuardianPet();
+        info.IsTotem = minion->IsTotem();
+        info.TotemSpell = info.IsTotem ? minion->ToTotem()->GetSpell() : 0;
+        info.CreatedBySpell = minion->GetUInt32Value(UNIT_CREATED_BY_SPELL);
 
-        if (minion->m_Properties && SummonTitle(minion->m_Properties->Title) == SummonTitle::Companion)
-            if (GetCritterGUID() == minion->GetGUID())
-                SetCritterGUID(ObjectGuid::Empty);
-
-        if (minion->IsGuardianPet())
+        // MP-004: removing a minion writes only the owner, and the minion is usually mid-teardown and gone
+        // by the barrier - so a foreign owner gets its half replayed from this snapshot, without the minion.
+        if (Map* map = minion->GetMap(); !bypassPartitionGuard && map->IsUnsafeForCurrentThreadToTouch(this))
         {
-            if (GetPetGUID() == minion->GetGUID())
-                SetPetGUID(ObjectGuid::Empty);
-        }
-        else if (minion->IsTotem())
-        {
-            // All summoned by totem minions must disappear when it is removed.
-            if (SpellInfo const* spInfo = sSpellMgr->GetSpellInfo(minion->ToTotem()->GetSpell(), DIFFICULTY_NONE))
+            map->AddFarSpellCallback([ownerGuid = GetGUID(), info](Map* map)
             {
-                for (SpellEffectInfo const& spellEffectInfo : spInfo->GetEffects())
+                if (Unit* owner = ObjectAccessor::GetUnit(map, ownerGuid))
                 {
-                    if (!spellEffectInfo.IsEffect(SPELL_EFFECT_SUMMON))
-                        continue;
-
-                    RemoveAllMinionsByEntry(spellEffectInfo.MiscValue);
+                    owner->_UnlinkMinion(info);
+                    owner->UpdatePetCombatState();
                 }
-            }
+            });
+            return;
         }
 
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(minion->GetUInt32Value(UNIT_CREATED_BY_SPELL), DIFFICULTY_NONE);
-        // Remove infinity cooldown
-        if (spellInfo && (spellInfo->IsCooldownStartedOnEvent()))
-            GetSpellHistory()->SendCooldownEvent(spellInfo);
-
-        //if (minion->HasUnitTypeMask(UNIT_MASK_GUARDIAN))
-        {
-            if (GetMinionGUID() == minion->GetGUID())
-            {
-                SetMinionGUID(ObjectGuid::Empty);
-                // Check if there is another minion
-                for (ControlList::iterator itr = m_Controlled.begin(); itr != m_Controlled.end(); ++itr)
-                {
-                    // do not use this check, creature do not have charm guid
-                    //if (GetCharmedGUID() == (*itr)->GetGUID())
-                    if (GetGUID() == (*itr)->GetCharmerGUID())
-                        continue;
-
-                    //ASSERT((*itr)->GetOwnerGUID() == GetGUID());
-                    if ((*itr)->GetOwnerGUID() != GetGUID())
-                    {
-                        OutDebugInfo();
-                        (*itr)->OutDebugInfo();
-                        ABORT();
-                    }
-                    ASSERT((*itr)->GetTypeId() == TYPEID_UNIT);
-
-                    if (!(*itr)->HasUnitTypeMask(UNIT_MASK_CONTROLABLE_GUARDIAN))
-                        continue;
-
-                    SetMinionGUID((*itr)->GetGUID());
-                    // show another pet bar if there is no charm bar
-                    if (GetTypeId() == TYPEID_PLAYER && !GetCharmedGUID())
-                    {
-                        if ((*itr)->IsPet())
-                            ToPlayer()->PetSpellInitialize();
-                        else
-                            ToPlayer()->CharmSpellInitialize();
-                    }
-                    break;
-                }
-            }
-        }
+        _UnlinkMinion(info);
     }
     UpdatePetCombatState();
 }
@@ -6797,6 +6954,78 @@ void Unit::RemoveAllMinionsByEntry(uint32 entry)
     }
 }
 
+// Charm half of SetCharm(charm, false); `this` is the charm
+void Unit::_ClearCharmedByState(ObjectGuid charmerGuid, bool wasWalkingBeforeCharm)
+{
+    ClearUnitState(UNIT_STATE_CHARMED);
+
+    ASSERT(GetCharmerGUID() == charmerGuid,
+        "Unit %u is being uncharmed, but it has another charmer %s", GetEntry(), GetCharmerGUID().ToString().c_str());
+    SetGuidValue(UNIT_FIELD_CHARMEDBY, ObjectGuid::Empty);
+    m_charmer = nullptr;
+
+    if (GetTypeId() == TYPEID_PLAYER)
+    {
+        m_ControlledByPlayer = true;
+        SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+        ToPlayer()->UpdatePvPState();
+    }
+    else if (Player* player = GetCharmerOrOwnerPlayerOrPlayerItself())
+    {
+        m_ControlledByPlayer = true;
+        SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+        ReplaceAllPvpFlags(player->GetPvpFlags());
+    }
+    else
+    {
+        m_ControlledByPlayer = false;
+        RemoveUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+        ReplaceAllPvpFlags(UNIT_BYTE2_FLAG_NONE);
+    }
+
+    if (IsWalking() != wasWalkingBeforeCharm)
+        SetWalk(wasWalkingBeforeCharm);
+}
+
+void Unit::FinishCharmRemovalCharmerSide(Unit* charmKey, ObjectGuid charmGuid, bool eraseControlled)
+{
+    if (GetTypeId() == TYPEID_PLAYER && GetCharmedGUID() == charmGuid)
+    {
+        SetGuidValue(UNIT_FIELD_CHARM, ObjectGuid::Empty);
+        m_charmed = nullptr;
+    }
+
+    if (eraseControlled)
+        m_Controlled.erase(charmKey);
+
+    UpdatePetCombatState();
+}
+
+// Barrier replay of everything Unit::RemoveCharmedBy does to the charmer (MP-007/MP-023); `this` is the charmer
+void Unit::_FinishDeferredCharmRemoval(Unit* charmKey, ObjectGuid charmGuid, bool eraseControlled, CharmType type)
+{
+    FinishCharmRemovalCharmerSide(charmKey, charmGuid, eraseControlled);
+
+    // a charm taken since then has set up its own client control and action bar
+    Player* playerCharmer = ToPlayer();
+    if (!playerCharmer || !GetCharmedGUID().IsEmpty())
+        return;
+
+    if (type == CHARM_TYPE_VEHICLE || type == CHARM_TYPE_POSSESS)
+    {
+        if (Unit* charm = ObjectAccessor::GetUnit(*this, charmGuid))
+            playerCharmer->SetClientControl(charm, false);
+
+        playerCharmer->SetClientControl(this, true);
+        if (type == CHARM_TYPE_POSSESS)
+            RemoveUnitFlag(UNIT_FLAG_REMOVE_CLIENT_CONTROL);
+    }
+
+    Unit* firstControlled = GetFirstControlled();
+    if (!firstControlled || firstControlled->GetGUID() != charmGuid)
+        playerCharmer->SendRemoveControlBar();
+}
+
 void Unit::SetCharm(Unit* charm, bool apply, bool bypassPartitionGuard /*= false*/)
 {
     // Cross-partition guard (code-review finding, ARGUSCORE_FIXES.md) - writes real cross-unit
@@ -6819,6 +7048,16 @@ void Unit::SetCharm(Unit* charm, bool apply, bool bypassPartitionGuard /*= false
             Unit* charmTarget = charmObj->ToUnit();
             if (!charmer || !charmTarget)
                 return;
+
+            // MP-022: the link may have changed since this was queued - never replay into SetCharm's ASSERTs
+            bool const charmerLinked = !charmer->IsPlayer() || charmer->GetCharmedGUID() == (apply ? ObjectGuid::Empty : charmTarget->GetGUID());
+            bool const charmLinked = charmTarget->GetCharmerGUID() == (apply ? ObjectGuid::Empty : charmer->GetGUID());
+            if (!charmerLinked || !charmLinked)
+            {
+                TC_LOG_ERROR("entities.unit", "Unit::SetCharm: dropped stale deferred call (apply {}) for charmer {} and charm {}",
+                    apply, charmer->GetGUID().ToString(), charmTarget->GetGUID().ToString());
+                return;
+            }
 
             charmer->SetCharm(charmTarget, apply, /*bypassPartitionGuard=*/true);
         }))
@@ -6858,8 +7097,6 @@ void Unit::SetCharm(Unit* charm, bool apply, bool bypassPartitionGuard /*= false
     }
     else
     {
-        charm->ClearUnitState(UNIT_STATE_CHARMED);
-
         if (GetTypeId() == TYPEID_PLAYER)
         {
             ASSERT(GetCharmedGUID() == charm->GetGUID(),
@@ -6868,32 +7105,7 @@ void Unit::SetCharm(Unit* charm, bool apply, bool bypassPartitionGuard /*= false
             m_charmed = nullptr;
         }
 
-        ASSERT(charm->GetCharmerGUID() == GetGUID(),
-            "Unit %u is being uncharmed, but it has another charmer %s", charm->GetEntry(), charm->GetCharmerGUID().ToString().c_str());
-        charm->SetGuidValue(UNIT_FIELD_CHARMEDBY, ObjectGuid::Empty);
-        charm->m_charmer = nullptr;
-
-        if (charm->GetTypeId() == TYPEID_PLAYER)
-        {
-            charm->m_ControlledByPlayer = true;
-            charm->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
-            charm->ToPlayer()->UpdatePvPState();
-        }
-        else if (Player* player = charm->GetCharmerOrOwnerPlayerOrPlayerItself())
-        {
-            charm->m_ControlledByPlayer = true;
-            charm->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
-            charm->ReplaceAllPvpFlags(player->GetPvpFlags());
-        }
-        else
-        {
-            charm->m_ControlledByPlayer = false;
-            charm->RemoveUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
-            charm->ReplaceAllPvpFlags(UNIT_BYTE2_FLAG_NONE);
-        }
-
-        if (charm->IsWalking() != _isWalkingBeforeCharm)
-            charm->SetWalk(_isWalkingBeforeCharm);
+        charm->_ClearCharmedByState(GetGUID(), _isWalkingBeforeCharm);
 
         if (charm->GetTypeId() == TYPEID_PLAYER
             || !charm->ToCreature()->HasUnitTypeMask(UNIT_MASK_MINION)
@@ -7075,7 +7287,7 @@ void Unit::RemoveAllControlled()
             target->RemoveCharmAuras();
         else if (target->GetOwnerGUID() == GetGUID() && target->IsSummon())
             target->ToTempSummon()->UnSummon();
-        else
+        else if (!target->IsCharmerSideRemovalDeferred()) // MP-007: such a charm already released itself
             TC_LOG_ERROR("entities.unit", "Unit {} is trying to release unit {} which is neither charmed nor owned by it", GetEntry(), target->GetEntry());
     }
     if (!GetPetGUID().IsEmpty())
@@ -9424,18 +9636,42 @@ void Unit::SetSpeedRate(UnitMoveType mtype, float rate)
     }
 }
 
+namespace
+{
+// MP-027: followers register from their own shard's worker, so m_followingMe is written by foreign threads during a
+// fan-out. Striped (no per-unit mutex) and recursive (RemoveAllFollowers re-enters FollowerRemoved).
+std::recursive_mutex& FollowerLockFor(Unit const* target)
+{
+    static std::array<std::recursive_mutex, 64> locks;
+    return locks[(reinterpret_cast<std::uintptr_t>(target) >> 6) % locks.size()];
+}
+
+// Only fan-out workers run concurrently with each other; everything else is serial and takes no lock.
+std::unique_lock<std::recursive_mutex> LockFollowersIfFanOut(Unit const* target)
+{
+    if (!Map::IsAnyFanOutInProgressOnThisThread())
+        return {};
+
+    return std::unique_lock<std::recursive_mutex>(FollowerLockFor(target));
+}
+}
+
 void Unit::FollowerAdded(AbstractFollower* f)
 {
+    std::unique_lock<std::recursive_mutex> lock = LockFollowersIfFanOut(this);
     m_followingMe.insert(f);
 }
 
 void Unit::FollowerRemoved(AbstractFollower* f)
 {
+    std::unique_lock<std::recursive_mutex> lock = LockFollowersIfFanOut(this);
     m_followingMe.erase(f);
 }
 
 void Unit::RemoveAllFollowers()
 {
+    // MP-027: held for the whole loop, so a follower being destroyed on its own thread waits in FollowerRemoved
+    std::unique_lock<std::recursive_mutex> lock = LockFollowersIfFanOut(this);
     while (!m_followingMe.empty())
         (*m_followingMe.begin())->SetTarget(nullptr);
 }
@@ -10520,7 +10756,8 @@ void Unit::RemoveFromWorld()
 
         if (Unit* owner = GetOwner())
         {
-            if (owner->m_Controlled.find(this) != owner->m_Controlled.end())
+            // MP-004: an owner on another shard still lists us until its deferred SetMinion(false) half replays
+            if (!GetMap()->IsUnsafeForCurrentThreadToTouch(owner) && owner->m_Controlled.find(this) != owner->m_Controlled.end())
             {
                 TC_LOG_FATAL("entities.unit", "Unit {} is in controlled list of {} when removed from world", GetEntry(), owner->GetEntry());
                 ABORT();
@@ -10529,6 +10766,7 @@ void Unit::RemoveFromWorld()
 
         WorldObject::RemoveFromWorld();
         m_duringRemoveFromWorld = false;
+        m_vignetteAddsQueued = 0; // MP-005: the barrier can no longer find us to count the replays down
     }
 }
 
@@ -11428,11 +11666,75 @@ void Unit::SetMeleeAnimKitId(uint16 animKitId)
     SendMessageToSet(data.Write(), true);
 }
 
-/*static*/ void Unit::Kill(Unit* attacker, Unit* victim, bool durabilityLoss /*= true*/, bool skipSettingDeathState /*= false*/)
+namespace
+{
+// MP-013/MP-043: besides attacker and victim a kill writes every tapper, their pets and groups, the killer's player
+// and the victim's summoner. True if any of them can be in use by another thread right now.
+bool IsKillUnsafeForCurrentThread(Map const* map, Unit const* attacker, Unit const* victim)
+{
+    auto isUnsafe = [map](WorldObject const* object) { return object && object->FindMap() == map && map->IsUnsafeForCurrentThreadToTouch(object); };
+
+    if (isUnsafe(victim) || isUnsafe(attacker))
+        return true;
+
+    if (attacker && attacker->FindMap() == map && isUnsafe(attacker->GetCharmerOrOwnerPlayerOrPlayerItself()))
+        return true;
+
+    Creature const* creature = victim->ToCreature();
+    if (!creature)
+        return false;
+
+    for (ObjectGuid const& tapperGuid : creature->GetTapList())
+    {
+        Player const* tapper = ObjectAccessor::GetPlayer(*creature, tapperGuid);
+        if (!tapper)
+            continue;
+
+        if (isUnsafe(tapper) || isUnsafe(tapper->GetPet()))
+            return true;
+
+        // Group::UpdateLooterGuid and its SendUpdate write the group and every member
+        if (Group const* group = tapper->GetGroup())
+            for (GroupReference const& itr : group->GetMembers())
+                if (isUnsafe(itr.GetSource()))
+                    return true;
+    }
+
+    if (TempSummon const* summon = creature->ToTempSummon())
+        if (isUnsafe(summon->GetSummoner()))
+            return true;
+
+    return false;
+}
+}
+
+/*static*/ void Unit::Kill(Unit* attacker, Unit* victim, bool durabilityLoss /*= true*/, bool skipSettingDeathState /*= false*/,
+                           bool bypassPartitionGuard /*= false*/)
 {
     // Prevent killing unit twice (and giving reward from kill twice)
     if (!victim->GetHealth())
         return;
+
+    // MP-013/MP-043: loot, death state and AI calls below depend on each other's order, so the kill is not split:
+    // all of it moves to the map barrier and the victim stays alive until then. Repeated kills are stopped above.
+    if (!bypassPartitionGuard && victim->IsInWorld())
+    {
+        if (Map* map = victim->GetMap(); map->CurrentFanOutShardForThisMap() && IsKillUnsafeForCurrentThread(map, attacker, victim))
+        {
+            map->AddFarSpellCallback([attackerGuid = attacker ? attacker->GetGUID() : ObjectGuid::Empty, victimGuid = victim->GetGUID(),
+                durabilityLoss, skipSettingDeathState](Map* map)
+            {
+                Unit* victim = ObjectAccessor::GetUnit(map, victimGuid);
+                if (!victim || !victim->IsInWorld())
+                    return; // left the world, nothing remains to kill
+
+                // a killer that is gone is treated like one on another map
+                Unit* attacker = attackerGuid.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(map, attackerGuid);
+                Unit::Kill(attacker, victim, durabilityLoss, skipSettingDeathState, /*bypassPartitionGuard=*/true);
+            });
+            return;
+        }
+    }
 
     if (attacker && !attacker->IsInMap(victim))
         attacker = nullptr;
@@ -12010,10 +12312,68 @@ void Unit::SetConfused(bool apply)
     }
 }
 
-bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* aurApp)
+namespace
+{
+// MP-023: barrier replay of a Unit::SetCharmedBy that was deferred as a whole
+void ReplayDeferredSetCharmedBy(Map* map, ObjectGuid charmGuid, ObjectGuid charmerGuid, CharmType type, bool hasAura, uint32 auraSpellId,
+    ObjectGuid auraCasterGuid, bool allowRequeue)
+{
+    Unit* charm = ObjectAccessor::GetUnit(map, charmGuid);
+    if (!charm || !charm->IsInWorld())
+    {
+        // a freshly summoned charm (Puppet) may have its own deferred AddToMap queued behind us - retry once after it
+        if (allowRequeue)
+            map->AddFarSpellCallback([=](Map* map)
+            {
+                ReplayDeferredSetCharmedBy(map, charmGuid, charmerGuid, type, hasAura, auraSpellId, auraCasterGuid, false);
+            });
+        return;
+    }
+
+    Unit* charmer = ObjectAccessor::GetUnit(map, charmerGuid);
+    if (!charmer || !charmer->IsInWorld() || !charm->GetCharmerGUID().IsEmpty())
+        return;
+
+    // the charm aura was removed meanwhile: its RemoveCharmedBy found nothing to undo, so nothing may be applied now
+    AuraApplication const* aurApp = nullptr;
+    if (hasAura)
+    {
+        aurApp = charm->GetAuraApplication(auraSpellId, auraCasterGuid);
+        if (!aurApp || aurApp->GetRemoveMode())
+            return;
+    }
+
+    // SetCharmedBy asserts on the vehicle state, which may have changed since
+    bool const controllableVehicle = charm->GetVehicleKit() && charm->GetVehicleKit()->IsControllableVehicle();
+    if ((type == CHARM_TYPE_VEHICLE) != controllableVehicle || (type == CHARM_TYPE_VEHICLE && !charmer->IsOnVehicle(charm)))
+        return;
+
+    charm->SetCharmedBy(charmer, type, aurApp, /*bypassPartitionGuard=*/true);
+}
+}
+
+bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* aurApp, bool bypassPartitionGuard /*= false*/)
 {
     if (!charmer)
         return false;
+
+    // MP-023: nearly everything below writes the charmer (auras, casts, client control, action bar) or depends on the
+    // link SetCharm makes, so an unsafe side defers the whole call. True is returned: the charm is pending, not failed.
+    if (!bypassPartitionGuard && this != charmer)
+    {
+        Map* map = FindMap();
+        if (map && (map->IsUnsafeForCurrentThreadToTouch(charmer) || (IsInWorld() && map->IsUnsafeForCurrentThreadToTouch(this))))
+        {
+            bool const hasAura = aurApp != nullptr;
+            uint32 const auraSpellId = aurApp ? aurApp->GetBase()->GetId() : 0;
+            ObjectGuid const auraCasterGuid = aurApp ? aurApp->GetBase()->GetCasterGUID() : ObjectGuid::Empty;
+            map->AddFarSpellCallback([charmGuid = GetGUID(), charmerGuid = charmer->GetGUID(), type, hasAura, auraSpellId, auraCasterGuid](Map* map)
+            {
+                ReplayDeferredSetCharmedBy(map, charmGuid, charmerGuid, type, hasAura, auraSpellId, auraCasterGuid, true);
+            });
+            return true;
+        }
+    }
 
     // dismount players when charmed
     if (GetTypeId() == TYPEID_PLAYER)
@@ -12097,8 +12457,8 @@ bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* au
     if (!GetMotionMaster()->HasMovementGenerator(criteria))
         StopMoving();
 
-    // Set charmed
-    charmer->SetCharm(this, true);
+    // Set charmed (MP-023: the guard at the top already decided, neither side is unsafe here)
+    charmer->SetCharm(this, true, /*bypassPartitionGuard=*/true);
 
     if (Player* player = ToPlayer())
     {
@@ -12115,7 +12475,7 @@ bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* au
         // properly clean up charm changes up to this point to avoid leaving the unit in partially charmed state
         SetFaction(_oldFactionId);
         GetMotionMaster()->InitializeDefault();
-        charmer->SetCharm(this, false);
+        charmer->SetCharm(this, false, /*bypassPartitionGuard=*/true);
         return false;
     }
 
@@ -12198,7 +12558,7 @@ void Unit::RemoveCharmedBy(Unit* charmer)
     CharmType type;
     if (HasUnitState(UNIT_STATE_POSSESSED))
         type = CHARM_TYPE_POSSESS;
-    else if (charmer->IsOnVehicle(this))
+    else if (charmer->GetVehicleBase() == this) // MP-029: not IsOnVehicle, our kit may already be detached (deferred exit)
         type = CHARM_TYPE_VEHICLE;
     else
         type = CHARM_TYPE_CHARM;
@@ -12222,9 +12582,36 @@ void Unit::RemoveCharmedBy(Unit* charmer)
         LastCharmerGUID = charmer->GetGUID();
 
     ASSERT(type != CHARM_TYPE_POSSESS || charmer->GetTypeId() == TYPEID_PLAYER);
-    ASSERT(type != CHARM_TYPE_VEHICLE || (GetTypeId() == TYPEID_UNIT && IsVehicle()));
+    // MP-029: no IsVehicle() here, UNIT_MASK_VEHICLE is already cleared when a deferred exit replays on a removed kit
+    ASSERT(type != CHARM_TYPE_VEHICLE || GetTypeId() == TYPEID_UNIT);
 
-    charmer->SetCharm(this, false);
+    // MP-007/MP-023: a charmer owned by another shard must not be written from this thread, yet our own
+    // charm state has to be gone when we return (teardown asserts on it). Clear our half now and replay
+    // everything that touches the charmer at the barrier. Decided here, so SetCharm's own guard is bypassed.
+    Map* map = FindMap();
+    bool const deferCharmerSide = map && map->IsUnsafeForCurrentThreadToTouch(charmer);
+    if (deferCharmerSide)
+    {
+        bool const eraseControlled = GetTypeId() == TYPEID_PLAYER || !HasUnitTypeMask(UNIT_MASK_MINION) || GetOwnerGUID() != charmer->GetGUID();
+        _ClearCharmedByState(charmer->GetGUID(), charmer->_isWalkingBeforeCharm);
+        m_charmerSideRemovalDeferred = true;
+        map->AddFarSpellCallback([charmKey = this, charmGuid = GetGUID(), charmerGuid = charmer->GetGUID(), eraseControlled, type](Map* map)
+        {
+            // charmKey is only compared; the charm itself is usually gone by now and is looked up again
+            Unit* charm = ObjectAccessor::GetUnit(map, charmGuid);
+            if (charm)
+                charm->m_charmerSideRemovalDeferred = false;
+
+            Unit* charmer = ObjectAccessor::GetUnit(map, charmerGuid);
+            if (!charmer || (charm && charm->GetCharmerGUID() == charmerGuid)) // charmed by it again since
+                return;
+
+            charmer->_FinishDeferredCharmRemoval(charmKey, charmGuid, eraseControlled, type);
+        });
+    }
+    else
+        charmer->SetCharm(this, false, /*bypassPartitionGuard=*/true);
+
     m_combatManager.RevalidateCombat();
 
     Player* playerCharmer = charmer->ToPlayer();
@@ -12233,15 +12620,21 @@ void Unit::RemoveCharmedBy(Unit* charmer)
         switch (type)
         {
             case CHARM_TYPE_VEHICLE:
-                playerCharmer->SetClientControl(this, false);
-                playerCharmer->SetClientControl(charmer, true);
+                if (!deferCharmerSide)
+                {
+                    playerCharmer->SetClientControl(this, false);
+                    playerCharmer->SetClientControl(charmer, true);
+                }
                 RemoveUnitFlag(UNIT_FLAG_POSSESSED);
                 break;
             case CHARM_TYPE_POSSESS:
                 ClearUnitState(UNIT_STATE_POSSESSED);
-                playerCharmer->SetClientControl(this, false);
-                playerCharmer->SetClientControl(charmer, true);
-                charmer->RemoveUnitFlag(UNIT_FLAG_REMOVE_CLIENT_CONTROL);
+                if (!deferCharmerSide)
+                {
+                    playerCharmer->SetClientControl(this, false);
+                    playerCharmer->SetClientControl(charmer, true);
+                    charmer->RemoveUnitFlag(UNIT_FLAG_REMOVE_CLIENT_CONTROL);
+                }
                 RemoveUnitFlag(UNIT_FLAG_POSSESSED);
                 break;
             case CHARM_TYPE_CHARM:
@@ -12266,7 +12659,7 @@ void Unit::RemoveCharmedBy(Unit* charmer)
     if (Player* player = ToPlayer())
         player->SetClientControl(this, true);
 
-    if (playerCharmer && this != charmer->GetFirstControlled())
+    if (playerCharmer && !deferCharmerSide && this != charmer->GetFirstControlled())
         playerCharmer->SendRemoveControlBar();
 
     // a guardian should always have charminfo
@@ -12336,6 +12729,50 @@ void Unit::RemoveVehicleKit(bool onRemoveFromWorld /*= false*/)
         SendSetVehicleRecId(0);
 
     m_vehicleKit->Uninstall();
+
+    // MP-029: a passenger whose exit was deferred to the map barrier still sits in its seat and still points at the
+    // kit, and ~Vehicle asserts empty seats. Hand the kit to the barrier, which runs after those exits.
+    if (Map* map = FindMap(); map && map->CurrentFanOutShardForThisMap() &&
+        std::any_of(m_vehicleKit->Seats.begin(), m_vehicleKit->Seats.end(), [](SeatMap::value_type const& seat) { return !seat.second.IsEmpty(); }))
+    {
+        // std::function needs a copyable callable
+        auto kit = std::make_shared<Trinity::unique_trackable_ptr<Vehicle>>(std::move(m_vehicleKit));
+        map->AddFarSpellCallback([kit, baseKey = this, baseGuid = GetGUID()](Map* map)
+        {
+            Vehicle* vehicle = kit->get();
+            bool const baseValid = ObjectAccessor::GetUnit(map, baseGuid) == baseKey;
+            for (SeatMap::value_type& seat : vehicle->Seats)
+            {
+                if (seat.second.IsEmpty())
+                    continue;
+
+                // the deferred exit was dropped on replay: finish it here, nothing is unsafe at the barrier
+                Unit* passenger = ObjectAccessor::GetUnit(map, seat.second.Passenger.Guid);
+                if (passenger && passenger->GetVehicle() != vehicle)
+                    passenger = nullptr;
+
+                if (passenger && baseValid)
+                    passenger->_ExitVehicle();
+
+                if (!seat.second.IsEmpty())
+                {
+                    TC_LOG_ERROR("entities.vehicle", "Unit::RemoveVehicleKit: passenger {} never left the removed vehicle kit of {}",
+                        seat.second.Passenger.Guid.ToString(), baseGuid.ToString());
+
+                    // the base is gone: detach the passenger's own side, it must not keep pointing at the freed kit
+                    if (passenger && passenger->GetVehicle() == vehicle)
+                    {
+                        passenger->SetVehicle(nullptr);
+                        passenger->m_movementInfo.ResetTransport();
+                        passenger->SetControlled(false, UNIT_STATE_ROOT);
+                    }
+
+                    seat.second.Passenger.Reset();
+                }
+            }
+        });
+    }
+
     m_vehicleKit = nullptr;
 
     m_updateFlag.Vehicle = false;
@@ -13811,17 +14248,15 @@ void Unit::StopAttackFaction(uint32 faction_id, bool bypassPartitionGuard /*= fa
         }
     }
 
-    AttackerSet const& attackers = getAttackers();
-    for (AttackerSet::const_iterator itr = attackers.begin(); itr != attackers.end();)
-    {
-        if ((*itr)->GetFactionTemplateEntry()->Faction == faction_id)
-        {
-            (*itr)->AttackStop();
-            itr = attackers.begin();
-        }
-        else
-            ++itr;
-    }
+    // MP-028: stop a copy of the matching attackers. A deferred AttackStop leaves its attacker listed until the map
+    // barrier, so restarting from begin() after every call never ended.
+    std::vector<Unit*> attackersToStop;
+    for (Unit* attacker : getAttackers())
+        if (attacker->GetFactionTemplateEntry()->Faction == faction_id)
+            attackersToStop.push_back(attacker);
+
+    for (Unit* attacker : attackersToStop)
+        attacker->AttackStop();
 
     std::vector<CombatReference*> refsToEnd;
     for (auto const& pair : m_combatManager.GetPvECombatRefs())
@@ -15308,44 +15743,19 @@ void Unit::ClearWorldEffects()
 
 void Unit::SetVignette(uint32 vignetteId)
 {
-    // Phase 3 redesign, Stage 3 fix (ARGUSCORE_FIXES.md, review finding) - Vignettes::Remove()
-    // below can defer Map::RemoveInfiniteAOIVignette to the barrier (raw VignetteData* capture),
-    // but this function unconditionally resets m_vignette right after on the SAME (calling)
-    // thread - freeing the VignetteData synchronously while the deferred callback still holds a
-    // pointer to it, a real use-after-free (e.g. AuraEffect::HandleSetVignette on aura
-    // apply/remove, or death's SetVignette(0), firing while this object's shard is mid fan-out).
-    // Defer the WHOLE reassignment instead, so remove+null+create always happens atomically,
-    // never interleaved with the deferred Map-level calls it triggers.
-    if (Map* map = GetMap())
+    // Cross-partition guard - a unit owned by another shard has the whole reassignment deferred.
+    // MP-003: FindMap(), not GetMap() - this is reached from CleanupsBeforeDelete of units that never got a map.
+    // A unit that is not in world yet (Creature::Create) is private to this thread, and its replay would not find it.
+    Map* map = FindMap();
+    if (map && IsInWorld() && map->IsUnsafeForCurrentThreadToTouch(this))
     {
-        // Review finding (code-review deep-dive fix, ARGUSCORE_FIXES.md) - was
-        // map->CurrentFanOutShardForThisMap() (defers whenever ANY fan-out is active on this Map
-        // at all), not IsUnsafeForCurrentThreadToTouch(this) (defers only when `this` specifically
-        // belongs to a DIFFERENT shard than whatever's actually executing right now). SetVignette
-        // only ever touches `this`'s own m_vignette - the Map-wide Vignettes::Remove/Create calls
-        // it triggers already carry their own correct fan-out-active guards
-        // (AddInfiniteAOIVignette/RemoveInfiniteAOIVignette) independently. Since this function
-        // normally runs on `this`'s own thread (aura apply/remove, death's SetVignette(0)), the
-        // old check needlessly deferred every same-shard, already-safe call on any tick where the
-        // map had fanned out at all - exactly the tick this whole feature is supposed to be doing
-        // its job, making it the worst possible tick to add spurious one-tick latency to vignette
-        // updates.
-        if (map->IsUnsafeForCurrentThreadToTouch(this))
+        ObjectGuid guid = GetGUID();
+        map->AddFarSpellCallback([guid, vignetteId](Map* map)
         {
-            ObjectGuid guid = GetGUID();
-            map->AddFarSpellCallback([guid, vignetteId](Map* map)
-            {
-                // Review finding (code-review deep-dive fix, ARGUSCORE_FIXES.md) - missing
-                // !IsInWorld() check, unlike every sibling deferred-replay callback in this
-                // pattern. ObjectAccessor::GetUnit can return a unit that's still present in the
-                // map's object store but mid-removal (IsInWorld() already false, between
-                // RemoveFromWorld and final deletion) - unsafe to touch by this whole pattern's
-                // own convention.
-                if (Unit* unit = ObjectAccessor::GetUnit(map, guid); unit && unit->IsInWorld())
-                    unit->SetVignette(vignetteId);
-            });
-            return;
-        }
+            if (Unit* unit = ObjectAccessor::GetUnit(map, guid); unit && unit->IsInWorld())
+                unit->SetVignette(vignetteId);
+        });
+        return;
     }
 
     if (m_vignette)
@@ -15353,12 +15763,34 @@ void Unit::SetVignette(uint32 vignetteId)
         if (m_vignette->Data->ID == vignetteId)
             return;
 
-        Vignettes::Remove(*m_vignette, this);
+        // MP-005: during a fan-out Map::Add/RemoveInfiniteAOIVignette only queue the raw pointer, so the
+        // data must outlive the barrier - hand ownership to a queued removal instead of freeing it here.
+        if (map && (m_vignetteAddsQueued || map->CurrentFanOutShardForThisMap()) && m_vignette->Data->IsInfiniteAOI())
+        {
+            std::shared_ptr<Vignettes::VignetteData> removed(std::move(m_vignette));
+            map->AddFarSpellCallback([removed](Map* map) { map->RemoveInfiniteAOIVignette(removed.get()); });
+        }
+        else
+            Vignettes::Remove(*m_vignette, this);
+
         m_vignette = nullptr;
     }
 
     if (VignetteEntry const* vignette = sVignetteStore.LookupEntry(vignetteId))
+    {
         m_vignette = Vignettes::Create(vignette, this);
+
+        // MP-005: Create only queued the map registration - remember it until the barrier has replayed it
+        if (map && map->CurrentFanOutShardForThisMap() && vignette->IsInfiniteAOI())
+        {
+            ++m_vignetteAddsQueued;
+            map->AddFarSpellCallback([guid = GetGUID()](Map* map)
+            {
+                if (Unit* unit = ObjectAccessor::GetUnit(map, guid); unit && unit->m_vignetteAddsQueued)
+                    --unit->m_vignetteAddsQueued;
+            });
+        }
+    }
 }
 
 std::string Unit::GetDebugInfo() const

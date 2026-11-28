@@ -18,9 +18,14 @@
 #include "PartitionWorkerPool.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
+#include <exception>
 
 PartitionWorkerPool::PartitionWorkerPool(size_t numThreads) : _cancelationToken(false), _pendingTasks(0)
 {
+    // MP-054: with no worker, Submit() + WaitAll() (and the destructor) would block forever.
+    if (!numThreads)
+        numThreads = 1;
+
     _workerThreads.reserve(numThreads);
     for (size_t i = 0; i < numThreads; ++i)
         _workerThreads.emplace_back(&PartitionWorkerPool::WorkerThread, this);

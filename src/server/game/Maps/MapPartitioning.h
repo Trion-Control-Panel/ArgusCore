@@ -21,15 +21,22 @@
 #include "Define.h"
 #include "Optional.h"
 #include <shared_mutex>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
-// Phase 0 infrastructure for the "Continent Map Spatial Partitioning" design - see
-// ARGUSCORE_FIXES.md. Nothing here is wired into Map::Update() yet (that's Phase 3); this is
-// purely the static layout data model + config parsing, inert unless Map.Partitioning.Enabled
-// is turned on and a mapId is explicitly opted in.
+// Static layout data model + config parsing for the "Continent Map Spatial Partitioning" design
+// (ARGUSCORE_FIXES.md). MP-050: this is live - Map::Map copies the layout and Map::Update() fans
+// an opted-in map out to a PartitionWorkerPool once it passes MinPopulationForFanout. Inert only
+// while Map.Partitioning.Enabled is off or the mapId is not opted in.
+
+// MP-048: a partition narrower than 3 grids can never hold an interior object (classification
+// probes MAX_VISIBILITY_DISTANCE + 1 on both sides), so more than 64 / 3 per axis is pure cost.
+inline constexpr uint32 MAX_MAP_PARTITIONS_PER_AXIS = 21;
+// MP-048: every partition costs one worker thread and one navmesh query per Map instance.
+inline constexpr uint32 MAX_MAP_PARTITIONS_PER_MAP = 64;
 
 // One partition's static grid-ownership range within a mapId's MAX_NUMBER_OF_GRIDS x
 // MAX_NUMBER_OF_GRIDS i_grids array. Bounds are inclusive grid coordinates.
@@ -71,7 +78,7 @@ public:
     // least one of the two boundary lines meeting there, since each axis distance is <= the
     // Euclidean distance to the corner). False if worldX/worldY itself isn't covered by any
     // configured range (matches GetPartitionIndex's own "no claim past a well-formed layout"
-    // caveat).
+    // caveat). A probe past the edge of the grid space is not a boundary (MP-053).
     bool IsNearBoundary(float worldX, float worldY, float haloWidth) const;
 
     uint32 GetPartitionCount() const { return uint32(_ranges.size()); }
@@ -97,6 +104,8 @@ public:
     // embedded high-density zone (e.g. Wintergrasp); custom hand-drawn boundaries are a
     // deliberately deferred config-format extension, not built speculatively here. Malformed
     // entries are logged and skipped individually rather than failing the whole config.
+    // MP-047: applied at startup only - World::LoadConfigSettings does not call this on a
+    // .reload config, so this manager always matches what the running Maps froze.
     // haloWidth: Map.Partitioning.HaloWidth, in yards - how close to a partition boundary an
     // object needs to be before Phase 6's per-tick published-snapshot mechanism starts
     // maintaining a cross-partition-safe copy of its position for it. See ARGUSCORE_FIXES.md -
@@ -108,6 +117,8 @@ public:
     bool IsEnabled() const { return _enabled; }
     uint32 GetMinPopulationForFanout() const { return _minPopulationForFanout; }
     float GetHaloWidth() const { return _haloWidth; }
+    // Raw Map.Partitioning.MapIds string of the last Configure() call (MP-047).
+    std::string const& GetMapIdsConfig() const { return _mapIdsConfig; }
 
     // nullptr if mapId isn't opted in, or partitioning is globally disabled.
     MapPartitionLayout const* GetLayout(uint32 mapId) const;
@@ -136,6 +147,7 @@ private:
     bool _enabled = false;
     uint32 _minPopulationForFanout = 0;
     float _haloWidth = 0.0f;
+    std::string _mapIdsConfig;
     std::unordered_map<uint32, MapPartitionLayout> _layouts;
 
     mutable std::shared_mutex _forceDisabledLock;

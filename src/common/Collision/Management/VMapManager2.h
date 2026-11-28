@@ -71,20 +71,25 @@ namespace VMAP
             // Mutex for iLoadedModelFiles
             std::mutex LoadedModelFilesLock;
 
-            // Phase 3 redesign (ARGUSCORE_FIXES.md) - guards iInstanceMapTrees' VALUES (the
-            // StaticMapTree* each mapId slot points to, and everything reachable through it -
-            // NOT the key set, which InitializeThreadUnsafe fully pre-populates once at startup
-            // and never structurally changes again at runtime, same invariant
-            // MMapManager::loadedMMaps relies on). loadMap/unloadMap's writes to a given mapId
-            // slot were already implicitly serialized against each other (every real caller
-            // funnels through the owning TerrainInfo's own _loadMutex, one per mapId - see
-            // TerrainMgr.h), but isInLineOfSight/getHeight/getObjectHitPos/getAreaAndLiquidData
-            // read a slot's StaticMapTree* and dereference it with NO lock at all, reached
-            // directly from Map::isInLineOfSight/GetHeight/etc. on any Map Partitioning worker
-            // thread - a missing acquire/release edge to whichever thread's write actually set
-            // that slot. unique_lock for the (rare) load/unload writers, shared_lock for the
-            // (frequent, must-never-block-each-other) LoS/height/area readers.
+            // Phase 3 redesign (ARGUSCORE_FIXES.md) - one lock per mapId, guarding that slot's
+            // StaticMapTree* in iInstanceMapTrees and everything reachable through it: unique for
+            // loadMap/unloadMap, shared for the LoS/height/area readers, which dereference the
+            // tree on any map-update or Map Partitioning worker thread.
+            // MP-075: per map, not process-wide, so tile and model file I/O done while loading one
+            // map no longer blocks collision queries on every other map.
+            // Same key set as iInstanceMapTrees; entries are never erased, so a reference stays valid.
+            mutable std::unordered_map<uint32, std::shared_mutex> iInstanceMapTreeLocks;
+
+            // Guards the KEY SETS of iInstanceMapTrees/iInstanceMapTreeLocks, and only while
+            // thread_safe_environment is true (keys inserted on demand by loadMap). After
+            // InitializeThreadUnsafe the key sets are frozen and this lock is not taken at all.
+            // Lock order: InstanceMapTreesLock, then one iInstanceMapTreeLocks entry.
             mutable std::shared_mutex InstanceMapTreesLock;
+
+            // Locks mapId's tree lock into treeLock (plus the key-set lock when needed); false and
+            // nothing locked if mapId has no slot. Lock is std::shared_lock or std::unique_lock.
+            template <typename Lock>
+            bool LockMapTree(uint32 mapId, std::shared_lock<std::shared_mutex>& keysLock, Lock& treeLock) const;
 
             static uint32 GetLiquidFlagsDummy(uint32) { return 0; }
             static bool IsVMAPDisabledForDummy(uint32 /*entry*/, uint8 /*flags*/) { return false; }

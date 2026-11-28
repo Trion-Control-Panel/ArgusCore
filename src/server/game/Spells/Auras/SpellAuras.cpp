@@ -840,7 +840,7 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
                     map->AddFarSpellCallback([auraWeak, ownerGuid, targetGuid, effMask, applyNow](Map* map)
                     {
                         Trinity::unique_strong_ref_ptr<Aura> aura = auraWeak.lock();
-                        if (!aura)
+                        if (!aura || aura->IsRemoved())
                             return;
 
                         WorldObject* owner = ObjectAccessor::GetWorldObject(map, ownerGuid);
@@ -869,6 +869,28 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
                             aurApp = target->_CreateAuraApplication(aura.get(), effMask);
                             if (applyNow && aurApp)
                                 target->_ApplyAura(aurApp, effMask);
+                            else if (aurApp)
+                            {
+                                // MP-036: register-only call (Spell::EffectPersistentAA). Its _ApplyEffectForTargets pass ran
+                                // before this application existed, so the same effects have to be applied here.
+                                for (SpellEffectInfo const& spellEffectInfo : aura->GetSpellInfo()->GetEffects())
+                                {
+                                    uint8 effIndex = uint8(spellEffectInfo.EffectIndex);
+                                    if (!(effMask & (1 << effIndex)) || !aura->HasEffect(effIndex))
+                                        continue;
+
+                                    if (!spellEffectInfo.IsEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA))
+                                        continue;
+
+                                    // an applied effect can remove the application again (e.g. it killed the target)
+                                    aurApp = aura->GetApplicationOfTarget(target->GetGUID());
+                                    if (!aurApp || aura->IsRemoved())
+                                        break;
+
+                                    if (!aurApp->HasEffect(effIndex))
+                                        target->_ApplyAuraEffect(aura.get(), effIndex);
+                                }
+                            }
                         }
                     });
 

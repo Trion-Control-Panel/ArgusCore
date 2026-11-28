@@ -143,6 +143,7 @@ class TC_GAME_API VehicleJoinEvent : public BasicEvent
         Vehicle* Target;
         Unit* Passenger;
         SeatMap::iterator Seat;
+        bool _bypassPartitionGuard = false;                 ///< MP-032: set by the serial barrier replay of a deferred Execute
 };
 
 #endif

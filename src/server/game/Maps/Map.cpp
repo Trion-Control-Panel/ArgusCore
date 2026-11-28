@@ -65,7 +65,12 @@
 #include "WorldStateMgr.h"
 #include "WorldStatePackets.h"
 #include <boost/heap/fibonacci_heap.hpp>
+#include <algorithm>
+#include <thread>
+#include <mutex>
+#include <shared_mutex>
 #include <sstream>
+#include <type_traits>
 
 #define DEFAULT_GRID_EXPIRY     300
 #define MAX_GRID_LOAD_TIME      50
@@ -122,6 +127,15 @@ void Map::LoadAllCells()
             LoadGrid((cellX + 0.5f - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL, (cellY + 0.5f - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL);
 }
 
+namespace
+{
+    // Largest cell-area radius an anchor is visited with on a partitioned map, and the minimum boundary probe width.
+    constexpr float PARTITION_VISIT_RADIUS_CLAMP = MAX_VISIBILITY_DISTANCE + 1.0f;
+
+    // MP-080: how long a Map keeps its fan-out worker threads after its last fan-out tick.
+    constexpr uint32 PARTITION_POOL_IDLE_RELEASE_MS = 5 * MINUTE * IN_MILLISECONDS;
+}
+
 void Map::InitStateMachine()
 {
     si_GridStates[GRID_STATE_INVALID] = new InvalidState();
@@ -159,8 +173,15 @@ i_scriptLock(false), _respawnCheckTimer(0), _vignetteUpdateTimer(5200, 5200)
     uint32 shardCount = 1;
     if (MapPartitionLayout const* layout = sMapPartitionMgr->GetLayout(id))
     {
-        _cachedPartitionLayout.emplace(*layout);
-        shardCount = std::max<uint32>(1, layout->GetPartitionCount());
+        // MP-049: only an open-world map may be sharded; an instance, battleground, arena, scenario or garrison
+        // sharing an opted-in id stays unpartitioned.
+        if (i_mapEntry && i_mapEntry->IsWorldMap() && !i_mapEntry->IsGarrison())
+        {
+            _cachedPartitionLayout.emplace(*layout);
+            shardCount = std::max<uint32>(1, layout->GetPartitionCount());
+        }
+        else
+            TC_LOG_ERROR("maps", "Map.Partitioning.MapIds lists map {} which is not an open-world map - partitioning ignored for it.", id);
     }
 
     // Phase 6 (ARGUSCORE_FIXES.md) - cached alongside _cachedPartitionLayout above, for the same
@@ -170,7 +191,8 @@ i_scriptLock(false), _respawnCheckTimer(0), _vignetteUpdateTimer(5200, 5200)
 
     // Phase 3 redesign (ARGUSCORE_FIXES.md) - see _cachedClassificationProbeWidth's own comment
     // (Map.h) for why this is MAX_VISIBILITY_DISTANCE plus a margin, not GetGridActivationRange().
-    _cachedClassificationProbeWidth = MAX_VISIBILITY_DISTANCE + 1.0f;
+    // MP-045: Map::InitVisibilityDistance() below widens it when the visibility range requires.
+    _cachedClassificationProbeWidth = PARTITION_VISIT_RADIUS_CLAMP;
 
     // Phase 3 redesign (ARGUSCORE_FIXES.md) - see _cachedMinPopulationForFanout's own comment (Map.h).
     _cachedMinPopulationForFanout = sMapPartitionMgr->GetMinPopulationForFanout();
@@ -188,7 +210,8 @@ i_scriptLock(false), _respawnCheckTimer(0), _vignetteUpdateTimer(5200, 5200)
     // Phase 3 (ARGUSCORE_FIXES.md) - shardCount interior slots plus one trailing sentinel slot
     // (index shardCount itself) for the serial boundary pass - see _markedCellsByShard's own
     // comment (Map.h).
-    _markedCellsByShard.resize(shardCount + 1);
+    _markedCellsByShard.resize(shardCount > 1 ? shardCount + 1 : 1); // MP-082: no boundary slot on a single-shard map
+    _tickSpilledAnchors.resize(shardCount); // MP-057
 
     // Phase 3 redesign, Stage 2 (ARGUSCORE_FIXES.md) - sized to shardCount (not shardCount+1 -
     // these buffers are only ever pushed to from an interior fan-out task, which always passes
@@ -235,6 +258,34 @@ void Map::InitVisibilityDistance()
     //init visibility for continents
     m_VisibleDistance = sWorld->getFloatConfig(CONFIG_MAX_VISIBILITY_DISTANCE_CONTINENT);
     m_VisibilityNotifyPeriod = sWorld->getIntConfig(CONFIG_VISIBILITY_NOTIFY_PERIOD_CONTINENT);
+    UpdateClassificationProbeWidth();
+}
+
+void Map::UpdateClassificationProbeWidth()
+{
+    _cachedClassificationProbeWidth = PARTITION_VISIT_RADIUS_CLAMP;
+    _cachedAnchorVisitRadiusClamp = PARTITION_VISIT_RADIUS_CLAMP;
+    if (GetShardCount() <= 1)
+        return;
+
+    // MP-045: a worker updates objects up to R plus one cell away from its anchor (R = the anchor's activation
+    // range: visibility range, cinematic range or a creature's sight), and each of them searches out to V again.
+    // Two shards' workers can only be kept off the same object if that whole reach stays inside the anchor's own
+    // shard, so the boundary strip has to grow with both ranges.
+    float const anchorRadius = std::min(PARTITION_VISIT_RADIUS_CLAMP,
+        std::max({ m_VisibleDistance, sWorld->getFloatConfig(CONFIG_SIGHT_MONSTER), DEFAULT_VISIBILITY_INSTANCE }));
+    float const reachBeyondAnchor = SIZE_OF_GRID_CELL + m_VisibleDistance + 1.0f;
+    float const required = anchorRadius + reachBeyondAnchor;
+    if (required > _cachedClassificationProbeWidth)
+    {
+        _cachedClassificationProbeWidth = required;
+        TC_LOG_WARN("maps", "Map {} is partitioned with a visibility range of {} yd and an anchor activation range of {} yd: the serially "
+            "updated strip along shard boundaries is widened to {} yd on each side. No widening happens while their sum stays at or below {} yd.",
+            GetId(), m_VisibleDistance, anchorRadius, required, PARTITION_VISIT_RADIUS_CLAMP - SIZE_OF_GRID_CELL - 1.0f);
+    }
+
+    // A script-set Creature::m_SightDistance can exceed anchorRadius; cap the visited radius so the strip always covers it.
+    _cachedAnchorVisitRadiusClamp = std::min(PARTITION_VISIT_RADIUS_CLAMP, _cachedClassificationProbeWidth - reachBeyondAnchor);
 }
 
 // Template specialization of utility methods
@@ -498,7 +549,7 @@ void Map::UpdatePersonalPhasesForPlayer(Player const* player)
 int32 Map::GetWorldStateValue(int32 worldStateId) const
 {
     // Phase 3 redesign, Stage 4 (ARGUSCORE_FIXES.md) - see _worldStateValuesLock's own comment.
-    std::shared_lock<std::shared_mutex> lock(_worldStateValuesLock);
+    auto lock = LockIfPartitioned<std::shared_lock<std::shared_mutex>>(_worldStateValuesLock);
     if (int32 const* value = Trinity::Containers::MapGetValuePtr(_worldStateValues, worldStateId))
         return *value;
 
@@ -518,12 +569,12 @@ void Map::SetWorldStateValue(int32 worldStateId, int32 value, bool hidden)
     // different world state) on this same thread. _worldStateValuesLock itself stays a separate
     // shared_mutex so GetWorldStateValue/GetWorldStateValues keep concurrent shared-read access;
     // only the write side is additionally serialized by this lock.
-    std::lock_guard<std::recursive_mutex> broadcastLock(_worldStateBroadcastLock);
+    auto broadcastLock = LockIfPartitioned<std::unique_lock<std::recursive_mutex>>(_worldStateBroadcastLock);
 
     int32 oldValue;
     bool changed;
     {
-        std::unique_lock<std::shared_mutex> lock(_worldStateValuesLock);
+        auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_worldStateValuesLock);
         auto [itr, inserted] = _worldStateValues.try_emplace(worldStateId, 0);
         oldValue = itr->second;
         changed = !(oldValue == value && !inserted);
@@ -629,6 +680,23 @@ void Map::InitializeObject(GameObject* obj)
     obj->_moveState = MAP_OBJECT_CELL_MOVE_NONE;
 }
 
+bool Map::WouldDeferAddToMapAt(float x, float y) const
+{
+    if (GetShardCount() <= 1)
+        return false;
+
+    Optional<uint32> currentShard = CurrentFanOutShardForThisMap();
+    if (!currentShard)
+        return false;
+
+    CellCoord cellCoord = Trinity::ComputeCellCoord(x, y);
+    if (!cellCoord.IsCoordValid())
+        return false;
+
+    Cell cell(cellCoord);
+    return GetPartitionIndexForGrid(cell.GridX(), cell.GridY()) != *currentShard || !getNGrid(cell.GridX(), cell.GridY());
+}
+
 template<class T>
 bool Map::AddToMap(T* obj)
 {
@@ -677,39 +745,40 @@ bool Map::AddToMap(T* obj)
     // from a partition edge or a just-entered zone. A deferred object isn't IsInWorld() until the
     // barrier replays this same call - a documented, accepted one-tick-late behavior for this
     // rare case only.
-    if (GetShardCount() > 1)
+    if (WouldDeferAddToMapAt(obj->GetPositionX(), obj->GetPositionY()))
     {
-        if (Optional<uint32> currentShardOpt = CurrentFanOutShardForThisMap())
+        // MP-019: a DynamicObject's creator builds a DynObjAura on it right away, which asserts the owner is in
+        // world. Fail the create (the caller deletes the object) rather than hand back a not-in-world one.
+        if constexpr (std::is_same_v<T, DynamicObject>)
         {
-            uint32 currentShard = *currentShardOpt;
-            Cell cell(cellCoord);
-            uint32 destShard = GetPartitionIndexForGrid(cell.GridX(), cell.GridY());
-            bool gridNotYetCreated = !getNGrid(cell.GridX(), cell.GridY());
-            if (destShard != currentShard || gridNotYetCreated)
+            TC_LOG_DEBUG("maps", "Map::AddToMap: DynamicObject {} cannot be added from this fan-out worker (foreign shard or grid not created).",
+                obj->GetGUID().ToString());
+            return false;
+        }
+        else
+        {
+            TC_LOG_DEBUG("maps", "Map::AddToMap: Object {} created on a fan-out worker for a foreign shard or a not yet created grid - deferring to barrier.",
+                obj->GetGUID().ToString());
+            // Phase 3 redesign (ARGUSCORE_FIXES.md) - guards against replaying AddToMap on an
+            // object that was already torn down between being deferred and the barrier
+            // replaying it (e.g. TempSummon::UnSummon(0) -> AddObjectToRemoveList runs
+            // CleanupsBeforeDelete + SetDestroyedObject(true) synchronously, before the actual
+            // delete, which only happens later in the same barrier phase) - an independent
+            // review found this window is real, even though the ordering already prevents a
+            // literal use-after-free (the _farSpellCallbacks drain runs strictly before
+            // RemoveAllObjectsInRemoveList's actual deletes).
+            AddFarSpellCallback([obj](Map* map)
             {
-                TC_LOG_DEBUG("maps", "Map::AddToMap: Object {} created on shard {} (destination shard {}, grid already created: {}) - deferring to barrier.",
-                    obj->GetGUID().ToString(), currentShard, destShard, !gridNotYetCreated);
-                // Phase 3 redesign (ARGUSCORE_FIXES.md) - guards against replaying AddToMap on an
-                // object that was already torn down between being deferred and the barrier
-                // replaying it (e.g. TempSummon::UnSummon(0) -> AddObjectToRemoveList runs
-                // CleanupsBeforeDelete + SetDestroyedObject(true) synchronously, before the actual
-                // delete, which only happens later in the same barrier phase) - an independent
-                // review found this window is real, even though the ordering already prevents a
-                // literal use-after-free (the _farSpellCallbacks drain runs strictly before
-                // RemoveAllObjectsInRemoveList's actual deletes).
-                AddFarSpellCallback([obj](Map* map)
-                {
-                    if (obj->IsDestroyedObject())
-                        return;
-                    map->AddToMap(obj);
-                });
-                // Deliberately NOT symmetric with the Transport* overload below, which returns
-                // FALSE on defer - see that overload's own comment. Every caller of THIS overload
-                // treats a false return as "delete obj" (an independent review flagged this as a
-                // trap for anyone copying between the two overloads without checking); returning
-                // true here on defer is what keeps every existing caller correct.
-                return true;
-            }
+                if (obj->IsDestroyedObject())
+                    return;
+                map->AddToMap(obj);
+            });
+            // Deliberately NOT symmetric with the Transport* overload below, which returns
+            // FALSE on defer - see that overload's own comment. Every other caller of THIS overload
+            // treats a false return as "delete obj" (an independent review flagged this as a
+            // trap for anyone copying between the two overloads without checking); returning
+            // true here on defer is what keeps every existing caller correct.
+            return true;
         }
     }
 
@@ -842,8 +911,9 @@ void Map::VisitNearbyCellsOf(WorldObject* obj, TypeContainerVisitor<Trinity::Obj
     // completely unpartitioned ones where this whole feature should have zero observable effect -
     // a real behavior regression outside this redesign's intended scope, not just a partitioning
     // correctness nicety.
+    // MP-045: the clamp is _cachedAnchorVisitRadiusClamp, the largest radius the boundary strip is sized for.
     CellArea area = Cell::CalculateCellArea(obj->GetPositionX(), obj->GetPositionY(),
-        GetShardCount() > 1 ? std::min(obj->GetGridActivationRange(), _cachedClassificationProbeWidth) : obj->GetGridActivationRange());
+        GetShardCount() > 1 ? std::min(obj->GetGridActivationRange(), _cachedAnchorVisitRadiusClamp) : obj->GetGridActivationRange());
 
     // Phase 3 (ARGUSCORE_FIXES.md) - shard==GetShardCount() is the sentinel boundary-pass slot:
     // that pass runs strictly after every interior fan-out task has joined (Map::Update), so
@@ -853,6 +923,14 @@ void Map::VisitNearbyCellsOf(WorldObject* obj, TypeContainerVisitor<Trinity::Obj
     // legitimately need to see another shard's bits, and during the parallel phase reading another
     // shard's bitset while it may still be being written would itself be a race.
     bool boundaryPass = (shard == GetShardCount());
+
+    // MP-057: the anchor may have moved since it was classified interior, so a fan-out worker never trusts the
+    // classification alone: it skips every cell outside its own shard's grids and hands the anchor to the serial pass.
+    bool const confineToShard = !boundaryPass && GetShardCount() > 1 && CurrentFanOutShardForThisMap().has_value();
+    bool spilled = false;
+    uint32 cachedGridX = MAX_NUMBER_OF_GRIDS;
+    uint32 cachedGridY = MAX_NUMBER_OF_GRIDS;
+    uint32 cachedGridShard = shard;
 
     for (uint32 x = area.low_bound.x_coord; x <= area.high_bound.x_coord; ++x)
     {
@@ -864,6 +942,24 @@ void Map::VisitNearbyCellsOf(WorldObject* obj, TypeContainerVisitor<Trinity::Obj
             if (boundaryPass ? isCellMarkedAnyShard(cell_id) : isCellMarkedInShard(shard, cell_id))
                 continue;
 
+            if (confineToShard)
+            {
+                uint32 gridX = x / MAX_NUMBER_OF_CELLS;
+                uint32 gridY = y / MAX_NUMBER_OF_CELLS;
+                if (gridX != cachedGridX || gridY != cachedGridY)
+                {
+                    cachedGridX = gridX;
+                    cachedGridY = gridY;
+                    cachedGridShard = GetPartitionIndexForGrid(gridX, gridY);
+                }
+
+                if (cachedGridShard != shard)
+                {
+                    spilled = true;
+                    continue;
+                }
+            }
+
             markCellInShard(shard, cell_id);
             CellCoord pair(x, y);
             Cell cell(pair);
@@ -872,6 +968,9 @@ void Map::VisitNearbyCellsOf(WorldObject* obj, TypeContainerVisitor<Trinity::Obj
             Visit(cell, worldVisitor);
         }
     }
+
+    if (spilled)
+        _tickSpilledAnchors[shard].push_back(obj);
 }
 
 void Map::ClassifyForFanOut(WorldObject* obj, std::vector<std::vector<WorldObject*>>& interiorBuckets, std::vector<WorldObject*>& boundaryBucket)
@@ -1007,7 +1106,13 @@ void Map::Update(uint32 t_diff)
     // Phase 3 redesign (ARGUSCORE_FIXES.md) - latch the kill-switch's value for this whole tick
     // before anything below can reach a PartitionWorkerPool worker thread - see _tickForceDisabled's
     // own comment (Map.h) for why Map::IsCrossPartition reads this instead of a live check.
-    _tickForceDisabled = sMapPartitionMgr->IsForceDisabled(GetId());
+    bool const wasForceDisabled = _tickForceDisabled;
+    // MP-082: a single-shard map never reads the latch, so it does not take the manager's process-wide lock.
+    _tickForceDisabled = GetShardCount() > 1 && sMapPartitionMgr->IsForceDisabled(GetId());
+
+    // MP-052: no transfer is queued while the kill switch is on, so catch up once when it is released.
+    if (wasForceDisabled && !_tickForceDisabled && GetShardCount() > 1)
+        ResyncPartitionBookkeeping();
 
     // Stage 8 follow-up fix (ARGUSCORE_FIXES.md) - see _tickDispatchShard's own comment (Map.h).
     // Cleared unconditionally (not just on the fan-out branch) so a map that fans out on one tick
@@ -1086,6 +1191,14 @@ void Map::Update(uint32 t_diff)
 
     if (!shouldFanOut)
     {
+        // MP-080: an emptied layer or a map that went quiet gives its worker threads back.
+        if (_partitionWorkerPool)
+        {
+            _partitionWorkerPoolIdleMs += t_diff;
+            if (_partitionWorkerPoolIdleMs >= PARTITION_POOL_IDLE_RELEASE_MS)
+                _partitionWorkerPool.reset();
+        }
+
         // the player iterator is stored in the map object
         // to make sure calls to Map::Remove don't invalidate it
         {
@@ -1267,7 +1380,15 @@ void Map::Update(uint32 t_diff)
                 TC_METRIC_TAG("map_type", mapTypeName));
 
             if (!_partitionWorkerPool)
-                _partitionWorkerPool = std::make_unique<PartitionWorkerPool>(GetShardCount());
+            {
+                // MP-080: a task carries its own shard (FanOutShardScope), so any thread can run any shard's task
+                // and more threads than the machine has cores only add scheduling cost.
+                uint32 threads = GetShardCount();
+                if (uint32 const hardwareThreads = std::thread::hardware_concurrency())
+                    threads = std::min(threads, hardwareThreads);
+                _partitionWorkerPool = std::make_unique<PartitionWorkerPool>(threads);
+            }
+            _partitionWorkerPoolIdleMs = 0;
 
             for (uint32 shard = 0; shard < GetShardCount(); ++shard)
             {
@@ -1313,6 +1434,15 @@ void Map::Update(uint32 t_diff)
             // shard's bits too, so a cell an interior task already covered is correctly skipped.
             for (WorldObject* obj : boundaryBucket)
                 VisitNearbyCellsOf(obj, grid_object_update, world_object_update, GetShardCount());
+
+            // MP-057: finish the cells an interior anchor could not visit from its own worker.
+            for (std::vector<WorldObject*>& spilledAnchors : _tickSpilledAnchors)
+            {
+                for (WorldObject* obj : spilledAnchors)
+                    if (obj->IsInWorld())
+                        VisitNearbyCellsOf(obj, grid_object_update, world_object_update, GetShardCount());
+                spilledAnchors.clear();
+            }
         }
     }
 
@@ -1646,6 +1776,30 @@ template <typename T>
 void Map::PlayerRelocation(Player* player, float x, float y, float z, float orientation)
 {
     ASSERT(player);
+
+    // MP-016: players are serial-only, but a creature vehicle updated by a fan-out worker relocates its player
+    // passengers through here. Defer the whole move; drop it if the player changed vehicle before the barrier.
+    if (CurrentFanOutShardForThisMap())
+    {
+        Unit const* vehicleBase = player->GetVehicleBase();
+        AddFarSpellCallback([guid = player->GetGUID(), vehicleGuid = vehicleBase ? vehicleBase->GetGUID() : ObjectGuid::Empty,
+            x, y, z, orientation](Map* map)
+        {
+            Player* p = map->GetPlayer(guid);
+            if (!p || !p->IsInWorld() || p->IsBeingTeleported())
+                return;
+
+            Unit const* base = p->GetVehicleBase();
+            if ((base ? base->GetGUID() : ObjectGuid::Empty) != vehicleGuid)
+                return;
+
+            map->PlayerRelocation(p, x, y, z, orientation);
+            // MP-016: the passenger path resets fall data right after the move; redo it with the position now applied.
+            if (!vehicleGuid.IsEmpty())
+                p->SetFallInformation(0, p->GetPositionZ());
+        });
+        return;
+    }
 
     Cell old_cell(player->GetPositionX(), player->GetPositionY());
     Cell new_cell(x, y);
@@ -2386,9 +2540,29 @@ void Map::UnloadAll()
     _corpseBones.clear();
 }
 
+std::shared_lock<std::shared_mutex> Map::LockDynamicTreeForRead() const
+{
+    // MP-012: tree queries rebalance dirty nodes lazily, i.e. they write. Single-shard maps are single-threaded and
+    // keep that behaviour unlocked; partitioned maps rebalance under the write lock first so queries only read.
+    if (GetShardCount() <= 1)
+        return {};
+
+    for (;;)
+    {
+        std::shared_lock<std::shared_mutex> readLock(_dynamicTreeLock);
+        if (_dynamicTree.isBalanced())
+            return readLock;
+
+        readLock.unlock();
+        std::unique_lock<std::shared_mutex> writeLock(_dynamicTreeLock);
+        _dynamicTree.balance();
+    }
+}
+
 void Map::GetFullTerrainStatusForPosition(PhaseShift const& phaseShift, float x, float y, float z, PositionFullTerrainStatus& data,
     Optional<map_liquidHeaderTypeFlags> reqLiquidType, float collisionHeight)
 {
+    std::shared_lock<std::shared_mutex> lock = LockDynamicTreeForRead();
     m_terrain->GetFullTerrainStatusForPosition(phaseShift, GetId(), x, y, z, data, reqLiquidType, collisionHeight, &_dynamicTree);
 }
 
@@ -2400,16 +2574,19 @@ ZLiquidStatus Map::GetLiquidStatus(PhaseShift const& phaseShift, float x, float 
 
 uint32 Map::GetAreaId(PhaseShift const& phaseShift, float x, float y, float z)
 {
+    std::shared_lock<std::shared_mutex> lock = LockDynamicTreeForRead();
     return m_terrain->GetAreaId(phaseShift, GetId(), x, y, z, &_dynamicTree);
 }
 
 uint32 Map::GetZoneId(PhaseShift const& phaseShift, float x, float y, float z)
 {
+    std::shared_lock<std::shared_mutex> lock = LockDynamicTreeForRead();
     return m_terrain->GetZoneId(phaseShift, GetId(), x, y, z, &_dynamicTree);
 }
 
 void Map::GetZoneAndAreaId(PhaseShift const& phaseShift, uint32& zoneid, uint32& areaid, float x, float y, float z)
 {
+    std::shared_lock<std::shared_mutex> lock = LockDynamicTreeForRead();
     return m_terrain->GetZoneAndAreaId(phaseShift, GetId(), zoneid, areaid, x, y, z, &_dynamicTree);
 }
 
@@ -2445,6 +2622,7 @@ bool Map::IsUnderWater(PhaseShift const& phaseShift, float x, float y, float z)
 
 float Map::GetWaterOrGroundLevel(PhaseShift const& phaseShift, float x, float y, float z, float* ground, bool swim, float collisionHeight)
 {
+    std::shared_lock<std::shared_mutex> lock = LockDynamicTreeForRead();
     return m_terrain->GetWaterOrGroundLevel(phaseShift, GetId(), x, y, z, ground, swim, collisionHeight, &_dynamicTree);
 }
 
@@ -2456,7 +2634,7 @@ bool Map::isInLineOfSight(PhaseShift const& phaseShift, float x1, float y1, floa
     if (sWorld->getBoolConfig(CONFIG_CHECK_GOBJECT_LOS) && (checks & LINEOFSIGHT_CHECK_GOBJECT))
     {
         // Phase 3 redesign, Stage 4 (ARGUSCORE_FIXES.md) - see _dynamicTreeLock's own comment.
-        std::shared_lock<std::shared_mutex> lock(_dynamicTreeLock);
+        std::shared_lock<std::shared_mutex> lock = LockDynamicTreeForRead();
         if (!_dynamicTree.isInLineOfSight({ x1, y1, z1 }, { x2, y2, z2 }, phaseShift))
             return false;
     }
@@ -2472,7 +2650,7 @@ bool Map::getObjectHitPos(PhaseShift const& phaseShift, float x1, float y1, floa
     // Phase 3 redesign, Stage 4 (ARGUSCORE_FIXES.md) - see _dynamicTreeLock's own comment.
     bool result;
     {
-        std::shared_lock<std::shared_mutex> lock(_dynamicTreeLock);
+        std::shared_lock<std::shared_mutex> lock = LockDynamicTreeForRead();
         result = _dynamicTree.getObjectHitPos(startPos, dstPos, resultPos, modifyDist, phaseShift);
     }
 
@@ -2800,9 +2978,8 @@ bool Map::AddRespawnInfo(RespawnInfo const& info)
     // plain container push - defer the whole call. RespawnInfo is a small plain-data struct,
     // cheap to capture by value; the bool return (and the "existing" conflict-resolution this
     // performs) become meaningless synchronously once deferred - same documented, accepted shape
-    // as Stage 1's AddToMap defer. Every reachable fan-out caller (Creature::SaveRespawnTime /
-    // GameObject::SaveRespawnTime -> Map::SaveRespawnTime, both AI/Update()-reachable) already
-    // ignores this return value.
+    // as Stage 1's AddToMap defer. MP-018: Map::SaveRespawnTime does use the return value, so it
+    // defers itself as a whole and never reaches this branch; nothing else calls this on a worker.
     if (CurrentFanOutShardForThisMap())
     {
         AddFarSpellCallback([info](Map* map) { map->AddRespawnInfo(info); });
@@ -3288,6 +3465,13 @@ bool Map::SpawnGroupDespawn(uint32 groupId, bool deleteRespawnTimes, size_t* cou
 
 void Map::SetSpawnGroupActive(uint32 groupId, bool state)
 {
+    // MP-042: _toggledSpawnGroupIds is map-wide and read without a lock by every shard, so it is only written serially.
+    if (CurrentFanOutShardForThisMap())
+    {
+        AddFarSpellCallback([groupId, state](Map* map) { map->SetSpawnGroupActive(groupId, state); });
+        return;
+    }
+
     SpawnGroupTemplateData const* const data = GetSpawnGroupData(groupId);
     if (!data || data->flags & SPAWNGROUP_FLAG_SYSTEM)
     {
@@ -3332,6 +3516,14 @@ void Map::InitSpawnGroupState()
 
 void Map::UpdateSpawnGroupConditions()
 {
+    // MP-042: walks and toggles every spawn group of the map; from a fan-out worker (a control zone gameobject
+    // event) the whole evaluation is replayed at the barrier so it sees and writes a consistent state.
+    if (CurrentFanOutShardForThisMap())
+    {
+        AddFarSpellCallback([](Map* map) { map->UpdateSpawnGroupConditions(); });
+        return;
+    }
+
     std::vector<uint32> const* spawnGroups = sObjectMgr->GetSpawnGroupsForMap(GetId());
     if (!spawnGroups)
         return;
@@ -3369,13 +3561,13 @@ ObjectGuidGenerator& Map::GetGuidSequenceGenerator(HighGuid high)
     // Phase 3 redesign, Stage 4 (ARGUSCORE_FIXES.md) - see _guidGeneratorsLock's own comment
     // (Map.h) for why this needs a lock and why returning a reference out of it is still safe.
     {
-        std::shared_lock<std::shared_mutex> lock(_guidGeneratorsLock);
+        auto lock = LockIfPartitioned<std::shared_lock<std::shared_mutex>>(_guidGeneratorsLock);
         auto it = _guidGenerators.find(high);
         if (it != _guidGenerators.end())
             return it->second;
     }
 
-    std::unique_lock<std::shared_mutex> lock(_guidGeneratorsLock);
+    auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_guidGeneratorsLock);
     return _guidGenerators.try_emplace(high, high).first->second;
 }
 
@@ -3425,6 +3617,21 @@ void Map::DelayedUpdate(uint32 t_diff)
 void Map::AddObjectToRemoveList(WorldObject* obj)
 {
     ASSERT(obj->GetMapId() == GetId() && obj->GetInstanceId() == GetInstanceId());
+
+    // MP-017: a creature/gameobject teardown must not run on a worker that does not own it (another shard may be
+    // inside its Update()). Pets stay synchronous: TempSummon::UnSummon asserts the pet left the world.
+    bool const isCreature = obj->GetTypeId() == TYPEID_UNIT && !obj->ToUnit()->IsPet();
+    if ((isCreature || obj->GetTypeId() == TYPEID_GAMEOBJECT) && obj->IsInWorld() && IsUnsafeForCurrentThreadToTouch(obj))
+    {
+        AddFarSpellCallback([guid = obj->GetGUID(), isCreature](Map* map)
+        {
+            WorldObject* target = isCreature ? static_cast<WorldObject*>(map->GetCreature(guid)) : map->GetGameObject(guid);
+            // not found: its own shard already removed it this tick
+            if (target && !target->IsDestroyedObject())
+                map->AddObjectToRemoveList(target);
+        });
+        return;
+    }
 
     obj->SetDestroyedObject(true);
     obj->CleanupsBeforeDelete(false);                            // remove or simplify at least cross referenced links
@@ -3632,7 +3839,7 @@ CreatureGroup* Map::AddCreatureToFormation(ObjectGuid::LowType leaderSpawnId, Cr
     // Phase 3 redesign, Stage 4 fix (ARGUSCORE_FIXES.md, review finding) - see this method's own
     // declaration comment (Map.h) for why the whole find-or-create+add sequence, not just the
     // holder lookup, needs to be under one lock.
-    std::lock_guard<std::recursive_mutex> lock(_creatureGroupHolderLock);
+    auto lock = LockIfPartitioned<std::unique_lock<std::recursive_mutex>>(_creatureGroupHolderLock);
 
     auto [itr, isNew] = _creatureGroupHolder.try_emplace(leaderSpawnId, nullptr);
     CreatureGroup* group;
@@ -3672,7 +3879,7 @@ void Map::RemoveCreatureFromFormation(CreatureGroup* group, Creature* member)
     // AddCreatureToFormation's own comment; same atomicity requirement symmetrically. Held across
     // the ZoneScript::OnCreatureGroupDepleted callback too - see _creatureGroupHolderLock's own
     // comment (Map.h) for why the lock must be recursive because of that.
-    std::lock_guard<std::recursive_mutex> lock(_creatureGroupHolderLock);
+    auto lock = LockIfPartitioned<std::unique_lock<std::recursive_mutex>>(_creatureGroupHolderLock);
 
     ObjectGuid::LowType leaderSpawnId = group->GetLeaderSpawnId();
 
@@ -3710,10 +3917,11 @@ void Map::AddToActive(WorldObject* obj)
     // about-to-be-deleted object has nothing useful left to do).
     if (CurrentFanOutShardForThisMap())
     {
+        // MP-059: replayed even for a destroyed object. RemoveFromMap calls RemoveFromActive for anything flagged
+        // active, so skipping the add would release a spawn-grid unload lock that another active object holds.
         AddFarSpellCallback([obj](Map* map)
         {
-            if (!obj->IsDestroyedObject())
-                map->AddToActive(obj);
+            map->AddToActive(obj);
         });
         return;
     }
@@ -4617,6 +4825,9 @@ uint32 Map::GetPartitionIndexForObject(WorldObject const* obj) const
 
 uint32 Map::ShardOf(WorldObject const* obj) const
 {
+    if (GetShardCount() <= 1) // MP-082: no shard index is kept for a single-shard map
+        return 0;
+
     // Phase 3 redesign (ARGUSCORE_FIXES.md) - see _objectShardIndexLock's own comment (Map.h).
     std::shared_lock<std::shared_mutex> lock(_objectShardIndexLock);
     auto it = _objectShardIndex.find(obj->GetGUID());
@@ -4721,7 +4932,10 @@ bool Map::IsUnsafeForCurrentThreadToTouch(WorldObject const* obj) const
     if (auto it = _tickDispatchShard.find(obj); it != _tickDispatchShard.end())
         return it->second != *currentShard || it->second == GetShardCount();
 
-    return ShardOf(obj) != *currentShard;
+    // MP-020/MP-026/MP-035/MP-058: an unclassified object is only ever Update()d by the worker whose shard owns its
+    // grid (VisitNearbyCellsOf never leaves that shard), so that shard decides - not ShardOf(), which a pin or a
+    // partner's transfer rewrites without moving the object. Its grid cannot change during the parallel phase.
+    return GetPartitionIndexForObject(obj) != *currentShard;
 }
 
 namespace
@@ -4732,29 +4946,67 @@ namespace
     // no-op catch-all - there's nothing type-specific to do here.
     struct HaloSnapshotPublishWorker
     {
-        Map* MapPtr;
+        // MP-084: the layout is queried directly; Map::IsNearPartitionBoundary re-reads the kill switch (a
+        // process-wide lock) on every call, which PublishHaloSnapshots already checked once.
+        MapPartitionLayout const& Layout;
         float HaloWidth;
 
         template <typename ObjectType>
         void Visit(std::unordered_map<ObjectGuid, ObjectType*> const& objects)
         {
             for (auto const& [guid, obj] : objects)
-                if (MapPtr->IsNearPartitionBoundary(obj->GetPositionX(), obj->GetPositionY(), HaloWidth))
+                if (Layout.IsNearBoundary(obj->GetPositionX(), obj->GetPositionY(), HaloWidth))
                     obj->PublishHaloSnapshot();
         }
     };
+}
+
+namespace
+{
+    // MP-052: moves every stored object whose bookkeeping shard disagrees with its position back to the latter.
+    struct PartitionBookkeepingResyncWorker
+    {
+        Map* MapPtr;
+
+        template <typename ObjectType>
+        void Visit(std::unordered_map<ObjectGuid, ObjectType*> const& objects)
+        {
+            // collected first: the transfer erases from the container being walked
+            std::vector<ObjectType*> stale;
+            for (auto const& [guid, obj] : objects)
+                if (MapPtr->ShardOf(obj) != MapPtr->GetPartitionIndexForObject(obj))
+                    stale.push_back(obj);
+
+            for (ObjectType* obj : stale)
+                MapPtr->TransferObjectToPartition<ObjectType>(obj, MapPtr->GetPartitionIndexForObject(obj));
+        }
+    };
+}
+
+void Map::ResyncPartitionBookkeeping()
+{
+    PartitionBookkeepingResyncWorker worker{ this };
+    TypeContainerVisitor<PartitionBookkeepingResyncWorker, MapStoredObjectTypesContainer> visitor(worker);
+    for (uint32 shard = 0; shard < GetObjectsStoreShardCount(); ++shard)
+        visitor.Visit(GetObjectsStoreShard(shard));
 }
 
 void Map::PublishHaloSnapshots()
 {
     // Phase 7 kill-switch (ARGUSCORE_FIXES.md) - see Map::IsCrossPartition's own comment for why
     // GetShardCount() itself stays untouched.
-    if (GetShardCount() <= 1 || sMapPartitionMgr->IsForceDisabled(GetId()))
+    if (GetShardCount() <= 1 || !_cachedPartitionLayout || sMapPartitionMgr->IsForceDisabled(GetId()))
+        return;
+
+    // MP-084: snapshots only matter to a parallel phase. A map below the fan-out threshold runs everything
+    // serially, so it does not walk its whole object store for them every tick.
+    if (m_mapRefManager.size() < _cachedMinPopulationForFanout)
         return;
 
     float haloWidth = _cachedHaloWidth;
+    MapPartitionLayout const& layout = *_cachedPartitionLayout;
 
-    HaloSnapshotPublishWorker worker{ this, haloWidth };
+    HaloSnapshotPublishWorker worker{ layout, haloWidth };
     TypeContainerVisitor<HaloSnapshotPublishWorker, MapStoredObjectTypesContainer> visitor(worker);
     for (uint32 shard = 0; shard < GetObjectsStoreShardCount(); ++shard)
         visitor.Visit(GetObjectsStoreShard(shard));
@@ -4763,16 +5015,17 @@ void Map::PublishHaloSnapshots()
     // of object a geometrically-neighboring partition's future AI/visibility logic would need a
     // safe read of near a boundary - reached separately via the existing DoOnPlayers, matching
     // Decision 4's "Players stay unpartitioned/main-thread-only" treatment.
-    DoOnPlayers([this, haloWidth](Player* player)
+    DoOnPlayers([&layout, haloWidth](Player* player)
     {
-        if (IsNearPartitionBoundary(player->GetPositionX(), player->GetPositionY(), haloWidth))
+        if (layout.IsNearBoundary(player->GetPositionX(), player->GetPositionY(), haloWidth))
             player->PublishHaloSnapshot();
     });
 }
 
 uint32 Map::GetPartitionIndexForSpawnId(SpawnObjectType type, ObjectGuid::LowType spawnId) const
 {
-    if (!_cachedPartitionLayout)
+    // MP-082: a 1x1 layout has one shard too - no cache, no lock.
+    if (!_cachedPartitionLayout || GetShardCount() <= 1)
         return 0;
 
     std::unordered_map<ObjectGuid::LowType, uint32>* cache = nullptr;
@@ -4816,20 +5069,20 @@ void Map::AddCreatureToSpawnIdStore(ObjectGuid::LowType spawnId, Creature* creat
 {
     // Stage 9 follow-up fix (ARGUSCORE_FIXES.md) - see _creatureBySpawnIdStoreLock's own comment,
     // Map.h.
-    std::unique_lock<std::shared_mutex> lock(_creatureBySpawnIdStoreLock);
+    auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_creatureBySpawnIdStoreLock);
     _creatureBySpawnIdStore[GetPartitionIndexForSpawnId(SPAWN_TYPE_CREATURE, spawnId)].insert(std::make_pair(spawnId, creature));
 }
 
 void Map::RemoveCreatureFromSpawnIdStore(ObjectGuid::LowType spawnId, Creature* creature)
 {
-    std::unique_lock<std::shared_mutex> lock(_creatureBySpawnIdStoreLock);
+    auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_creatureBySpawnIdStoreLock);
     Trinity::Containers::MultimapErasePair(_creatureBySpawnIdStore[GetPartitionIndexForSpawnId(SPAWN_TYPE_CREATURE, spawnId)], spawnId, creature);
 }
 
 Map::CreatureBySpawnIdResult Map::GetCreaturesBySpawnId(ObjectGuid::LowType spawnId) const
 {
     CreatureBySpawnIdResult result;
-    std::shared_lock<std::shared_mutex> lock(_creatureBySpawnIdStoreLock);
+    auto lock = LockIfPartitioned<std::shared_lock<std::shared_mutex>>(_creatureBySpawnIdStoreLock);
     auto bounds = _creatureBySpawnIdStore[GetPartitionIndexForSpawnId(SPAWN_TYPE_CREATURE, spawnId)].equal_range(spawnId);
     for (auto itr = bounds.first; itr != bounds.second; ++itr)
         result.push_back(itr->second);
@@ -4838,32 +5091,32 @@ Map::CreatureBySpawnIdResult Map::GetCreaturesBySpawnId(ObjectGuid::LowType spaw
 
 void Map::AddAreaTriggerToSpawnIdStore(ObjectGuid::LowType spawnId, AreaTrigger* areaTrigger)
 {
-    std::unique_lock<std::shared_mutex> lock(_areaTriggerBySpawnIdStoreLock);
+    auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_areaTriggerBySpawnIdStoreLock);
     _areaTriggerBySpawnIdStore[GetPartitionIndexForSpawnId(SPAWN_TYPE_AREATRIGGER, spawnId)].insert(std::make_pair(spawnId, areaTrigger));
 }
 
 void Map::RemoveAreaTriggerFromSpawnIdStore(ObjectGuid::LowType spawnId, AreaTrigger* areaTrigger)
 {
-    std::unique_lock<std::shared_mutex> lock(_areaTriggerBySpawnIdStoreLock);
+    auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_areaTriggerBySpawnIdStoreLock);
     Trinity::Containers::MultimapErasePair(_areaTriggerBySpawnIdStore[GetPartitionIndexForSpawnId(SPAWN_TYPE_AREATRIGGER, spawnId)], spawnId, areaTrigger);
 }
 
 void Map::AddGameObjectToSpawnIdStore(ObjectGuid::LowType spawnId, GameObject* go)
 {
-    std::unique_lock<std::shared_mutex> lock(_gameobjectBySpawnIdStoreLock);
+    auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_gameobjectBySpawnIdStoreLock);
     _gameobjectBySpawnIdStore[GetPartitionIndexForSpawnId(SPAWN_TYPE_GAMEOBJECT, spawnId)].insert(std::make_pair(spawnId, go));
 }
 
 void Map::RemoveGameObjectFromSpawnIdStore(ObjectGuid::LowType spawnId, GameObject* go)
 {
-    std::unique_lock<std::shared_mutex> lock(_gameobjectBySpawnIdStoreLock);
+    auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_gameobjectBySpawnIdStoreLock);
     Trinity::Containers::MultimapErasePair(_gameobjectBySpawnIdStore[GetPartitionIndexForSpawnId(SPAWN_TYPE_GAMEOBJECT, spawnId)], spawnId, go);
 }
 
 Map::GameObjectBySpawnIdResult Map::GetGameObjectsBySpawnId(ObjectGuid::LowType spawnId) const
 {
     GameObjectBySpawnIdResult result;
-    std::shared_lock<std::shared_mutex> lock(_gameobjectBySpawnIdStoreLock);
+    auto lock = LockIfPartitioned<std::shared_lock<std::shared_mutex>>(_gameobjectBySpawnIdStoreLock);
     auto bounds = _gameobjectBySpawnIdStore[GetPartitionIndexForSpawnId(SPAWN_TYPE_GAMEOBJECT, spawnId)].equal_range(spawnId);
     for (auto itr = bounds.first; itr != bounds.second; ++itr)
         result.push_back(itr->second);
@@ -4890,66 +5143,80 @@ GameObject* Map::GetGameObjectBySpawnId(ObjectGuid::LowType spawnId) const
     return gameObjectItr != gameObjects.end() ? *gameObjectItr : gameObjects.front();
 }
 
-void Map::TransferWorldObjectToPartition(WorldObject* obj, uint32 targetShard)
+void Map::TransferWorldObjectToPartition(WorldObject* root, uint32 targetShard)
 {
-    if (Unit* unit = obj->ToUnit())
+    // MP-001: the group is a graph with cycles (a vehicle's driver holds the vehicle in m_Controlled while the
+    // vehicle's seat holds the driver), so walk it with a visited worklist instead of unbounded recursion.
+    boost::container::small_vector<WorldObject*, 8> group;
+    group.push_back(root);
+    auto enqueue = [&group](WorldObject* member)
     {
-        if (Pet* pet = unit->ToPet())
-            TransferObjectToPartition<Pet>(pet, targetShard);
-        else if (Creature* creature = unit->ToCreature())
-            TransferObjectToPartition<Creature>(creature, targetShard);
+        if (std::find(group.begin(), group.end(), member) == group.end())
+            group.push_back(member);
+    };
 
-        // Atomic group pinning (Piece 4, ARGUSCORE_FIXES.md) - a pet/guardian's own follow-AI
-        // has no way to notice its owner's bookkeeping shard changed without the owner's
-        // position also changing, so every controlled unit has to be moved explicitly here
-        // rather than relying on it to catch up on its own. m_Controlled is the same container
-        // Unit::DealDamage already walks for its OwnerAttackedBy notify. Recurses through this
-        // same function (not a direct TransferObjectToPartition<Pet> call) specifically because
-        // m_Controlled holds every Minion the owner controls, not just true Pet-class instances -
-        // an independent review caught that the original Pet-only version silently dropped
-        // Guardian-type minions (Water Elemental/DK ghoul-style summons: Guardian derives from
-        // Minion but not from Pet, so ToPet() returns nullptr for them even though they're still
-        // real, transferable, _objectsStore-tracked Creatures), leaving their bookkeeping shard
-        // permanently mismatched from their controlling owner's - exactly the split this
-        // mechanism exists to prevent. Recursing also correctly picks up a controlled unit's own
-        // vehicle-passenger chain, if it ever has one, for free.
-        for (Unit* controlled : unit->m_Controlled)
-            TransferWorldObjectToPartition(controlled, targetShard);
-
-        // Vehicle+passenger atomicity (Phase 4, ARGUSCORE_FIXES.md) - Vehicle::RelocatePassengers
-        // relocates each seat independently with zero group atomicity today (confirmed by reading
-        // it in full - a real, pre-existing gap, not something this introduces). Rather than
-        // touching that core relocation logic, every current passenger is walked here and pinned
-        // to the same shard as its vehicle - symmetric to the m_Controlled pet-walk above, and
-        // naturally recursive for a vehicle-riding-a-vehicle passenger chain (TransferWorldObjectToPartition
-        // calling itself on that passenger's own Unit branch).
-        if (Vehicle* vehicle = unit->GetVehicleKit())
-            for (auto const& [seatId, seat] : vehicle->Seats)
-                if (Unit* passenger = ObjectAccessor::GetUnit(*unit, seat.Passenger.Guid))
-                    TransferWorldObjectToPartition(passenger, targetShard);
-
-        return;
-    }
-
-    if (GameObject* go = obj->ToGameObject())
-        TransferObjectToPartition<GameObject>(go, targetShard);
-    else if (AreaTrigger* areaTrigger = obj->ToAreaTrigger())
-        TransferObjectToPartition<AreaTrigger>(areaTrigger, targetShard);
-    else if (DynamicObject* dynObj = obj->ToDynObject())
+    for (std::size_t i = 0; i < group.size(); ++i)
     {
-        // Review finding (code-review deep-dive fix, ARGUSCORE_FIXES.md) - this comment
-        // previously claimed "DynamicObject has no ToDynamicObject() convenience accessor on
-        // WorldObject/Object", which was simply wrong (Object::ToDynObject() has existed all
-        // along, Object.h) - the raw reinterpret_cast this branch used instead was an
-        // unnecessary, type-unsafe workaround for a mistaken premise, not a genuine gap. Using
-        // the real accessor here instead. This branch is presently unreachable in practice
-        // (Map::MoveAllDynamicObjectsInMoveList, the only caller of DynamicObjectCellRelocation,
-        // has zero call sites anywhere in src/ - a pre-existing, unrelated bug, see
-        // ARGUSCORE_FIXES.md), but is kept correct anyway so it isn't a silent landmine for
-        // whoever eventually fixes that: without it, a DynamicObject crossing a partition
-        // boundary would silently keep a permanently stale _objectShardIndex entry, the exact bug
-        // this branch prevents for AreaTrigger above.
-        TransferObjectToPartition<DynamicObject>(dynObj, targetShard);
+        WorldObject* obj = group[i];
+        if (Unit* unit = obj->ToUnit())
+        {
+            if (Pet* pet = unit->ToPet())
+                TransferObjectToPartition<Pet>(pet, targetShard);
+            else if (Creature* creature = unit->ToCreature())
+                TransferObjectToPartition<Creature>(creature, targetShard);
+
+            // Atomic group pinning (Piece 4, ARGUSCORE_FIXES.md) - a pet/guardian's own follow-AI
+            // has no way to notice its owner's bookkeeping shard changed without the owner's
+            // position also changing, so every controlled unit has to be moved explicitly here
+            // rather than relying on it to catch up on its own. m_Controlled is the same container
+            // Unit::DealDamage already walks for its OwnerAttackedBy notify. Recurses through this
+            // same function (not a direct TransferObjectToPartition<Pet> call) specifically because
+            // m_Controlled holds every Minion the owner controls, not just true Pet-class instances -
+            // an independent review caught that the original Pet-only version silently dropped
+            // Guardian-type minions (Water Elemental/DK ghoul-style summons: Guardian derives from
+            // Minion but not from Pet, so ToPet() returns nullptr for them even though they're still
+            // real, transferable, _objectsStore-tracked Creatures), leaving their bookkeeping shard
+            // permanently mismatched from their controlling owner's - exactly the split this
+            // mechanism exists to prevent. Recursing also correctly picks up a controlled unit's own
+            // vehicle-passenger chain, if it ever has one, for free.
+            for (Unit* controlled : unit->m_Controlled)
+                enqueue(controlled);
+
+            // Vehicle+passenger atomicity (Phase 4, ARGUSCORE_FIXES.md) - Vehicle::RelocatePassengers
+            // relocates each seat independently with zero group atomicity today (confirmed by reading
+            // it in full - a real, pre-existing gap, not something this introduces). Rather than
+            // touching that core relocation logic, every current passenger is walked here and pinned
+            // to the same shard as its vehicle - symmetric to the m_Controlled pet-walk above, and
+            // naturally recursive for a vehicle-riding-a-vehicle passenger chain (TransferWorldObjectToPartition
+            // calling itself on that passenger's own Unit branch).
+            if (Vehicle* vehicle = unit->GetVehicleKit())
+                for (auto const& [seatId, seat] : vehicle->Seats)
+                    if (Unit* passenger = ObjectAccessor::GetUnit(*unit, seat.Passenger.Guid))
+                        enqueue(passenger);
+
+            continue;
+        }
+
+        if (GameObject* go = obj->ToGameObject())
+            TransferObjectToPartition<GameObject>(go, targetShard);
+        else if (AreaTrigger* areaTrigger = obj->ToAreaTrigger())
+            TransferObjectToPartition<AreaTrigger>(areaTrigger, targetShard);
+        else if (DynamicObject* dynObj = obj->ToDynObject())
+        {
+            // Review finding (code-review deep-dive fix, ARGUSCORE_FIXES.md) - this comment
+            // previously claimed "DynamicObject has no ToDynamicObject() convenience accessor on
+            // WorldObject/Object", which was simply wrong (Object::ToDynObject() has existed all
+            // along, Object.h) - the raw reinterpret_cast this branch used instead was an
+            // unnecessary, type-unsafe workaround for a mistaken premise, not a genuine gap. Using
+            // the real accessor here instead. This branch is presently unreachable in practice
+            // (Map::MoveAllDynamicObjectsInMoveList, the only caller of DynamicObjectCellRelocation,
+            // has zero call sites anywhere in src/ - a pre-existing, unrelated bug, see
+            // ARGUSCORE_FIXES.md), but is kept correct anyway so it isn't a silent landmine for
+            // whoever eventually fixes that: without it, a DynamicObject crossing a partition
+            // boundary would silently keep a permanently stale _objectShardIndex entry, the exact bug
+            // this branch prevents for AreaTrigger above.
+            TransferObjectToPartition<DynamicObject>(dynObj, targetShard);
+        }
     }
 }
 
@@ -5028,7 +5295,7 @@ AreaTrigger* Map::GetAreaTriggerBySpawnId(ObjectGuid::LowType spawnId) const
 {
     // Stage 9 follow-up fix (ARGUSCORE_FIXES.md) - see _areaTriggerBySpawnIdStoreLock's own
     // comment, Map.h.
-    std::shared_lock<std::shared_mutex> lock(_areaTriggerBySpawnIdStoreLock);
+    auto lock = LockIfPartitioned<std::shared_lock<std::shared_mutex>>(_areaTriggerBySpawnIdStoreLock);
     auto const bounds = _areaTriggerBySpawnIdStore[GetPartitionIndexForSpawnId(SPAWN_TYPE_AREATRIGGER, spawnId)].equal_range(spawnId);
     if (bounds.first == bounds.second)
         return nullptr;
@@ -5048,6 +5315,17 @@ void Map::SaveRespawnTime(SpawnObjectType type, ObjectGuid::LowType spawnId, uin
     if (!data)
     {
         TC_LOG_ERROR("maps", "Map {} attempt to save respawn time for nonexistant spawnid ({},{}).", GetId(), type, spawnId);
+        return;
+    }
+
+    // MP-018: AddRespawnInfo cannot report success from a fan-out worker, and the DB write depends on it, so the
+    // whole save is replayed at the barrier. No transaction on replay: the caller's may already be committed by then.
+    if (CurrentFanOutShardForThisMap())
+    {
+        AddFarSpellCallback([type, spawnId, entry, respawnTime, gridId, startup](Map* map)
+        {
+            map->SaveRespawnTime(type, spawnId, entry, respawnTime, gridId, nullptr, startup);
+        });
         return;
     }
 

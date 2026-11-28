@@ -20,6 +20,7 @@
 #include "CombatPackets.h"
 #include "CreatureAI.h"
 #include "CreatureGroups.h"
+#include "CrossPartitionGuard.h"
 #include "Map.h"
 #include "MapUtils.h"
 #include "MotionMaster.h"
@@ -29,6 +30,59 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include <boost/heap/fibonacci_heap.hpp>
+#include <utility>
+
+namespace
+{
+    // MP-064: owner's threat containers may only be touched by the thread ticking owner. Returns true
+    // when the call was queued for the serial barrier instead (call(owner) runs there).
+    template <typename Func>
+    bool DeferThreatOwnerCall(Unit* owner, bool bypassPartitionGuard, Func&& call)
+    {
+        if (bypassPartitionGuard)
+            return false;
+        Map* map = owner->FindMap();
+        if (!map || !map->IsUnsafeForCurrentThreadToTouch(owner))
+            return false;
+        ObjectGuid ownerGuid = owner->GetGUID();
+        map->AddFarSpellCallback([ownerGuid, call = std::forward<Func>(call)](Map* map)
+        {
+            Unit* owner = ObjectAccessor::GetUnit(map, ownerGuid);
+            if (!owner || !owner->IsInWorld())
+                return;
+            call(owner);
+        });
+        return true;
+    }
+
+    // MP-064/MP-066: same for by-unit operations. Uses the same condition as ThreatManager::AddThreat's
+    // guard, so the call stays queued behind an AddThreat for the same pair deferred earlier this tick.
+    template <typename Func>
+    bool DeferThreatPairCall(Unit* owner, Unit* target, bool bypassPartitionGuard, Func&& call)
+    {
+        if (bypassPartitionGuard)
+            return false;
+        Map* map = owner->FindMap();
+        if (!map)
+            return false;
+        return Trinity::MapPartitioning::GuardAndDeferCrossPartitionPair(map, owner, target, false,
+            [call = std::forward<Func>(call)](WorldObject* a, WorldObject* b)
+        {
+            call(a->ToUnit(), b->ToUnit());
+        });
+    }
+
+    // MP-064: true when the executing worker may neither touch owner nor be the one ticking it. A worker only
+    // ticks units positioned in its own shard, whatever their pinned shard or boundary classification says.
+    bool IsOwnerForeignToCurrentThread(Unit const* owner)
+    {
+        Map* map = owner->FindMap();
+        if (!map || !map->IsUnsafeForCurrentThreadToTouch(owner))
+            return false;
+        Optional<uint32> shard = map->CurrentFanOutShardForThisMap();
+        return !shard || *shard != map->GetPartitionIndexForObject(owner);
+    }
+}
 
 const CompareThreatLessThan ThreatManager::CompareThreat;
 
@@ -470,7 +524,7 @@ void ThreatReference::HeapNotifyDecreased()
 }
 
 ThreatManager::ThreatManager(Unit* owner) : _owner(owner), _ownerCanHaveThreatList(false), _needClientUpdate(false), _needThreatClearUpdate(false), _updateTimer(THREAT_UPDATE_INTERVAL),
-    _sortedThreatList(std::make_unique<Heap>()), _currentVictimRef(nullptr), _fixateRef(nullptr)
+    _sortedThreatList(std::make_unique<Heap>()), _currentVictimRef(nullptr), _fixateRef(nullptr), _fixateTicket(0)
 {
     for (int8 i = 0; i < MAX_SPELL_SCHOOL; ++i)
         _singleSchoolModifiers[i] = 1.0f;
@@ -517,6 +571,11 @@ void ThreatManager::ResetUpdateTimer()
 
 Unit* ThreatManager::GetCurrentVictim()
 {
+    // MP-064: another shard's worker gets _owner's attack target instead: no reselect, packets or AI calls, and
+    // no read of threat references that _owner's own thread may be freeing. Never taken by _owner's own tick.
+    if (IsOwnerForeignToCurrentThread(_owner))
+        return _owner->GetVictim();
+
     if (!_currentVictimRef || _currentVictimRef->ShouldBeOffline())
         UpdateVictim();
     ASSERT(!_currentVictimRef || _currentVictimRef->IsAvailable());
@@ -830,15 +889,29 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
         ProcessAIUpdates();
 }
 
-void ThreatManager::ScaleThreat(Unit* target, float factor)
+void ThreatManager::ScaleThreat(Unit* target, float factor, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-064/MP-066: the lookup reads _owner's list and must see entries a deferred AddThreat has yet to create
+    if (DeferThreatPairCall(_owner, target, bypassPartitionGuard, [factor](Unit* owner, Unit* target)
+        {
+            owner->GetThreatManager().ScaleThreat(target, factor, /*bypassPartitionGuard=*/true);
+        }))
+        return;
+
     auto it = _myThreatListEntries.find(target->GetGUID());
     if (it != _myThreatListEntries.end())
-        it->second->ScaleThreat(std::max<float>(factor,0.0f));
+        it->second->ScaleThreat(std::max<float>(factor,0.0f), /*bypassPartitionGuard=*/true); // same pair, checked above
 }
 
-void ThreatManager::MatchUnitThreatToHighestThreat(Unit* target)
+void ThreatManager::MatchUnitThreatToHighestThreat(Unit* target, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-064/MP-066: walks _owner's heap and reads target's current threat, replay as a whole
+    if (DeferThreatPairCall(_owner, target, bypassPartitionGuard, [](Unit* owner, Unit* target)
+        {
+            owner->GetThreatManager().MatchUnitThreatToHighestThreat(target, /*bypassPartitionGuard=*/true);
+        }))
+        return;
+
     if (_sortedThreatList->empty())
         return;
 
@@ -854,7 +927,7 @@ void ThreatManager::MatchUnitThreatToHighestThreat(Unit* target)
             highest = a;
     }
 
-    AddThreat(target, highest->GetThreat() - GetThreat(target, true), nullptr, true, true);
+    AddThreat(target, highest->GetThreat() - GetThreat(target, true), nullptr, true, true, bypassPartitionGuard);
 }
 
 void ThreatManager::TauntUpdate(bool bypassPartitionGuard /*= false*/)
@@ -907,21 +980,43 @@ void ThreatManager::TauntUpdate(bool bypassPartitionGuard /*= false*/)
     EvaluateSuppressed(true, /*bypassPartitionGuard=*/true);
 }
 
-void ThreatManager::ResetAllThreat()
+void ThreatManager::ResetAllThreat(bool bypassPartitionGuard /*= false*/)
 {
+    // MP-064: iterates _owner's list
+    if (DeferThreatOwnerCall(_owner, bypassPartitionGuard, [](Unit* owner)
+        {
+            owner->GetThreatManager().ResetAllThreat(/*bypassPartitionGuard=*/true);
+        }))
+        return;
+
     for (auto const& pair : _myThreatListEntries)
         pair.second->ScaleThreat(0.0f);
 }
 
 void ThreatManager::ClearThreat(Unit* target, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-064/MP-066/MP-067: lookup, client packet, removal and victim reselect are replayed as one unit
+    if (DeferThreatPairCall(_owner, target, bypassPartitionGuard, [](Unit* owner, Unit* target)
+        {
+            owner->GetThreatManager().ClearThreat(target, /*bypassPartitionGuard=*/true);
+        }))
+        return;
+
     auto it = _myThreatListEntries.find(target->GetGUID());
     if (it != _myThreatListEntries.end())
-        ClearThreat(it->second, bypassPartitionGuard);
+        ClearThreat(it->second, /*bypassPartitionGuard=*/true); // same pair, checked above
 }
 
 void ThreatManager::ClearThreat(ThreatReference* ref, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-067: never send SMSG_THREAT_REMOVE now and unregister later. If the removal would defer, defer
+    // the whole call; the replay goes through the by-unit overload so a second removal is a no-op.
+    if (DeferThreatPairCall(_owner, ref->_victim, bypassPartitionGuard, [](Unit* owner, Unit* victim)
+        {
+            owner->GetThreatManager().ClearThreat(victim, /*bypassPartitionGuard=*/true);
+        }))
+        return;
+
     // bypassPartitionGuard threaded through to UnregisterAndFree (ARGUSCORE_FIXES.md,
     // code-review deep-dive follow-up) - this pair of overloads used to be the one gap in this
     // whole pattern's otherwise-universal "deferred replay always passes bypassPartitionGuard=true"
@@ -931,13 +1026,20 @@ void ThreatManager::ClearThreat(ThreatReference* ref, bool bypassPartitionGuard 
     // no live fan-out context (true today, but incidental, not something this call site could
     // enforce or even see).
     SendRemoveToClients(ref->_victim);
-    ref->UnregisterAndFree(bypassPartitionGuard);
+    ref->UnregisterAndFree(/*bypassPartitionGuard=*/true); // same pair, checked above
     if (!_currentVictimRef)
         UpdateVictim();
 }
 
-void ThreatManager::ClearAllThreat()
+void ThreatManager::ClearAllThreat(bool bypassPartitionGuard /*= false*/)
 {
+    // MP-064: iterates _owner's list (the per-entry removals below keep their own guard)
+    if (DeferThreatOwnerCall(_owner, bypassPartitionGuard, [](Unit* owner)
+        {
+            owner->GetThreatManager().ClearAllThreat(/*bypassPartitionGuard=*/true);
+        }))
+        return;
+
     // Stage 5b fix (ARGUSCORE_FIXES.md, found while guarding ThreatReference::UnregisterAndFree) -
     // this used to be a do-while loop re-reading _myThreatListEntries.begin() every iteration,
     // which relied on UnregisterAndFree() synchronously removing the entry it just processed.
@@ -961,43 +1063,44 @@ void ThreatManager::ClearAllThreat()
 
 void ThreatManager::FixateTarget(Unit* target, bool bypassPartitionGuard /*= false*/)
 {
+    // Cross-partition guard. A fixate is deferred when _owner or target is unsafe for the executing
+    // thread; it then also stays queued behind a deferred AddThreat(target) that creates the entry.
+    // MP-065: ClearFixate (target == nullptr) is guarded on _owner too, and every call takes a ticket:
+    // a replay only applies while it is still the latest call, so a later clear or fixate (deferred or
+    // synchronous, e.g. the aura being removed again in the same tick) is never overtaken by it.
+    if (!bypassPartitionGuard)
+    {
+        uint32 const ticket = ++_fixateTicket;
+        Map* map = _owner->FindMap();
+        if (map && (map->IsUnsafeForCurrentThreadToTouch(_owner) || (target && map->IsUnsafeForCurrentThreadToTouch(target))))
+        {
+            ObjectGuid ownerGuid = _owner->GetGUID();
+            ObjectGuid targetGuid = target ? target->GetGUID() : ObjectGuid::Empty;
+            map->AddFarSpellCallback([ownerGuid, targetGuid, ticket](Map* map)
+            {
+                Unit* owner = ObjectAccessor::GetUnit(map, ownerGuid);
+                if (!owner || !owner->IsInWorld())
+                    return;
+
+                ThreatManager& mgr = owner->GetThreatManager();
+                if (mgr._fixateTicket.load() != ticket)
+                    return;
+
+                // a target that is gone is not on the list any more, which clears the fixate like below
+                Unit* target = targetGuid.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(map, targetGuid);
+                if (target && !target->IsInWorld())
+                    target = nullptr;
+                if (target)
+                    map->ResolveCrossPartitionPair(owner, target);
+
+                mgr.FixateTarget(target, /*bypassPartitionGuard=*/true);
+            });
+            return;
+        }
+    }
+
     if (target)
     {
-        // Cross-partition guard (ARGUSCORE_FIXES.md, code-review deep-dive follow-up) - closes a
-        // desync with AddThreat's own guard immediately above: several boss scripts
-        // (boss_professor_putricide.cpp's Choking Gas Bomb explosion, boss_krickandick.cpp's
-        // needle) call AddThreat(target, ...) and then FixateTarget(target) back to back on the
-        // same ThreatManager. If AddThreat had to defer (target cross-partition-unsafe from the
-        // calling thread), the ThreatReference for target does not exist in _myThreatListEntries
-        // yet when this runs - without this guard, FixateTarget would just see it missing and
-        // silently clear _fixateRef to null, losing the fixate outright rather than merely
-        // delaying it. Deferring this call too, onto the same FIFO Map::_farSpellCallbacks queue
-        // AddThreat's own deferral uses, preserves the caller's ordering: AddThreat's replay
-        // (enqueued first, by the statement immediately before this one) always runs and creates
-        // the entry before this FixateTarget replay (enqueued second) looks it up.
-        if (!bypassPartitionGuard)
-        {
-            if (Map* map = _owner->GetMap(); map->IsUnsafeForCurrentThreadToTouch(_owner) || map->IsUnsafeForCurrentThreadToTouch(target))
-            {
-                ObjectGuid ownerGuid = _owner->GetGUID();
-                ObjectGuid targetGuid = target->GetGUID();
-                map->AddFarSpellCallback([ownerGuid, targetGuid](Map* map)
-                {
-                    Unit* owner = ObjectAccessor::GetUnit(map, ownerGuid);
-                    if (!owner || !owner->IsInWorld())
-                        return;
-
-                    Unit* target = ObjectAccessor::GetUnit(map, targetGuid);
-                    if (!target || !target->IsInWorld())
-                        return;
-
-                    map->ResolveCrossPartitionPair(owner, target);
-                    owner->GetThreatManager().FixateTarget(target, /*bypassPartitionGuard=*/true);
-                });
-                return;
-            }
-        }
-
         auto it = _myThreatListEntries.find(target->GetGUID());
         if (it != _myThreatListEntries.end())
         {

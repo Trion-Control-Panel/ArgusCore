@@ -710,7 +710,27 @@ void Pet::Update(uint32 diff)
 
 void Pet::Remove(PetSaveMode mode, bool returnreagent)
 {
-    GetOwner()->RemovePet(this, mode, returnreagent);
+    Player* owner = GetOwner();
+
+    // MP-069: Player::RemovePet writes owner state (pet stable, inventory, group update mask) and has no guard of
+    // its own. From a fan-out worker that does not own both sides, run the whole removal at the serial barrier.
+    if (Map* map = GetMap(); map->IsUnsafeForCurrentThreadToTouch(owner) || map->IsUnsafeForCurrentThreadToTouch(this))
+    {
+        ObjectGuid petGuid = GetGUID();
+        map->AddFarSpellCallback([petGuid, mode, returnreagent](Map* map)
+        {
+            // RemovePet itself ignores a pet that was removed in the meantime (m_removed)
+            Pet* pet = map->GetPet(petGuid);
+            if (!pet || !pet->IsInWorld())
+                return;
+
+            if (Player* petOwner = pet->GetOwner())
+                petOwner->RemovePet(pet, mode, returnreagent);
+        });
+        return;
+    }
+
+    owner->RemovePet(this, mode, returnreagent);
 }
 
 void Pet::GivePetXP(uint32 xp)

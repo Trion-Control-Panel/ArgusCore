@@ -33,7 +33,7 @@ PathGenerator::PathGenerator(WorldObject const* owner) :
     _polyLength(0), _type(PATHFIND_BLANK), _useStraightPath(false),
     _forceDestination(false), _pointPathLimit(MAX_POINT_PATH_LENGTH), _useRaycast(false),
     _startPosition(PositionToVector3(owner)), _endPosition(G3D::Vector3::zero()), _source(owner), _navMesh(nullptr),
-    _navMeshQuery(nullptr), _navMeshLock(nullptr)
+    _navMeshQuery(nullptr), _navMeshMapId(0), _navMeshPartitionId(0), _navMeshLock(nullptr)
 {
     memset(_pathPolyRefs, 0, sizeof(_pathPolyRefs));
 
@@ -45,8 +45,8 @@ PathGenerator::PathGenerator(WorldObject const* owner) :
         MMAP::MMapManager* mmap = MMAP::MMapFactory::createOrGetMMapManager();
         // Partition-scoped query (Map Partitioning design - see ARGUSCORE_FIXES.md, Phase 3) -
         // 0 on an unpartitioned map, identical to what this call always resolved to before.
-        uint32 partitionId = _source->GetMap()->GetPartitionIndexForObject(_source);
-        _navMeshQuery = mmap->GetNavMeshQuery(mapId, _source->GetMapId(), _source->GetInstanceId(), partitionId);
+        _navMeshMapId = mapId;
+        BindNavMeshQuery(GetExecutingPartitionId());
         _navMesh = _navMeshQuery ? _navMeshQuery->getAttachedNavMesh() : mmap->GetNavMesh(mapId);
         _navMeshLock = mmap->GetNavMeshLock(mapId);
     }
@@ -57,6 +57,27 @@ PathGenerator::PathGenerator(WorldObject const* owner) :
 PathGenerator::~PathGenerator()
 {
     TC_LOG_DEBUG("maps.mmaps", "++ PathGenerator::~PathGenerator() for {}", _source->GetGUID().ToString());
+}
+
+uint32 PathGenerator::GetExecutingPartitionId() const
+{
+    Map const* map = _source->GetMap();
+
+    // A fan-out worker uses its own shard's query whatever the owner's position is: that is the only
+    // query no other worker can be inside. Serial phases have no concurrent worker, any query is safe.
+    if (Optional<uint32> shard = map->CurrentFanOutShardForThisMap())
+        return *shard;
+
+    // 0 on an unpartitioned map
+    return map->GetPartitionIndexForObject(_source);
+}
+
+void PathGenerator::BindNavMeshQuery(uint32 partitionId)
+{
+    // MP-015: layer copies of a map share mapId and instanceId, the layer id tells their queries apart
+    _navMeshQuery = MMAP::MMapFactory::createOrGetMMapManager()->GetNavMeshQuery(_navMeshMapId, _source->GetMapId(), _source->GetInstanceId(),
+        partitionId, _source->GetMap()->GetWorldLayer());
+    _navMeshPartitionId = partitionId;
 }
 
 bool PathGenerator::CalculatePath(float srcX, float srcY, float srcZ, float destX, float destY, float destZ, bool forceDest)
@@ -75,6 +96,14 @@ bool PathGenerator::CalculatePath(float srcX, float srcY, float srcZ, float dest
     _forceDestination = forceDest;
 
     TC_LOG_DEBUG("maps.mmaps", "++ PathGenerator::CalculatePath() for {}", _source->GetGUID().ToString());
+
+    // MP-041: generators cache this object across ticks; rebind if the query bound earlier now belongs to another shard's thread
+    if (_navMeshQuery)
+    {
+        uint32 partitionId = GetExecutingPartitionId();
+        if (partitionId != _navMeshPartitionId)
+            BindNavMeshQuery(partitionId);
+    }
 
     // make sure navMesh works - we can run on map w/o mmap
     // check if the start and end point have a .mmtile loaded (can we pass via not loaded tile on the way?)

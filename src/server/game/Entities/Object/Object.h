@@ -576,9 +576,9 @@ struct CanSeeOrDetectExtraArgs
 // buffered halo snapshots", matching the design doc's original mechanism-1 description) ONLY
 // because of a different, currently-guaranteed invariant: every write to this struct
 // (PublishHaloSnapshot()) is confined to the single-threaded Map::DelayedUpdate barrier phase,
-// and nothing reads it concurrently with that phase today (no cross-partition consumer exists
-// yet - Phase 3's fan-out isn't wired in). That invariant, not a real double-buffer, is what
-// removes the torn-read race for now. If a future phase ever allows a reader to run concurrently
+// and nothing reads it at all today. MP-060: the fan-out IS live now (Map::Update runs shards on a
+// PartitionWorkerPool) but still has no snapshot consumer - workers read live positions. That
+// invariant, not a real double-buffer, is what removes the torn-read race for now. If a future phase ever allows a reader to run concurrently
 // with PublishHaloSnapshot() itself (rather than strictly before/after it, as the barrier-phase
 // design requires), THIS type would need to become a genuine double-buffer (two instances +
 // an atomically-swapped active index) to keep the same safety guarantee - flagged here so nobody
@@ -589,7 +589,7 @@ struct WorldObjectHaloSnapshot
     float Y = 0.0f;
     float Z = 0.0f;
     float O = 0.0f;
-    bool Valid = false; // false until PublishHaloSnapshot() is called at least once
+    bool Valid = false; // false until PublishHaloSnapshot() is called, and again after InvalidateHaloSnapshot()
 };
 
 class TC_GAME_API WorldObject : public Object, public WorldLocation
@@ -714,12 +714,9 @@ class TC_GAME_API WorldObject : public Object, public WorldLocation
         bool CanSeeOrDetect(WorldObject const* obj, CanSeeOrDetectExtraArgs const& args = { }) const;
 
         // Phase 6 (ARGUSCORE_FIXES.md, "Double-buffered halo snapshots") - the cross-partition-safe
-        // way to read this object's position, once a future partitioning phase actually fans work
-        // out across threads. Unused by any production code today - Map's per-object update loop
-        // still runs single-threaded, so GetPositionX()/GetPosition() etc. remain correct and
-        // preferred for same-thread reads; this exists so that future code has a real, already-safe
-        // alternative to reach for instead of inventing one under time pressure once concurrency
-        // actually lands.
+        // way to read this object's position from another shard's worker thread. MP-060: unused by
+        // any production code today even though the fan-out is live - guarded code defers instead of
+        // reading it. A consumer must check Valid, and must not run concurrently with the barrier.
         WorldObjectHaloSnapshot const& GetPublishedHaloSnapshot() const { return _haloSnapshot; }
 
         // Copies this object's current live position into its published snapshot. ONLY safe to
@@ -728,6 +725,10 @@ class TC_GAME_API WorldObject : public Object, public WorldLocation
         // ARGUSCORE_FIXES.md for why that specific point in the tick is the correct one (the last
         // place any object's position can still change).
         void PublishHaloSnapshot() { _haloSnapshot = { GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation(), true }; }
+
+        // MP-060: for the publisher to call on an object that left the halo band, so its last snapshot
+        // is not served as current. Same barrier-phase-only rule as PublishHaloSnapshot().
+        void InvalidateHaloSnapshot() { _haloSnapshot.Valid = false; }
 
         FlaggedValuesArray32<int32, uint32, StealthType, TOTAL_STEALTH_TYPES> m_stealth;
         FlaggedValuesArray32<int32, uint32, StealthType, TOTAL_STEALTH_TYPES> m_stealthDetect;

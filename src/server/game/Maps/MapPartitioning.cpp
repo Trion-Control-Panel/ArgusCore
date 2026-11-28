@@ -34,6 +34,21 @@ Optional<uint32> MapPartitionLayout::GetPartitionIndex(uint32 gridX, uint32 grid
     return {};
 }
 
+namespace
+{
+    // MP-053: same formula as Trinity::ComputeGridCoord for one axis, clamped to the grid space,
+    // so a probe past either map edge stays in the edge grid instead of reporting a boundary.
+    uint32 ComputeClampedGridCoord(float world)
+    {
+        double grid = (double(world) - CENTER_GRID_OFFSET) / SIZE_OF_GRIDS + CENTER_GRID_ID + 0.5;
+        if (!(grid >= 0.0))
+            return 0;
+        if (grid >= double(MAX_NUMBER_OF_GRIDS))
+            return MAX_NUMBER_OF_GRIDS - 1;
+        return uint32(grid);
+    }
+}
+
 bool MapPartitionLayout::IsNearBoundary(float worldX, float worldY, float haloWidth) const
 {
     GridCoord center = Trinity::ComputeGridCoord(worldX, worldY);
@@ -44,8 +59,9 @@ bool MapPartitionLayout::IsNearBoundary(float worldX, float worldY, float haloWi
     static constexpr float axisOffsets[4][2] = { { 1.f, 0.f }, { -1.f, 0.f }, { 0.f, 1.f }, { 0.f, -1.f } };
     for (auto const& offset : axisOffsets)
     {
-        GridCoord probe = Trinity::ComputeGridCoord(worldX + offset[0] * haloWidth, worldY + offset[1] * haloWidth);
-        if (GetPartitionIndex(probe.x_coord, probe.y_coord) != own)
+        uint32 probeX = ComputeClampedGridCoord(worldX + offset[0] * haloWidth);
+        uint32 probeY = ComputeClampedGridCoord(worldY + offset[1] * haloWidth);
+        if (GetPartitionIndex(probeX, probeY) != own)
             return true;
     }
 
@@ -61,26 +77,23 @@ MapPartitionMgr* MapPartitionMgr::instance()
 namespace
 {
     // Splits the full [0, MAX_NUMBER_OF_GRIDS) grid space into columns*rows rectangles as
-    // evenly as possible; any remainder (MAX_NUMBER_OF_GRIDS not evenly divisible by
-    // columns/rows) is absorbed into the last column/row so every grid coordinate is covered
-    // by exactly one range with no gaps.
+    // evenly as possible, every grid coordinate covered by exactly one range with no gaps.
+    // MP-051: column c spans [c * 64 / columns, (c + 1) * 64 / columns), so widths differ by at
+    // most one grid instead of the last column/row absorbing the whole remainder.
     std::vector<PartitionGridRange> BuildEvenSplit(uint32 columns, uint32 rows)
     {
         std::vector<PartitionGridRange> ranges;
         ranges.reserve(size_t(columns) * rows);
-
-        uint32 colWidth = MAX_NUMBER_OF_GRIDS / columns;
-        uint32 rowHeight = MAX_NUMBER_OF_GRIDS / rows;
 
         for (uint32 row = 0; row < rows; ++row)
         {
             for (uint32 col = 0; col < columns; ++col)
             {
                 PartitionGridRange range;
-                range.MinGridX = col * colWidth;
-                range.MaxGridX = (col + 1 == columns) ? (MAX_NUMBER_OF_GRIDS - 1) : (range.MinGridX + colWidth - 1);
-                range.MinGridY = row * rowHeight;
-                range.MaxGridY = (row + 1 == rows) ? (MAX_NUMBER_OF_GRIDS - 1) : (range.MinGridY + rowHeight - 1);
+                range.MinGridX = col * MAX_NUMBER_OF_GRIDS / columns;
+                range.MaxGridX = (col + 1) * MAX_NUMBER_OF_GRIDS / columns - 1;
+                range.MinGridY = row * MAX_NUMBER_OF_GRIDS / rows;
+                range.MaxGridY = (row + 1) * MAX_NUMBER_OF_GRIDS / rows - 1;
                 ranges.push_back(range);
             }
         }
@@ -93,17 +106,17 @@ void MapPartitionMgr::Configure(bool enabled, std::string_view mapIdsConfig, uin
 {
     // Every already-constructed Map took its own independent copy of whatever layout existed at
     // ITS construction time (Map::_cachedPartitionLayout - see that member's comment in Map.h)
-    // and never queries this manager again afterward, so changes made here - including this
-    // very call, on a config reload - only take effect for Maps constructed AFTER this point.
-    // An already-running continent map's partitioning is NOT changed by a live .reload config;
-    // it needs that specific map re-created (e.g. an unload/reload cycle or a server restart)
-    // to pick up a new layout. This is deliberate, not a limitation to fix later - a live
+    // and never queries this manager again afterward, so changes made here only take effect
+    // for Maps constructed AFTER this point. Continent maps are never re-created, so
+    // World::LoadConfigSettings only calls this at startup and never on a .reload config
+    // (MP-047). This is deliberate, not a limitation to fix later - a live
     // resize of an already-populated set of per-shard containers is exactly the unsafe
     // operation this design avoids (see ARGUSCORE_FIXES.md for the reload-desync issue this
     // caching was added to prevent).
     _enabled = enabled;
     _minPopulationForFanout = minPopulationForFanout;
     _haloWidth = haloWidth;
+    _mapIdsConfig = mapIdsConfig;
     _layouts.clear();
 
     if (!_enabled)
@@ -119,9 +132,17 @@ void MapPartitionMgr::Configure(bool enabled, std::string_view mapIdsConfig, uin
         Optional<uint32> columns = xPos != std::string_view::npos ? Trinity::StringTo<uint32>(entry.substr(colonPos + 1, xPos - colonPos - 1)) : std::nullopt;
         Optional<uint32> rows = xPos != std::string_view::npos ? Trinity::StringTo<uint32>(entry.substr(xPos + 1)) : std::nullopt;
 
-        if (!mapId || !columns || !rows || *columns == 0 || *rows == 0 || *columns > MAX_NUMBER_OF_GRIDS || *rows > MAX_NUMBER_OF_GRIDS)
+        if (!mapId || !columns || !rows || *columns == 0 || *rows == 0)
         {
             TC_LOG_ERROR("server.loading", "Map.Partitioning.MapIds: malformed or out-of-range entry '{}' (expected mapId:ColumnsxRows), skipped", entry);
+            continue;
+        }
+
+        // MP-048: bound each axis first, so the product below cannot overflow.
+        if (*columns > MAX_MAP_PARTITIONS_PER_AXIS || *rows > MAX_MAP_PARTITIONS_PER_AXIS || (*columns) * (*rows) > MAX_MAP_PARTITIONS_PER_MAP)
+        {
+            TC_LOG_ERROR("server.loading", "Map.Partitioning.MapIds: entry '{}' exceeds the limit of {} partitions per axis or {} per map, skipped",
+                entry, MAX_MAP_PARTITIONS_PER_AXIS, MAX_MAP_PARTITIONS_PER_MAP);
             continue;
         }
 

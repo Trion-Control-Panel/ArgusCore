@@ -387,7 +387,8 @@ void KillRewarder::Reward()
             // directly, before _RewardPlayer's own IsCrossPartition guard is ever reached - the
             // identical class of unguarded read this whole pre-scan exists to catch, just missed
             // for the ungrouped branch.
-            if (killer->GetMap() == map && map->IsUnsafeForCurrentThreadToTouch(killer))
+            // MP-009: FindMap(), not GetMap() - a player mid-teleport has no map and GetMap() asserts.
+            if (killer->FindMap() == map && map->IsUnsafeForCurrentThreadToTouch(killer))
             {
                 unsafe = true;
                 break;
@@ -398,7 +399,7 @@ void KillRewarder::Reward()
                 for (GroupReference const& itr : group->GetMembers())
                 {
                     Player* member = itr.GetSource();
-                    if (member->GetMap() == map && map->IsUnsafeForCurrentThreadToTouch(member))
+                    if (member->FindMap() == map && map->IsUnsafeForCurrentThreadToTouch(member))
                     {
                         unsafe = true;
                         break;

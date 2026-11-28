@@ -146,7 +146,12 @@ bool TerrainInfo::ExistVMap(uint32 mapid, int32 gx, int32 gy)
 bool TerrainInfo::HasChildTerrainGridFile(uint32 mapId, int32 gx, int32 gy) const
 {
     auto childMapItr = std::find_if(_childTerrain.begin(), _childTerrain.end(), [mapId](std::shared_ptr<TerrainInfo> const& childTerrain) { return childTerrain->GetId() == mapId; });
-    return childMapItr != _childTerrain.end() && (*childMapItr)->_gridFileExists[GetBitsetIndex(gx, gy)];
+    if (childMapItr == _childTerrain.end())
+        return false;
+
+    // MP-072: LoadMap clears bits of the child's _gridFileExists under its _loadMutex
+    std::shared_lock<std::shared_mutex> lock((*childMapItr)->_loadMutex);
+    return (*childMapItr)->_gridFileExists[GetBitsetIndex(gx, gy)];
 }
 
 void TerrainInfo::AddChildTerrain(std::shared_ptr<TerrainInfo> childTerrain)
@@ -170,12 +175,12 @@ void TerrainInfo::LoadMapAndVMap(int32 gx, int32 gy)
     sTerrainPreloader->QueueNeighborhood(_mapId, gx, gy);
 }
 
-void TerrainInfo::LoadMMapInstance(uint32 mapId, uint32 instanceId, uint32 shardCount)
+void TerrainInfo::LoadMMapInstance(uint32 mapId, uint32 instanceId, uint32 shardCount, uint32 layerId /*= 0*/)
 {
-    LoadMMapInstanceImpl(mapId, instanceId, shardCount);
+    LoadMMapInstanceImpl(mapId, instanceId, shardCount, layerId);
 
     for (std::shared_ptr<TerrainInfo> const& childTerrain : _childTerrain)
-        childTerrain->LoadMMapInstanceImpl(mapId, instanceId, shardCount);
+        childTerrain->LoadMMapInstanceImpl(mapId, instanceId, shardCount, layerId);
 }
 
 void TerrainInfo::LoadMapAndVMapImpl(int32 gx, int32 gy)
@@ -199,7 +204,7 @@ void TerrainInfo::LoadMapAndVMapImpl(int32 gx, int32 gy)
     _loadedGrids[GetBitsetIndex(gx, gy)] = true;
 }
 
-void TerrainInfo::LoadMMapInstanceImpl(uint32 mapId, uint32 instanceId, uint32 shardCount)
+void TerrainInfo::LoadMMapInstanceImpl(uint32 mapId, uint32 instanceId, uint32 shardCount, uint32 layerId)
 {
     // One dtNavMeshQuery per partition, not one per instance (Map Partitioning design - see
     // ARGUSCORE_FIXES.md, Phase 3) - an unpartitioned map's shardCount is 1, so this loop is a
@@ -207,7 +212,7 @@ void TerrainInfo::LoadMMapInstanceImpl(uint32 mapId, uint32 instanceId, uint32 s
     // shardCount comes from the caller (the owning Map's own frozen GetShardCount()) - see this
     // method's declaration comment (TerrainMgr.h) for why this must not be re-derived here.
     for (uint32 partition = 0; partition < shardCount; ++partition)
-        MMAP::MMapFactory::createOrGetMMapManager()->loadMapInstance(sWorld->GetDataPath(), _mapId, mapId, instanceId, partition);
+        MMAP::MMapFactory::createOrGetMMapManager()->loadMapInstance(sWorld->GetDataPath(), _mapId, mapId, instanceId, partition, layerId);
 }
 
 void TerrainInfo::LoadMap(int32 gx, int32 gy)
@@ -275,12 +280,12 @@ void TerrainInfo::UnloadMap(int32 gx, int32 gy)
     // unload later
 }
 
-void TerrainInfo::UnloadMMapInstance(uint32 mapId, uint32 instanceId, uint32 shardCount)
+void TerrainInfo::UnloadMMapInstance(uint32 mapId, uint32 instanceId, uint32 shardCount, uint32 layerId /*= 0*/)
 {
-    UnloadMMapInstanceImpl(mapId, instanceId, shardCount);
+    UnloadMMapInstanceImpl(mapId, instanceId, shardCount, layerId);
 
     for (std::shared_ptr<TerrainInfo> const& childTerrain : _childTerrain)
-        childTerrain->UnloadMMapInstanceImpl(mapId, instanceId, shardCount);
+        childTerrain->UnloadMMapInstanceImpl(mapId, instanceId, shardCount, layerId);
 }
 
 void TerrainInfo::UnloadMapImpl(int32 gx, int32 gy)
@@ -300,13 +305,13 @@ void TerrainInfo::UnloadMapImpl(int32 gx, int32 gy)
     _loadedGrids[GetBitsetIndex(gx, gy)] = false;
 }
 
-void TerrainInfo::UnloadMMapInstanceImpl(uint32 mapId, uint32 instanceId, uint32 shardCount)
+void TerrainInfo::UnloadMMapInstanceImpl(uint32 mapId, uint32 instanceId, uint32 shardCount, uint32 layerId)
 {
     // Mirrors LoadMMapInstanceImpl's per-partition loop - must unload every query that load
     // actually created, not just partition 0. shardCount comes from the caller - see this
     // method's declaration comment (TerrainMgr.h) for why this must not be re-derived here.
     for (uint32 partition = 0; partition < shardCount; ++partition)
-        MMAP::MMapFactory::createOrGetMMapManager()->unloadMapInstance(_mapId, mapId, instanceId, partition);
+        MMAP::MMapFactory::createOrGetMMapManager()->unloadMapInstance(_mapId, mapId, instanceId, partition, layerId);
 }
 
 GridMap* TerrainInfo::GetGrid(uint32 mapId, float x, float y, bool loadIfMissing /*= true*/)
@@ -315,24 +320,28 @@ GridMap* TerrainInfo::GetGrid(uint32 mapId, float x, float y, bool loadIfMissing
     int32 gx = (int)(CENTER_GRID_ID - x / SIZE_OF_GRIDS);                   //grid x
     int32 gy = (int)(CENTER_GRID_ID - y / SIZE_OF_GRIDS);                   //grid y
 
-    // ensure GridMap is loaded
-    if (!_loadedGrids[GetBitsetIndex(gx, gy)] && loadIfMissing)
-    {
-        std::unique_lock<std::shared_mutex> lock(_loadMutex);
-        // Re-check under the lock - another thread may have loaded this grid between the
-        // unlocked bitset peek above and acquiring the lock here.
-        if (!_loadedGrids[GetBitsetIndex(gx, gy)])
-            LoadMapAndVMapImpl(gx, gy);
-    }
-
     GridMap* grid;
+    bool loaded;
     {
         // Phase 3 redesign (ARGUSCORE_FIXES.md) - even when already loaded, this read needs a
-        // synchronizes-with edge to whichever thread's unique_lock above actually wrote
+        // synchronizes-with edge to whichever thread's unique_lock actually wrote
         // _gridMap[gx][gy] - see _loadMutex's own comment (TerrainMgr.h). shared_lock costs one
         // atomic increment/decrement in the (overwhelmingly common) uncontended case and never
         // blocks concurrent readers against each other, only against the rare writer.
+        // MP-072: the _loadedGrids peek is done under the same shared lock, not before it.
         std::shared_lock<std::shared_mutex> lock(_loadMutex);
+        loaded = _loadedGrids[GetBitsetIndex(gx, gy)];
+        grid = _gridMap[gx][gy].get();
+    }
+
+    // ensure GridMap is loaded
+    if (!loaded && loadIfMissing)
+    {
+        std::unique_lock<std::shared_mutex> lock(_loadMutex);
+        // Re-check under the lock - another thread may have loaded this grid between the
+        // shared-lock peek above and acquiring the lock here.
+        if (!_loadedGrids[GetBitsetIndex(gx, gy)])
+            LoadMapAndVMapImpl(gx, gy);
         grid = _gridMap[gx][gy].get();
     }
     if (mapId != GetId())

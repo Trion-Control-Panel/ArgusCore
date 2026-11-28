@@ -31,6 +31,7 @@
 #include <map>
 #include <memory>
 #include <stack>
+#include <vector>
 
 inline constexpr uint32 VISUAL_WAYPOINT = 1; // Creature Entry ID used for waypoints show, visible only for GMs
 inline constexpr uint32 WORLD_TRIGGER   = 12999;
@@ -425,6 +426,7 @@ class TC_GAME_API DamageInfo
         DamageInfo(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const* spellInfo, SpellSchoolMask schoolMask, DamageEffectType damageType, WeaponAttackType attackType);
         explicit DamageInfo(CalcDamageInfo const& dmgInfo);
         DamageInfo(SpellNonMeleeDamage const& spellNonMeleeDamage, DamageEffectType damageType, WeaponAttackType attackType, ProcFlagsHit hitMask);
+        DamageInfo(DamageInfo const& other, Unit* attacker, Unit* victim);  // MP-010: copy bound to re-resolved units
 
         void ModifyDamage(int32 amount);
         void AbsorbDamage(uint32 amount);
@@ -460,6 +462,7 @@ class TC_GAME_API HealInfo
 
     public:
         HealInfo(Unit* healer, Unit* target, uint32 heal, SpellInfo const* spellInfo, SpellSchoolMask schoolMask);
+        HealInfo(HealInfo const& other, Unit* healer, Unit* target);        // MP-010: copy bound to re-resolved units
 
         void AbsorbHeal(uint32 amount);
         void SetEffectiveHeal(uint32 amount) { _effectiveHeal = amount; }
@@ -919,7 +922,7 @@ class TC_GAME_API Unit : public WorldObject
         // onto Map::_farSpellCallbacks from inside the very drain loop currently processing it
         // and hang that Map's update thread forever. Never pass true from any other caller.
         static uint32 DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage const* cleanDamage = nullptr, DamageEffectType damagetype = DIRECT_DAMAGE, SpellSchoolMask damageSchoolMask = SPELL_SCHOOL_MASK_NORMAL, SpellInfo const* spellProto = nullptr, bool durabilityLoss = true, bool bypassPartitionGuard = false);
-        static void Kill(Unit* attacker, Unit* victim, bool durabilityLoss = true, bool skipSettingDeathState = false);
+        static void Kill(Unit* attacker, Unit* victim, bool durabilityLoss = true, bool skipSettingDeathState = false, bool bypassPartitionGuard = false);
         void KillSelf(bool durabilityLoss = true, bool skipSettingDeathState = false) { Unit::Kill(this, this, durabilityLoss, skipSettingDeathState); }
         static void DealHeal(HealInfo& healInfo, bool bypassPartitionGuard = false);
 
@@ -1211,7 +1214,7 @@ class TC_GAME_API Unit : public WorldObject
         void RemoveAllMinionsByEntry(uint32 entry);
         void SetCharm(Unit* target, bool apply, bool bypassPartitionGuard = false);
         Unit* GetNextRandomRaidMemberOrPet(float radius);
-        bool SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* aurApp = nullptr);
+        bool SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* aurApp = nullptr, bool bypassPartitionGuard = false);
         void RemoveCharmedBy(Unit* charmer);
         void RestoreFaction();
 
@@ -1220,6 +1223,8 @@ class TC_GAME_API Unit : public WorldObject
         void RemoveAllControlled();
 
         bool IsCharmed() const { return !GetCharmerGUID().IsEmpty(); }
+        // MP-022: our charm half was already removed, the charmer's half is queued for the map barrier
+        bool IsCharmerSideRemovalDeferred() const { return m_charmerSideRemovalDeferred; }
         bool isPossessed() const { return HasUnitState(UNIT_STATE_POSSESSED); }
         bool isPossessedByPlayer() const;
         bool isPossessing() const;
@@ -1825,6 +1830,9 @@ class TC_GAME_API Unit : public WorldObject
         void _UpdateSpells(uint32 time);
         void _DeleteRemovedAuras();
 
+        // MP-007/MP-022: charmer half of SetCharm(charm, false). charmKey is only compared, never dereferenced
+        void FinishCharmRemovalCharmerSide(Unit* charmKey, ObjectGuid charmGuid, bool eraseControlled);
+
         void _UpdateAutoRepeatSpell();
 
         bool m_ControlledByPlayer;
@@ -1855,6 +1863,7 @@ class TC_GAME_API Unit : public WorldObject
         AuraMap m_ownedAuras;
         AuraApplicationMap m_appliedAuras;
         AuraList m_removedAuras;
+        std::vector<Aura*> m_heldRemovedAuras;     // MP-002: removed auras kept alive until their caster's list is fixed at the barrier
         AuraMap::iterator m_auraUpdateIterator;
         uint32 m_removedAurasCount;
 
@@ -1894,6 +1903,7 @@ class TC_GAME_API Unit : public WorldObject
         LiquidTypeEntry const* _lastLiquid;
 
         std::unique_ptr<Vignettes::VignetteData> m_vignette;
+        uint32 m_vignetteAddsQueued = 0;           // MP-005: Map::AddInfiniteAOIVignette calls for m_vignette still queued for the barrier
 
         bool IsAlwaysVisibleFor(WorldObject const* seer) const override;
         bool IsAlwaysDetectableFor(WorldObject const* seer) const override;
@@ -1966,6 +1976,13 @@ class TC_GAME_API Unit : public WorldObject
 
         uint32 _oldFactionId;           ///< faction before charm
         bool _isWalkingBeforeCharm;     ///< Are we walking before we were charmed?
+        bool m_charmerSideRemovalDeferred = false; // MP-022, see IsCharmerSideRemovalDeferred
+
+        // Map Partitioning: halves of two-sided unlink operations that can run on different threads
+        struct MinionUnlinkInfo;
+        void _UnlinkMinion(MinionUnlinkInfo const& info);
+        void _ClearCharmedByState(ObjectGuid charmerGuid, bool wasWalkingBeforeCharm);
+        void _FinishDeferredCharmRemoval(Unit* charmKey, ObjectGuid charmGuid, bool eraseControlled, CharmType type);
 
         bool _playHoverAnim;
 

@@ -106,6 +106,20 @@ void Totem::UnSummon(uint32 msTime)
         return;
     }
 
+    // MP-044: everything below writes into the owner and into same-subgroup members (aura removal, slot, cooldown).
+    // If any of them belongs to another shard, redo the whole unsummon at the serial barrier (no fan-out there,
+    // so this check cannot defer again).
+    if (IsUnSummonUnsafeForCurrentThread())
+    {
+        GetMap()->AddFarSpellCallback([guid = GetGUID()](Map* map)
+        {
+            Creature* totem = map->GetCreature(guid);
+            if (totem && totem->IsInWorld() && totem->IsTotem())
+                totem->ToTotem()->UnSummon();
+        });
+        return;
+    }
+
     CombatStop();
     RemoveAurasDueToSpell(GetSpell(), GetGUID());
 
@@ -172,6 +186,33 @@ void Totem::UnSummon(uint32 msTime)
     }
 
     AddObjectToRemoveList();
+}
+
+bool Totem::IsUnSummonUnsafeForCurrentThread() const
+{
+    Map* map = GetMap();
+    if (!map->CurrentFanOutShardForThisMap())
+        return false;
+
+    Unit* owner = GetOwner();
+    if (map->IsUnsafeForCurrentThreadToTouch(this) || map->IsUnsafeForCurrentThreadToTouch(owner))
+        return true;
+
+    // same member filter as the aura removal loop in UnSummon
+    if (Player const* player = owner->ToPlayer())
+    {
+        if (Group const* group = player->GetGroup())
+        {
+            for (GroupReference const& itr : group->GetMembers())
+            {
+                Player const* target = itr.GetSource();
+                if (target->IsInMap(player) && group->SameSubGroup(player, target) && map->IsUnsafeForCurrentThreadToTouch(target))
+                    return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 bool Totem::IsImmunedToSpellEffect(SpellInfo const* spellInfo, SpellEffectInfo const& spellEffectInfo, WorldObject const* caster,

@@ -33,6 +33,8 @@
 #include "SpellAuraEffects.h"
 #include "TemporarySummon.h"
 #include "Unit.h"
+#include <algorithm>
+#include <memory>
 #include <sstream>
 
 Vehicle::Vehicle(Unit* unit, VehicleEntry const* vehInfo, uint32 creatureEntry) :
@@ -531,8 +533,7 @@ Vehicle* Vehicle::RemovePassenger(WorldObject* passenger)
             if (unit->GetVehicle() != vehicle)
                 return;
 
-            map->ResolveCrossPartitionPair(meUnit, unit);
-
+            // MP-030: no ResolveCrossPartitionPair - the pair is splitting up, and a pin only skews later guards.
             vehicle->RemovePassenger(unit);
         });
         return nullptr;
@@ -836,62 +837,52 @@ void Vehicle::RemovePendingEventsForPassenger(Unit* passenger)
 
 bool VehicleJoinEvent::Execute(uint64, uint32)
 {
-    // Cross-partition guard (Stage 5b, ARGUSCORE_FIXES.md) - Execute() writes into BOTH
-    // Target->GetBase() (Seats map entry, UsableSeatNum, NPC flags, charm state via
-    // SetCharmedBy) and Passenger (SetVehicle, movement/motion state, aura removal) - a genuine
-    // funnel point spanning two possibly-cross-shard units, same shape as CombatReference::EndCombat/
-    // ThreatReference::UnregisterAndFree (see their comments, CombatManager.cpp/ThreatManager.cpp)
-    // including the CurrentFanOutShardForThisMap() gate. This event runs from Passenger's own
-    // m_Events queue (scheduled by Vehicle::AddVehiclePassenger, not Target's), so without this
-    // guard a cross-partition board attempt would mutate Target's state from Passenger's thread.
-    //
-    // Rather than replaying Execute()'s own body (which re-derives aurApp/itr from Target's LIVE
-    // aura state at the top - stale captured state would be wrong by replay time anyway), the
-    // deferred replay restarts the whole join attempt via Vehicle::AddVehiclePassenger, which
-    // re-derives seat selection and reschedules a fresh VehicleJoinEvent from scratch once both
-    // units are pinned to the same shard - simpler and more correct than trying to hand-replay this
-    // event's ASSERT-heavy preconditions.
-    //
-    // `this` must not be left dangling in Target->_pendingJoinEvents once EventProcessor deletes it
-    // (mirrors Abort()'s own RemovePendingEvent call) - but calling Target->RemovePendingEvent(this)
-    // HERE, synchronously, would itself be a cross-thread mutation of Target's own _pendingJoinEvents
-    // std::list from Passenger's thread (an earlier version of this fix did exactly that and an
-    // adversarial review caught it - the very race this whole guard exists to prevent). Instead,
-    // return false (EventProcessor's "don't delete me" signal) so `this` is neither deleted nor
-    // re-queued anywhere - `this` is a small, self-contained bookkeeping object with exactly one
-    // deletion path in the entire codebase (EventProcessor::Update's `delete event` after
-    // Execute()==true, verified - Vehicle.cpp never deletes a VehicleJoinEvent* itself, even in
-    // RemoveAllPassengers/the destructor path, which only ever ScheduleAbort()+pop it), so capturing
-    // the raw `this` pointer for the deferred replay is safe here unlike the Unit/Creature captures
-    // used everywhere else in this pattern: nothing else can free it before the replay explicitly
-    // does. The replay removes it from whichever vehicle's _pendingJoinEvents still holds it (a
-    // harmless no-op if some other legitimate operation on Target's own thread already did, e.g.
-    // RemovePendingEventsForSeat for a competing join attempt) and deletes it exactly once, safely,
-    // from the single-threaded serial barrier phase - before restarting the join attempt fresh.
-    if (Map* map = Passenger->GetMap(); map->IsUnsafeForCurrentThreadToTouch(Passenger) || map->IsUnsafeForCurrentThreadToTouch(Target->GetBase()))
+    // Cross-partition guard (Stage 5b, ARGUSCORE_FIXES.md) - Execute() writes into both Target->GetBase() and
+    // Passenger but runs from Passenger's own event queue, so an unsafe pair is parked (return false: the
+    // processor neither deletes nor re-queues it) and the barrier callback below becomes its only owner.
+    // It stays in Target->_pendingJoinEvents meanwhile, so the seat stays reserved and aborts still reach it.
+    if (Map* map = Passenger->GetMap(); !_bypassPartitionGuard &&
+        (map->IsUnsafeForCurrentThreadToTouch(Passenger) || map->IsUnsafeForCurrentThreadToTouch(Target->GetBase())))
     {
         ObjectGuid passengerGuid = Passenger->GetGUID();
         ObjectGuid targetGuid = Target->GetBase()->GetGUID();
-        int8 seatId = Seat->first;
         VehicleJoinEvent* self = this;
-        map->AddFarSpellCallback([passengerGuid, targetGuid, seatId, self](Map* map)
+        map->AddFarSpellCallback([passengerGuid, targetGuid, self](Map* map)
         {
+            std::unique_ptr<VehicleJoinEvent> owner(self);
+
+            // Target/Passenger may be stale by now: compare them with the re-resolved objects, never dereference.
             Unit* targetUnit = ObjectAccessor::GetUnit(map, targetGuid);
             Vehicle* targetVehicle = targetUnit ? targetUnit->GetVehicleKit() : nullptr;
-            if (targetVehicle)
-                targetVehicle->RemovePendingEvent(self);
-            delete self;
+            if (!self->Target || self->Target != targetVehicle)
+                targetVehicle = nullptr;
 
             Unit* passenger = ObjectAccessor::GetUnit(map, passengerGuid);
-            if (!passenger || !passenger->IsInWorld())
+            if (passenger && (passenger != self->Passenger || !passenger->IsInWorld()))
+                passenger = nullptr;
+
+            // MP-031: an abort scheduled while the event was parked never reached Abort() (no processor holds
+            // the event), so do Abort()'s cleanup here instead of boarding. Same if either side is gone.
+            // Every abort in this file also drops the event from _pendingJoinEvents, which is what is tested.
+            bool stillPending = targetVehicle &&
+                std::find(targetVehicle->_pendingJoinEvents.begin(), targetVehicle->_pendingJoinEvents.end(), self) != targetVehicle->_pendingJoinEvents.end();
+            if (!stillPending || !targetUnit->IsInWorld() || !passenger)
+            {
+                if (targetVehicle)
+                {
+                    targetVehicle->RemovePendingEvent(self);
+                    targetUnit->RemoveAurasByType(SPELL_AURA_CONTROL_VEHICLE, passengerGuid);
+                }
+
+                if (passenger && passenger->HasUnitTypeMask(UNIT_MASK_ACCESSORY))
+                    passenger->ToCreature()->DespawnOrUnsummon();
                 return;
+            }
 
-            if (!targetUnit || !targetUnit->IsInWorld() || !targetVehicle)
-                return;
-
-            map->ResolveCrossPartitionPair(passenger, targetUnit);
-
-            targetVehicle->AddVehiclePassenger(passenger, seatId);
+            // MP-032: finish this same event serially with the guard bypassed. Restarting the join through
+            // AddVehiclePassenger queued a new guarded event that could defer again every tick.
+            self->_bypassPartitionGuard = true;
+            self->Execute(0, 0);
         });
         return false;
     }

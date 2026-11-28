@@ -23,6 +23,7 @@
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include <array>
+#include <atomic>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -151,25 +152,26 @@ class TC_GAME_API ThreatManager
         // processing it and hang that Map's update thread forever. Never pass true from any
         // other caller.
         void AddThreat(Unit* target, float amount, SpellInfo const* spell = nullptr, bool ignoreModifiers = false, bool ignoreRedirects = false, bool bypassPartitionGuard = false);
-        void ScaleThreat(Unit* target, float factor);
+        // bypassPartitionGuard (here and on the calls below): internal-use only, set by the deferred replay
+        void ScaleThreat(Unit* target, float factor, bool bypassPartitionGuard = false);
         // Modify target's threat by +percent%
         void ModifyThreatByPercent(Unit* target, int32 percent) { if (percent) ScaleThreat(target, 0.01f*float(100 + percent)); }
         // Resets the specified unit's threat to zero
         void ResetThreat(Unit* target) { ScaleThreat(target, 0.0f); }
         // Sets the specified unit's threat to be equal to the highest entry on the threat list
-        void MatchUnitThreatToHighestThreat(Unit* target);
+        void MatchUnitThreatToHighestThreat(Unit* target, bool bypassPartitionGuard = false);
         // Notify the ThreatManager that we have a new taunt aura (or a taunt aura expired)
         // bypassPartitionGuard: internal-use only, set true exclusively by the deferred replay
         // callback the cross-partition guard itself schedules (ThreatManager.cpp). Never pass true
         // from any other caller.
         void TauntUpdate(bool bypassPartitionGuard = false);
         // Sets all threat refs in owner's threat list to have zero threat
-        void ResetAllThreat();
+        void ResetAllThreat(bool bypassPartitionGuard = false);
         // Removes specified target from the threat list
         void ClearThreat(Unit* target, bool bypassPartitionGuard = false);
         void ClearThreat(ThreatReference* ref, bool bypassPartitionGuard = false);
         // Removes all targets from the threat list (will cause evade in UpdateVictim if called)
-        void ClearAllThreat();
+        void ClearAllThreat(bool bypassPartitionGuard = false);
 
         // Fixate on the passed target; this target will always be selected until the fixate is cleared
         // (if the target is not in the threat list, does nothing)
@@ -232,6 +234,7 @@ class TC_GAME_API ThreatManager
         ThreatReference const* ReselectVictim();
         ThreatReference const* _currentVictimRef;
         ThreatReference const* _fixateRef;
+        std::atomic<uint32> _fixateTicket; // MP-065: orders deferred FixateTarget/ClearFixate replays against later calls
 
         ///== OTHERS' THREAT LISTS ==
         void PutThreatenedByMeRef(ObjectGuid const& guid, ThreatReference* ref);
