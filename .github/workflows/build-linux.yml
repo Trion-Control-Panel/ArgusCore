@@ -5,6 +5,8 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  # "Run workflow" button in the Actions tab, for any branch
+  workflow_dispatch:
 
 concurrency:
   group: linux-${{ github.ref }}
@@ -266,3 +268,75 @@ jobs:
         run: |
           cd build
           ctest --output-on-failure --parallel $(nproc)
+
+  # -----------------------------------------------------------------
+  # ThreadSanitizer - catches data races and lock-order inversions.
+  # Runs the Map Partitioning / threading tests, including the hidden
+  # [.stress] cases that drive several fan-out workers at once. Only
+  # the tests target is built (TSAN objects are large and slow).
+  # -----------------------------------------------------------------
+  tsan:
+    name: Ubuntu 24.04 - GCC 13 - TSAN
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet \
+                      /usr/local/lib/android \
+                      /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            gcc-13 \
+            g++-13 \
+            ninja-build \
+            libboost-all-dev \
+            libssl-dev \
+            libmysqlclient-dev \
+            libreadline-dev \
+            zlib1g-dev
+
+      # Ubuntu 24.04 runners use 32 bits of mmap ASLR entropy, which TSAN's
+      # shadow memory layout does not support ("unexpected memory mapping").
+      - name: Reduce ASLR entropy for TSAN
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      - name: Configure (TSAN)
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=gcc-13 \
+            -DCMAKE_CXX_COMPILER=g++-13 \
+            -DSCRIPTS=static \
+            -DTOOLS=OFF \
+            -DSERVERS=ON \
+            -DBUILD_TESTING=ON \
+            -DWITH_WARNINGS=ON \
+            "-DCMAKE_C_FLAGS=-fsanitize=thread -O1" \
+            "-DCMAKE_CXX_FLAGS=-fsanitize=thread -O1" \
+            "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread" \
+            "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread"
+
+      - name: Build tests (TSAN)
+        run: cmake --build build --parallel $(nproc) --target tests
+
+      # halt_on_error=1: the first race fails the job. The test filter
+      # includes the hidden stress cases; [.bench] and [.tsan-known]
+      # (documented open races) stay excluded.
+      - name: Run threading tests (TSAN)
+        env:
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+        run: |
+          TESTS=$(find build -name tests -type f -perm -u+x | head -1)
+          "$TESTS" "[partition],[queues],[partition-hidden][.stress]"
