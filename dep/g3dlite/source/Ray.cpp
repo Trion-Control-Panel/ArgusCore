@@ -206,8 +206,11 @@ float Ray::intersectionTime(const class Box& box) const {
 float Ray::intersectionTime(const class AABox& box) const {
     Vector3 dummy;
     bool inside;
+    // ArgusCore: a local normal instead of the default CollisionDetection::ignore, a shared static that every thread
+    // running a line-of-sight query against a game object model would write concurrently (data race).
+    Vector3 normal;
     float time = CollisionDetection::collisionTimeForMovingPointFixedAABox(
-            m_origin, m_direction, box, dummy, inside);
+            m_origin, m_direction, box, dummy, inside, normal);
 
     if ((time == finf()) && inside) {
         return 0.0f;
