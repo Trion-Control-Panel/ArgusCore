@@ -4210,6 +4210,11 @@ Appender.Server=2,2,0,Server.log,w
 Appender.GM=2,2,1,GM.log
 Appender.DBErrors=2,2,0,DBErrors.log
 
+# Developer trace (see Dev.Trace.Enable). Flags 0 keep each line plain JSON. Uncomment both lines
+# below together with Dev.Trace.Enable = 1 to write it to DevTrace.jsonl.
+#Appender.DevTrace=2,3,0,DevTrace.jsonl,a
+#Logger.dev.trace=3,DevTrace
+
 #  Logger config values: Given a logger "name"
 #    Logger.name
 #        Description: Defines 'What to log'
@@ -4551,6 +4556,34 @@ Map.Partitioning.Enabled = 0
 Map.Partitioning.MapIds = ""
 Map.Partitioning.MinPopulationForFanout = 50
 Map.Partitioning.HaloWidth = 400
+
+#
+###################################################################################################
+
+###################################################################################################
+# DEVELOPER TOOLS
+#
+#    Dev.Commands.Enable
+#        Description: Allow the console-only helpers ".dev as <player> <command>" (runs a command
+#                     through that player's session, with that player's own account rights) and
+#                     ".dev target <player> ..." (sets that player's target). Meant for test realms
+#                     and scripted testing; every ".dev as" is logged to commands.gm.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+Dev.Commands.Enable = 0
+
+#
+#    Dev.Trace.Enable
+#        Description: Write one JSON line per player login, logout, zone change, quest status
+#                     change, spell cast, movie, death and release, plus ".dev mark" markers and
+#                     ".dev as" commands, to the "dev.trace" logger. The lines only end up in a
+#                     file if that logger is configured (see the DevTrace appender example in
+#                     LOGGING SYSTEM SETTINGS). Costs a log call per spell cast while enabled.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+Dev.Trace.Enable = 0
 
 #
 ###################################################################################################

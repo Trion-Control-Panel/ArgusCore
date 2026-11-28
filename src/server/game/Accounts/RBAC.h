@@ -762,6 +762,12 @@ enum RBACPermissions
     RBAC_PERM_COMMAND_PARTITION_DISABLE                      = 887,
     RBAC_PERM_COMMAND_PARTITION_ENABLE                       = 888,
     RBAC_PERM_COMMAND_PARTITION_STATUS                       = 889,
+    RBAC_PERM_COMMAND_SCENARIO_INFO                          = 890,
+    RBAC_PERM_COMMAND_SCENARIO_EVENT                         = 891,
+    RBAC_PERM_COMMAND_SCENARIO_ADVANCE                       = 892,
+    RBAC_PERM_COMMAND_DEV_AS                                 = 893,
+    RBAC_PERM_COMMAND_DEV_TARGET                             = 894,
+    RBAC_PERM_COMMAND_DEV_MARK                               = 895,
     //
     RBAC_PERM_MAX
 };
