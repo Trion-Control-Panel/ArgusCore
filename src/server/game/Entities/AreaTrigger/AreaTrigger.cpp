@@ -27,6 +27,7 @@
 #include "GridNotifiersImpl.h"
 #include "Language.h"
 #include "Log.h"
+#include "Map.h"
 #include "MapUtils.h"
 #include "Object.h"
 #include "ObjectAccessor.h"
@@ -90,8 +91,10 @@ void AreaTrigger::RemoveFromWorld()
 
         _isRemoved = true;
 
-        if (Unit* caster = GetCaster())
-            caster->_UnregisterAreaTrigger(this);
+        // MP-039: a deferred Remove() may already have unregistered this trigger from a safe caster
+        if (!_casterUnregistered)
+            if (Unit* caster = GetCaster())
+                caster->_UnregisterAreaTrigger(this);
 
         _ai->OnRemove();
 
@@ -318,10 +321,33 @@ void AreaTrigger::Update(uint32 diff)
                     if (createProperties->FacingCurveId)
                         orientation = sDB2Manager.GetCurveValueAt(createProperties->FacingCurveId, GetProgress());
 
-                if (!GetCreateProperties() || !GetCreateProperties()->Flags.HasFlag(AreaTriggerCreatePropertiesFlag::HasAbsoluteOrientation))
-                    orientation += target->GetOrientation();
+                bool const absoluteOrientation = GetCreateProperties()
+                    && GetCreateProperties()->Flags.HasFlag(AreaTriggerCreatePropertiesFlag::HasAbsoluteOrientation);
 
-                GetMap()->AreaTriggerRelocation(this, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), orientation);
+                // MP-039: a target owned by another shard may be moving right now; follow it at the serial barrier instead
+                if (Map* map = GetMap(); map->IsUnsafeForCurrentThreadToTouch(target))
+                {
+                    map->AddFarSpellCallback([guid = GetGUID(), orientation, absoluteOrientation](Map* map)
+                    {
+                        AreaTrigger* areaTrigger = map->GetAreaTrigger(guid);
+                        if (!areaTrigger || !areaTrigger->IsInWorld())
+                            return;
+
+                        Unit* attachedTo = areaTrigger->GetTarget();
+                        if (!attachedTo || !attachedTo->IsInWorld())
+                            return;
+
+                        map->AreaTriggerRelocation(areaTrigger, attachedTo->GetPositionX(), attachedTo->GetPositionY(), attachedTo->GetPositionZ(),
+                            absoluteOrientation ? orientation : orientation + attachedTo->GetOrientation());
+                    });
+                }
+                else
+                {
+                    if (!absoluteOrientation)
+                        orientation += target->GetOrientation();
+
+                    map->AreaTriggerRelocation(this, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), orientation);
+                }
             }
         }
         else if (HasSplines())
@@ -364,10 +390,67 @@ void AreaTrigger::Update(uint32 diff)
 
 void AreaTrigger::Remove()
 {
-    if (IsInWorld())
+    if (!IsInWorld())
+        return;
+
+    // MP-011/MP-039: teardown writes into the caster and every occupant (unregister, undo actions, AI exit hooks),
+    // so when any of them belongs to another shard the whole removal runs at the serial barrier instead.
+    if (IsCasterOrOccupantUnsafeForCurrentThread())
     {
-        AddObjectToRemoveList(); // calls RemoveFromWorld
+        Map* map = GetMap();
+
+        // The caster's own removal loops (Unit::RemoveAreaTrigger) only terminate once the trigger left its list.
+        // A back-to-back repeat on this thread is such a loop run for a caster this thread does not own: it already
+        // walks that list, so unregister anyway rather than spin forever.
+        static thread_local ObjectGuid lastDeferredRemove;
+        bool const repeated = lastDeferredRemove == GetGUID();
+        lastDeferredRemove = GetGUID();
+        if (Unit* caster = GetCaster(); caster && (repeated || !map->IsUnsafeForCurrentThreadToTouch(caster)))
+        {
+            if (!_casterUnregistered.exchange(true))
+                caster->_UnregisterAreaTrigger(this);
+        }
+
+        if (repeated)
+            return; // already queued by the previous call
+
+        map->AddFarSpellCallback([guid = GetGUID()](Map* map)
+        {
+            if (AreaTrigger* areaTrigger = map->GetAreaTrigger(guid); areaTrigger && areaTrigger->IsInWorld())
+                areaTrigger->AddObjectToRemoveList();
+        });
+        return;
     }
+
+    AddObjectToRemoveList(); // calls RemoveFromWorld
+}
+
+bool AreaTrigger::IsCasterOrOccupantUnsafeForCurrentThread() const
+{
+    Map* map = GetMap();
+    if (!map->CurrentFanOutShardForThisMap())
+        return false;
+
+    if (map->IsUnsafeForCurrentThreadToTouch(this))
+        return true;
+
+    if (Unit const* caster = GetCaster(); caster && map->IsUnsafeForCurrentThreadToTouch(caster))
+        return true;
+
+    for (ObjectGuid const& guid : _insideUnits)
+        if (Unit const* unit = ObjectAccessor::GetUnit(*this, guid); unit && map->IsUnsafeForCurrentThreadToTouch(unit))
+            return true;
+
+    return false;
+}
+
+void AreaTrigger::DeferUpdateTargetList()
+{
+    GetMap()->AddFarSpellCallback([guid = GetGUID()](Map* map)
+    {
+        if (AreaTrigger* areaTrigger = map->GetAreaTrigger(guid); areaTrigger && areaTrigger->IsInWorld())
+            areaTrigger->UpdateTargetList(true);
+    });
 }
 
 void AreaTrigger::SetOverrideScaleCurve(float overrideScale)
@@ -580,8 +663,18 @@ void AreaTrigger::SetScaleCurve(AreaTriggerFields scaleCurve, Optional<AreaTrigg
     }
 }
 
-void AreaTrigger::UpdateTargetList()
+void AreaTrigger::UpdateTargetList(bool bypassPartitionGuard /*= false*/)
 {
+    // MP-011/MP-039: enter/exit handling writes into the caster and into entering/leaving units (casts, auras,
+    // quest credit, rest state). If any of them belongs to another shard, redo the whole pass at the serial barrier.
+    Map* map = GetMap();
+    bool const checkPartition = !bypassPartitionGuard && map->CurrentFanOutShardForThisMap().has_value();
+    if (checkPartition && IsCasterOrOccupantUnsafeForCurrentThread())
+    {
+        DeferUpdateTargetList();
+        return;
+    }
+
     std::vector<Unit*> targetList;
 
     switch (_shape.Type)
@@ -653,6 +746,19 @@ void AreaTrigger::UpdateTargetList()
 
             return false;
         });
+    }
+
+    if (checkPartition)
+    {
+        // Nothing was modified yet, so the deferred pass simply searches again
+        for (Unit const* unit : targetList)
+        {
+            if (map->IsUnsafeForCurrentThreadToTouch(unit))
+            {
+                DeferUpdateTargetList();
+                return;
+            }
+        }
     }
 
     HandleUnitEnterExit(targetList);

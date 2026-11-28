@@ -89,6 +89,7 @@ class TC_GAME_API TempSummon : public Creature
         Optional<uint32> m_creatureIdVisibleToSummoner;
         Optional<uint32> m_displayIdVisibleToSummoner;
         bool m_canFollowOwner;
+        bool m_despawnNotified = false;
 };
 
 class TC_GAME_API Minion : public TempSummon

@@ -466,7 +466,7 @@ class TC_GAME_API Spell
 
         SpellCastResult prepare(SpellCastTargets const& targets, AuraEffect const* triggeredByAura = nullptr);
         void cancel();
-        void update(uint32 difftime);
+        void update(uint32 difftime, bool bypassPartitionGuard = false);
         void cast(bool skipCheck = false);
         void finish(SpellCastResult result = SPELL_CAST_OK);
         void TakePower();
@@ -630,6 +630,17 @@ class TC_GAME_API Spell
         bool IsDeletable() const { return !m_referencedFromCurrentSpell && !m_executedCurrently; }
         void SetReferencedFromCurrent(bool yes) { m_referencedFromCurrentSpell = yes; }
         bool IsInterruptable() const { return !m_executedCurrently; }
+
+        // MP-034/037/070: a spell step that reaches an object owned by another partition thread runs at the serial barrier
+        enum PartitionDeferredStep : uint8
+        {
+            PARTITION_DEFER_NONE    = 0,
+            PARTITION_DEFER_CAST    = 1,    // rest of _cast after target selection
+            PARTITION_DEFER_DELAYED = 2,    // handle_delayed
+            PARTITION_DEFER_CHANNEL = 3     // update() while channeling
+        };
+        bool IsUnsafeToProcessOnCurrentThread() const;
+        bool DeferStepToSerialBarrier(PartitionDeferredStep step, uint32 difftime = 0);
         void SetExecutedCurrently(bool yes) {m_executedCurrently = yes;}
         uint64 GetDelayStart() const { return m_delayStart; }
         void SetDelayStart(uint64 m_time) { m_delayStart = m_time; }
@@ -690,6 +701,8 @@ class TC_GAME_API Spell
         void TriggerGlobalCooldown();
         void CancelGlobalCooldown();
         void _cast(bool skipCheck = false);
+        void _castAfterTargetSelection();
+        void ReplayDeferredStep(PartitionDeferredStep step, uint32 difftime, bool casterWasAlive);
 
         WorldObject* const m_caster;
 
@@ -739,6 +752,7 @@ class TC_GAME_API Spell
         // These vars are used in both delayed spell system and modified immediate spell system
         bool m_referencedFromCurrentSpell;                  // mark as references to prevent deleted and access by dead pointers
         bool m_executedCurrently;                           // mark as executed to prevent deleted and access by dead pointers
+        PartitionDeferredStep m_partitionDeferredStep;      // MP-034: step queued for the serial barrier, if any
         uint32 m_applyMultiplierMask;
         float m_damageMultipliers[MAX_SPELL_EFFECTS];
 

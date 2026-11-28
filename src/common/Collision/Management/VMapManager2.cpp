@@ -23,6 +23,8 @@
 #include "VMapDefinitions.h"
 #include "WorldModel.h"
 #include <G3D/Vector3.h>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 
 using G3D::Vector3;
@@ -75,12 +77,33 @@ namespace VMAP
         return itr;
     }
 
+    template <typename Lock>
+    bool VMapManager2::LockMapTree(uint32 mapId, std::shared_lock<std::shared_mutex>& keysLock, Lock& treeLock) const
+    {
+        // keys can only be inserted concurrently before/without InitializeThreadUnsafe
+        if (thread_safe_environment)
+            keysLock = std::shared_lock<std::shared_mutex>(InstanceMapTreesLock);
+
+        auto lockItr = iInstanceMapTreeLocks.find(mapId);
+        if (lockItr == iInstanceMapTreeLocks.end())
+        {
+            if (keysLock.owns_lock())
+                keysLock.unlock();
+
+            return false;
+        }
+
+        treeLock = Lock(lockItr->second);
+        return true;
+    }
+
     void VMapManager2::InitializeThreadUnsafe(std::unordered_map<uint32, std::vector<uint32>> const& mapData)
     {
         // the caller must pass the list of all mapIds that will be used in the VMapManager2 lifetime
         for (std::pair<uint32 const, std::vector<uint32>> const& mapId : mapData)
         {
             iInstanceMapTrees.insert(InstanceTreeMap::value_type(mapId.first, nullptr));
+            iInstanceMapTreeLocks.try_emplace(mapId.first);
             for (uint32 childMapId : mapId.second)
                 iParentMapData[childMapId] = mapId.first;
         }
@@ -110,18 +133,28 @@ namespace VMAP
         if (!isMapLoadingEnabled())
             return LoadResult::DisabledInConfig;
 
-        // Phase 3 redesign (ARGUSCORE_FIXES.md) - see InstanceMapTreesLock's own comment (.h).
-        std::unique_lock<std::shared_mutex> lock(InstanceMapTreesLock);
-
-        auto instanceTree = iInstanceMapTrees.find(mapId);
-        if (instanceTree == iInstanceMapTrees.end())
+        // Phase 3 redesign (ARGUSCORE_FIXES.md) - see iInstanceMapTreeLocks' own comment (.h).
+        // MP-075: only this map's lock is held exclusively across the file I/O below.
+        std::shared_lock<std::shared_mutex> keysLock;
+        std::unique_lock<std::shared_mutex> treeLock;
+        if (!LockMapTree(mapId, keysLock, treeLock))
         {
-            if (thread_safe_environment)
-                instanceTree = iInstanceMapTrees.insert(InstanceTreeMap::value_type(mapId, nullptr)).first;
-            else
+            if (!thread_safe_environment)
                 ABORT_MSG("Invalid mapId %u tile [%u, %u] passed to VMapManager2 after startup in thread unsafe environment",
                     mapId, x, y);
+
+            {
+                std::unique_lock<std::shared_mutex> keysWriteLock(InstanceMapTreesLock);
+                iInstanceMapTrees.insert(InstanceTreeMap::value_type(mapId, nullptr));
+                iInstanceMapTreeLocks.try_emplace(mapId);
+            }
+
+            bool locked = LockMapTree(mapId, keysLock, treeLock);
+            ASSERT(locked);
         }
+
+        auto instanceTree = iInstanceMapTrees.find(mapId);
+        ASSERT(instanceTree != iInstanceMapTrees.end());
 
         if (!instanceTree->second)
         {
@@ -141,8 +174,11 @@ namespace VMAP
 
     void VMapManager2::unloadMap(unsigned int mapId, int x, int y)
     {
-        // Phase 3 redesign (ARGUSCORE_FIXES.md) - see InstanceMapTreesLock's own comment (.h).
-        std::unique_lock<std::shared_mutex> lock(InstanceMapTreesLock);
+        // Phase 3 redesign (ARGUSCORE_FIXES.md) - see iInstanceMapTreeLocks' own comment (.h).
+        std::shared_lock<std::shared_mutex> keysLock;
+        std::unique_lock<std::shared_mutex> treeLock;
+        if (!LockMapTree(mapId, keysLock, treeLock))
+            return;
 
         auto instanceTree = iInstanceMapTrees.find(mapId);
         if (instanceTree != iInstanceMapTrees.end() && instanceTree->second)
@@ -158,8 +194,11 @@ namespace VMAP
 
     void VMapManager2::unloadMap(unsigned int mapId)
     {
-        // Phase 3 redesign (ARGUSCORE_FIXES.md) - see InstanceMapTreesLock's own comment (.h).
-        std::unique_lock<std::shared_mutex> lock(InstanceMapTreesLock);
+        // Phase 3 redesign (ARGUSCORE_FIXES.md) - see iInstanceMapTreeLocks' own comment (.h).
+        std::shared_lock<std::shared_mutex> keysLock;
+        std::unique_lock<std::shared_mutex> treeLock;
+        if (!LockMapTree(mapId, keysLock, treeLock))
+            return;
 
         auto instanceTree = iInstanceMapTrees.find(mapId);
         if (instanceTree != iInstanceMapTrees.end() && instanceTree->second)
@@ -179,10 +218,10 @@ namespace VMAP
             return true;
 
         // Phase 3 redesign (ARGUSCORE_FIXES.md) - held across GetMapTree AND the subsequent
-        // isInLineOfSight call on its result, not just the lookup - see InstanceMapTreesLock's
-        // own comment (.h) for why a lock scoped to only the lookup wouldn't be enough.
-        std::shared_lock<std::shared_mutex> lock(InstanceMapTreesLock);
-        auto instanceTree = GetMapTree(mapId);
+        // isInLineOfSight call on its result, not just the lookup - see iInstanceMapTreeLocks'
+        // own comment (.h).
+        std::shared_lock<std::shared_mutex> keysLock, treeLock;
+        auto instanceTree = LockMapTree(mapId, keysLock, treeLock) ? GetMapTree(mapId) : iInstanceMapTrees.cend();
         if (instanceTree != iInstanceMapTrees.end())
         {
             Vector3 pos1 = convertPositionToInternalRep(x1, y1, z1);
@@ -202,9 +241,9 @@ namespace VMAP
     {
         if (isLineOfSightCalcEnabled() && !IsVMAPDisabledForPtr(mapId, VMAP_DISABLE_LOS))
         {
-            // Phase 3 redesign (ARGUSCORE_FIXES.md) - see InstanceMapTreesLock's own comment (.h).
-            std::shared_lock<std::shared_mutex> lock(InstanceMapTreesLock);
-            auto instanceTree = GetMapTree(mapId);
+            // Phase 3 redesign (ARGUSCORE_FIXES.md) - see iInstanceMapTreeLocks' own comment (.h).
+            std::shared_lock<std::shared_mutex> keysLock, treeLock;
+            auto instanceTree = LockMapTree(mapId, keysLock, treeLock) ? GetMapTree(mapId) : iInstanceMapTrees.cend();
             if (instanceTree != iInstanceMapTrees.end())
             {
                 Vector3 pos1 = convertPositionToInternalRep(x1, y1, z1);
@@ -234,9 +273,9 @@ namespace VMAP
     {
         if (isHeightCalcEnabled() && !IsVMAPDisabledForPtr(mapId, VMAP_DISABLE_HEIGHT))
         {
-            // Phase 3 redesign (ARGUSCORE_FIXES.md) - see InstanceMapTreesLock's own comment (.h).
-            std::shared_lock<std::shared_mutex> lock(InstanceMapTreesLock);
-            auto instanceTree = GetMapTree(mapId);
+            // Phase 3 redesign (ARGUSCORE_FIXES.md) - see iInstanceMapTreeLocks' own comment (.h).
+            std::shared_lock<std::shared_mutex> keysLock, treeLock;
+            auto instanceTree = LockMapTree(mapId, keysLock, treeLock) ? GetMapTree(mapId) : iInstanceMapTrees.cend();
             if (instanceTree != iInstanceMapTrees.end())
             {
                 Vector3 pos = convertPositionToInternalRep(x, y, z);
@@ -253,9 +292,9 @@ namespace VMAP
 
     bool VMapManager2::getAreaAndLiquidData(unsigned int mapId, float x, float y, float z, Optional<uint8> reqLiquidType, AreaAndLiquidData& data) const
     {
-        // Phase 3 redesign (ARGUSCORE_FIXES.md) - see InstanceMapTreesLock's own comment (.h).
-        std::shared_lock<std::shared_mutex> lock(InstanceMapTreesLock);
-        InstanceTreeMap::const_iterator instanceTree = GetMapTree(mapId);
+        // Phase 3 redesign (ARGUSCORE_FIXES.md) - see iInstanceMapTreeLocks' own comment (.h).
+        std::shared_lock<std::shared_mutex> keysLock, treeLock;
+        InstanceTreeMap::const_iterator instanceTree = LockMapTree(mapId, keysLock, treeLock) ? GetMapTree(mapId) : iInstanceMapTrees.cend();
         if (instanceTree != iInstanceMapTrees.end())
         {
             LocationInfo info;
@@ -326,9 +365,16 @@ namespace VMAP
 
     void VMapManager2::getInstanceMapTree(InstanceTreeMap &instanceMapTree)
     {
-        // Phase 3 redesign (ARGUSCORE_FIXES.md) - see InstanceMapTreesLock's own comment (.h).
-        std::shared_lock<std::shared_mutex> lock(InstanceMapTreesLock);
-        instanceMapTree = iInstanceMapTrees;
+        // debug/tools only: each slot is read under its own tree lock (see iInstanceMapTreeLocks, .h)
+        instanceMapTree.clear();
+        std::shared_lock<std::shared_mutex> keysLock(InstanceMapTreesLock);
+        for (std::pair<uint32 const, std::shared_mutex>& treeLockEntry : iInstanceMapTreeLocks)
+        {
+            std::shared_lock<std::shared_mutex> treeLock(treeLockEntry.second);
+            auto instanceTree = iInstanceMapTrees.find(treeLockEntry.first);
+            if (instanceTree != iInstanceMapTrees.end())
+                instanceMapTree.insert(*instanceTree);
+        }
     }
 
     int32 VMapManager2::getParentMapId(uint32 mapId) const

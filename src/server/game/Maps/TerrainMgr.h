@@ -66,11 +66,13 @@ public:
     // Map::_cachedPartitionLayout exists to prevent everywhere else: an unload driven by a
     // shrunk/disabled shard count would fail to reach the higher-numbered partitions' already-
     // loaded dtNavMeshQuery objects, leaking them forever in MMapManager's navMeshQueries map.
-    void LoadMMapInstance(uint32 mapId, uint32 instanceId, uint32 shardCount);
+    // layerId (MP-015): the owning Map's GetWorldLayer(). Layer copies share mapId and instanceId, so
+    // without it they would share (and on unload free) each other's dtNavMeshQuery objects.
+    void LoadMMapInstance(uint32 mapId, uint32 instanceId, uint32 shardCount, uint32 layerId = 0);
 
 private:
     void LoadMapAndVMapImpl(int32 gx, int32 gy);
-    void LoadMMapInstanceImpl(uint32 mapId, uint32 instanceId, uint32 shardCount);
+    void LoadMMapInstanceImpl(uint32 mapId, uint32 instanceId, uint32 shardCount, uint32 layerId);
     void LoadMap(int32 gx, int32 gy);
     void LoadVMap(int32 gx, int32 gy);
     void LoadMMap(int32 gx, int32 gy);
@@ -78,14 +80,15 @@ private:
 public:
     void UnloadMap(int32 gx, int32 gy);
     // shardCount: see LoadMMapInstance's own comment - must be the SAME value the matching
-    // LoadMMapInstance call used for this (mapId, instanceId), i.e. the owning Map's own frozen
+    // LoadMMapInstance call used for this (mapId, instanceId, layerId), i.e. the owning Map's own frozen
     // Map::GetShardCount(), not a fresh live query, or partitions loaded at construction won't
     // all be reachable for unload at destruction.
-    void UnloadMMapInstance(uint32 mapId, uint32 instanceId, uint32 shardCount);
+    // layerId: must also match the LoadMMapInstance call (MP-015).
+    void UnloadMMapInstance(uint32 mapId, uint32 instanceId, uint32 shardCount, uint32 layerId = 0);
 
 private:
     void UnloadMapImpl(int32 gx, int32 gy);
-    void UnloadMMapInstanceImpl(uint32 mapId, uint32 instanceId, uint32 shardCount);
+    void UnloadMMapInstanceImpl(uint32 mapId, uint32 instanceId, uint32 shardCount, uint32 layerId);
 
     GridMap* GetGrid(uint32 mapId, float x, float y, bool loadIfMissing = true);
 

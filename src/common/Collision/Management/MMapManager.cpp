@@ -19,6 +19,9 @@
 #include "Errors.h"
 #include "Log.h"
 #include "MMapDefines.h"
+#include <atomic>
+#include <mutex>
+#include <shared_mutex>
 
 namespace MMAP
 {
@@ -228,15 +231,20 @@ namespace MMAP
         }
     }
 
-    bool MMapManager::loadMapInstance(std::string const& basePath, uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId)
+    bool MMapManager::loadMapInstance(std::string const& basePath, uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId,
+        uint32 layerId)
     {
         if (!loadMapData(basePath, meshMapId))
             return false;
 
         MMapData* mmap = loadedMMaps[meshMapId];
-        auto [queryItr, inserted] = mmap->navMeshQueries.try_emplace({ { instanceMapId, instanceId }, partitionId }, nullptr);
+        auto [queryItr, inserted] = mmap->navMeshQueries.try_emplace(NavMeshQueryKey{ instanceMapId, instanceId, layerId, partitionId });
         if (!inserted)
+        {
+            // MP-015: second owner of the same key - the matching unloadMapInstance must not free it
+            ++queryItr->second.refCount;
             return true;
+        }
 
         // allocate mesh query
         dtNavMeshQuery* query = dtAllocNavMeshQuery();
@@ -245,12 +253,15 @@ namespace MMAP
         {
             dtFreeNavMeshQuery(query);
             mmap->navMeshQueries.erase(queryItr);
-            TC_LOG_ERROR("maps", "MMAP:GetNavMeshQuery: Failed to initialize dtNavMeshQuery for mapId {:04} instanceId {} partitionId {}", instanceMapId, instanceId, partitionId);
+            TC_LOG_ERROR("maps", "MMAP:GetNavMeshQuery: Failed to initialize dtNavMeshQuery for mapId {:04} instanceId {} layerId {} partitionId {}",
+                instanceMapId, instanceId, layerId, partitionId);
             return false;
         }
 
-        TC_LOG_DEBUG("maps", "MMAP:GetNavMeshQuery: created dtNavMeshQuery for mapId {:04} instanceId {} partitionId {}", instanceMapId, instanceId, partitionId);
-        queryItr->second = query;
+        TC_LOG_DEBUG("maps", "MMAP:GetNavMeshQuery: created dtNavMeshQuery for mapId {:04} instanceId {} layerId {} partitionId {}",
+            instanceMapId, instanceId, layerId, partitionId);
+        queryItr->second.query = query;
+        queryItr->second.refCount = 1;
         return true;
     }
 
@@ -340,7 +351,7 @@ namespace MMAP
         return true;
     }
 
-    bool MMapManager::unloadMapInstance(uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId)
+    bool MMapManager::unloadMapInstance(uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId, uint32 layerId)
     {
         // check if we have this map loaded
         MMapDataSet::const_iterator itr = GetMMapData(meshMapId);
@@ -352,16 +363,25 @@ namespace MMAP
         }
 
         MMapData* mmap = itr->second;
-        auto queryItr = mmap->navMeshQueries.find({ { instanceMapId, instanceId }, partitionId });
+        auto queryItr = mmap->navMeshQueries.find(NavMeshQueryKey{ instanceMapId, instanceId, layerId, partitionId });
         if (queryItr == mmap->navMeshQueries.end())
         {
-            TC_LOG_DEBUG("maps", "MMAP:unloadMapInstance: Asked to unload not loaded dtNavMeshQuery mapId {:04} instanceId {} partitionId {}", instanceMapId, instanceId, partitionId);
+            TC_LOG_DEBUG("maps", "MMAP:unloadMapInstance: Asked to unload not loaded dtNavMeshQuery mapId {:04} instanceId {} layerId {} partitionId {}",
+                instanceMapId, instanceId, layerId, partitionId);
             return false;
         }
 
-        dtFreeNavMeshQuery(queryItr->second);
+        // MP-015: still referenced by another owner that loaded the same key
+        if (queryItr->second.refCount > 1)
+        {
+            --queryItr->second.refCount;
+            return true;
+        }
+
+        dtFreeNavMeshQuery(queryItr->second.query);
         mmap->navMeshQueries.erase(queryItr);
-        TC_LOG_DEBUG("maps", "MMAP:unloadMapInstance: Unloaded mapId {:04} instanceId {} partitionId {}", instanceMapId, instanceId, partitionId);
+        TC_LOG_DEBUG("maps", "MMAP:unloadMapInstance: Unloaded mapId {:04} instanceId {} layerId {} partitionId {}",
+            instanceMapId, instanceId, layerId, partitionId);
 
         return true;
     }
@@ -375,17 +395,31 @@ namespace MMAP
         return itr->second->navMesh;
     }
 
-    dtNavMeshQuery const* MMapManager::GetNavMeshQuery(uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId)
+    dtNavMeshQuery const* MMapManager::GetNavMeshQuery(uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId, uint32 layerId)
     {
         auto itr = GetMMapData(meshMapId);
         if (itr == loadedMMaps.end())
             return nullptr;
 
-        auto queryItr = itr->second->navMeshQueries.find({ { instanceMapId, instanceId }, partitionId });
-        if (queryItr == itr->second->navMeshQueries.end())
+        NavMeshQuerySet const& queries = itr->second->navMeshQueries;
+        auto queryItr = queries.find(NavMeshQueryKey{ instanceMapId, instanceId, layerId, partitionId });
+
+        // MP-015 compatibility: a layer whose owner did not pass its layerId to loadMapInstance only has the
+        // layer 0 queries (shared, as before). Remove once every loader passes the layer; logged once until then.
+        if (queryItr == queries.end() && layerId)
+        {
+            queryItr = queries.find(NavMeshQueryKey{ instanceMapId, instanceId, 0, partitionId });
+
+            static std::atomic<bool> reported{ false };
+            if (queryItr != queries.end() && !reported.exchange(true))
+                TC_LOG_ERROR("maps", "MMAP:GetNavMeshQuery: mapId {:04} instanceId {} layerId {} has no dtNavMeshQuery of its own, "
+                    "sharing layer 0's (loadMapInstance was called without the layer)", instanceMapId, instanceId, layerId);
+        }
+
+        if (queryItr == queries.end())
             return nullptr;
 
-        return queryItr->second;
+        return queryItr->second.query;
     }
 
     std::shared_mutex* MMapManager::GetNavMeshLock(uint32 mapId)

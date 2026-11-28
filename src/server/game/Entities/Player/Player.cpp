@@ -21167,6 +21167,15 @@ void Player::StopCastingCharm()
     if (!charm)
         return;
 
+    // MP-022: the charm already dropped its half on another shard's thread and ours is queued for the
+    // map barrier - finish the link now, the code below would treat this state as fatal.
+    if (charm->IsCharmerSideRemovalDeferred() && charm->GetCharmerGUID() != GetGUID())
+    {
+        bool const eraseControlled = charm->GetTypeId() == TYPEID_PLAYER || !charm->HasUnitTypeMask(UNIT_MASK_MINION) || charm->GetOwnerGUID() != GetGUID();
+        FinishCharmRemovalCharmerSide(charm, charm->GetGUID(), eraseControlled);
+        return;
+    }
+
     if (charm->GetTypeId() == TYPEID_UNIT)
     {
         if (charm->ToCreature()->HasUnitTypeMask(UNIT_MASK_PUPPET))
@@ -26470,7 +26479,30 @@ void Player::UpdateCriteria(CriteriaType type, uint64 miscValue1 /*= 0*/, uint64
         scenario->UpdateCriteria(type, miscValue1, miscValue2, miscValue3, ref, this);
 
     if (Guild* guild = sGuildMgr->GetGuildById(GetGuildId()))
+    {
+        // MP-043: guild criteria are shared by members in every shard, a fan-out worker leaves them to the map barrier
+        if (Map* map = FindMap(); map && map->CurrentFanOutShardForThisMap())
+        {
+            map->AddFarSpellCallback([playerGuid = GetGUID(), type, miscValue1, miscValue2, miscValue3, hasRef = ref != nullptr,
+                refGuid = ref ? ref->GetGUID() : ObjectGuid::Empty](Map* map)
+            {
+                Player* player = ObjectAccessor::GetPlayer(map, playerGuid);
+                if (!player || !player->IsInWorld())
+                    return;
+
+                // criteria that needed the object can no longer be evaluated without it
+                WorldObject* ref = hasRef ? ObjectAccessor::GetWorldObject(map, refGuid) : nullptr;
+                if (hasRef && !ref)
+                    return;
+
+                if (Guild* guild = sGuildMgr->GetGuildById(player->GetGuildId()))
+                    guild->UpdateCriteria(type, miscValue1, miscValue2, miscValue3, ref, player);
+            });
+            return;
+        }
+
         guild->UpdateCriteria(type, miscValue1, miscValue2, miscValue3, ref, this);
+    }
 }
 
 void Player::CompletedAchievement(AchievementEntry const* entry)
@@ -27498,7 +27530,8 @@ void Player::ActivateTalentGroup(ChrSpecializationEntry const* spec)
     for (AuraList::iterator iter = scAuras.begin(); iter != scAuras.end();)
     {
         Aura* aura = *iter;
-        if (aura->GetUnitOwner() != this)
+        // MP-002: an already removed aura stays listed until the barrier when its unregistration was deferred
+        if (!aura->IsRemoved() && aura->GetUnitOwner() != this)
         {
             aura->Remove();
             iter = scAuras.begin();

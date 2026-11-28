@@ -23,6 +23,7 @@
 #include <queue>
 #include <atomic>
 #include <type_traits>
+#include <utility>
 
 template <typename T>
 class ProducerConsumerQueue
@@ -93,7 +94,8 @@ public:
         if (_queue.empty() || _shutdown)
             return;
 
-        value = _queue.front();
+        // MP-055: move, not copy - a copy of a std::function deep-copies its captures under the lock.
+        value = std::move(_queue.front());
 
         _queue.pop();
     }

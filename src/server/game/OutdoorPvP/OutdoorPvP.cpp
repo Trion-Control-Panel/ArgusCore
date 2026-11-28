@@ -180,17 +180,34 @@ bool OutdoorPvP::HasPlayer(Player const* player) const
 
 void OutdoorPvP::TeamCastSpell(TeamId team, int32 spellId)
 {
-    if (spellId > 0)
+    for (ObjectGuid const& playerGuid : m_players[team])
     {
-        for (GuidSet::iterator itr = m_players[team].begin(); itr != m_players[team].end(); ++itr)
-            if (Player* const player = ObjectAccessor::FindPlayer(*itr))
-                player->CastSpell(player, (uint32)spellId, true);
-    }
-    else
-    {
-        for (GuidSet::iterator itr = m_players[team].begin(); itr != m_players[team].end(); ++itr)
-            if (Player* const player = ObjectAccessor::FindPlayer(*itr))
-                player->RemoveAura((uint32)-spellId); // by stack?
+        Player* const player = ObjectAccessor::FindPlayer(playerGuid);
+        if (!player)
+            continue;
+
+        // MP-078: a control zone heartbeat can run this on a fan-out worker that does not own the player -
+        // apply at the serial barrier instead, re-resolved by GUID ("this" is only compared, never used stale)
+        if (Map* map = player->FindMap(); map && map->IsUnsafeForCurrentThreadToTouch(player))
+        {
+            map->AddFarSpellCallback([pvp = this, playerGuid, spellId](Map* replayMap)
+            {
+                Player* replayPlayer = ObjectAccessor::GetPlayer(replayMap, playerGuid);
+                if (!replayPlayer)
+                    return; // left the map - HandlePlayerLeaveZone already dropped the zone buffs
+
+                if (spellId <= 0)
+                    replayPlayer->RemoveAura(uint32(-spellId));
+                else if (replayPlayer->GetOutdoorPvP() == pvp && pvp->HasPlayer(replayPlayer))
+                    replayPlayer->CastSpell(replayPlayer, uint32(spellId), true);
+            });
+            continue;
+        }
+
+        if (spellId > 0)
+            player->CastSpell(player, (uint32)spellId, true);
+        else
+            player->RemoveAura((uint32)-spellId); // by stack?
     }
 }
 
@@ -217,6 +234,27 @@ void OutdoorPvP::ProcessEvent([[maybe_unused]] WorldObject * target, [[maybe_unu
             {
                 if (!ControlZoneHandlers.contains(gameobject->GetEntry()))
                     return;
+
+                // MP-078: tower counters, ActivateObject and team buffs are zone-wide - a fan-out worker replays the whole
+                // event at the serial barrier. Second hop: run after anything an override still queued from the worker.
+                if (Map* map = gameobject->FindMap(); map && map->CurrentFanOutShardForThisMap())
+                {
+                    ObjectGuid targetGuid = target ? target->GetGUID() : ObjectGuid::Empty;
+                    map->AddFarSpellCallback([goGuid = gameobject->GetGUID(), targetGuid, eventId](Map* barrierMap)
+                    {
+                        barrierMap->AddFarSpellCallback([goGuid, targetGuid, eventId](Map* replayMap)
+                        {
+                            GameObject* replayGo = replayMap->GetGameObject(goGuid);
+                            ZoneScript* zoneScript = replayGo ? replayGo->GetZoneScript() : nullptr;
+                            if (!zoneScript)
+                                return;
+
+                            WorldObject* replayTarget = targetGuid.IsEmpty() ? nullptr : ObjectAccessor::GetWorldObject(*replayGo, targetGuid);
+                            zoneScript->ProcessEvent(replayTarget, eventId, replayGo);
+                        });
+                    });
+                    return;
+                }
 
                 auto controlzone = gameobject->GetGOInfo()->controlZone;
                 OutdoorPvPControlZoneHandler& handler = *ControlZoneHandlers[invoker->GetEntry()];

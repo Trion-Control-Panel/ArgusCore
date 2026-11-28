@@ -5356,7 +5356,7 @@ void AuraEffect::HandleMastery(AuraApplication const* aurApp, uint8 mode, bool /
     target->UpdateMastery();
 }
 
-void AuraEffect::HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster) const
+void AuraEffect::HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster, bool bypassPartitionGuard /*= false*/) const
 {
     uint32 triggerSpellId = GetSpellEffectInfo().TriggerSpell;
     if (triggerSpellId == 0)
@@ -5369,6 +5369,40 @@ void AuraEffect::HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster) 
     {
         if (Unit* triggerCaster = triggeredSpellInfo->NeedsToBeTriggeredByCaster(m_spellInfo) ? caster : target)
         {
+            // MP-070: CastSpell writes to its caster (event queue, cooldowns), which here can be owned by another thread
+            if (!bypassPartitionGuard)
+            {
+                if (Map* map = target->GetMap(); map->IsUnsafeForCurrentThreadToTouch(triggerCaster) || map->IsUnsafeForCurrentThreadToTouch(target))
+                {
+                    Trinity::unique_weak_ptr<Aura> auraWeak = GetBase()->GetWeakPtr();
+                    uint32 effIndex = GetEffIndex();
+                    ObjectGuid casterGuid = triggerCaster->GetGUID();
+                    ObjectGuid targetGuid = target->GetGUID();
+                    map->AddFarSpellCallback([auraWeak, effIndex, casterGuid, targetGuid](Map* map)
+                    {
+                        Trinity::unique_strong_ref_ptr<Aura> aura = auraWeak.lock();
+                        // the target can have lost its application (left an area aura) before the barrier
+                        if (!aura || aura->IsRemoved() || !aura->IsAppliedOnTarget(targetGuid))
+                            return;
+
+                        AuraEffect* effect = aura->GetEffect(effIndex);
+                        if (!effect)
+                            return;
+
+                        Unit* caster = ObjectAccessor::GetUnit(map, casterGuid);
+                        if (!caster || !caster->IsInWorld())
+                            return;
+
+                        Unit* target = ObjectAccessor::GetUnit(map, targetGuid);
+                        if (!target || !target->IsInWorld())
+                            return;
+
+                        effect->HandlePeriodicTriggerSpellAuraTick(target, caster, /*bypassPartitionGuard=*/true);
+                    });
+                    return;
+                }
+            }
+
             triggerCaster->CastSpell(target, triggerSpellId, CastSpellExtraArgsInit{
                 .TriggerFlags = TRIGGERED_FULL_MASK & ~(TRIGGERED_IGNORE_POWER_COST | TRIGGERED_IGNORE_REAGENT_COST),
                 .TriggeringAura = this
@@ -5380,7 +5414,7 @@ void AuraEffect::HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster) 
         TC_LOG_ERROR("spells.aura.effect.nospell", "AuraEffect::HandlePeriodicTriggerSpellAuraTick: Spell {} has non-existent spell {} in EffectTriggered[{}] and is therefore not triggered.", GetId(), triggerSpellId, GetEffIndex());
 }
 
-void AuraEffect::HandlePeriodicTriggerSpellWithValueAuraTick(Unit* target, Unit* caster) const
+void AuraEffect::HandlePeriodicTriggerSpellWithValueAuraTick(Unit* target, Unit* caster, bool bypassPartitionGuard /*= false*/) const
 {
     uint32 triggerSpellId = GetSpellEffectInfo().TriggerSpell;
     if (triggerSpellId == 0)
@@ -5393,6 +5427,40 @@ void AuraEffect::HandlePeriodicTriggerSpellWithValueAuraTick(Unit* target, Unit*
     {
         if (Unit* triggerCaster = triggeredSpellInfo->NeedsToBeTriggeredByCaster(m_spellInfo) ? caster : target)
         {
+            // MP-070: CastSpell writes to its caster (event queue, cooldowns), which here can be owned by another thread
+            if (!bypassPartitionGuard)
+            {
+                if (Map* map = target->GetMap(); map->IsUnsafeForCurrentThreadToTouch(triggerCaster) || map->IsUnsafeForCurrentThreadToTouch(target))
+                {
+                    Trinity::unique_weak_ptr<Aura> auraWeak = GetBase()->GetWeakPtr();
+                    uint32 effIndex = GetEffIndex();
+                    ObjectGuid casterGuid = triggerCaster->GetGUID();
+                    ObjectGuid targetGuid = target->GetGUID();
+                    map->AddFarSpellCallback([auraWeak, effIndex, casterGuid, targetGuid](Map* map)
+                    {
+                        Trinity::unique_strong_ref_ptr<Aura> aura = auraWeak.lock();
+                        // the target can have lost its application (left an area aura) before the barrier
+                        if (!aura || aura->IsRemoved() || !aura->IsAppliedOnTarget(targetGuid))
+                            return;
+
+                        AuraEffect* effect = aura->GetEffect(effIndex);
+                        if (!effect)
+                            return;
+
+                        Unit* caster = ObjectAccessor::GetUnit(map, casterGuid);
+                        if (!caster || !caster->IsInWorld())
+                            return;
+
+                        Unit* target = ObjectAccessor::GetUnit(map, targetGuid);
+                        if (!target || !target->IsInWorld())
+                            return;
+
+                        effect->HandlePeriodicTriggerSpellWithValueAuraTick(target, caster, /*bypassPartitionGuard=*/true);
+                    });
+                    return;
+                }
+            }
+
             CastSpellExtraArgs args(this);
             args.SetTriggerFlags(TRIGGERED_FULL_MASK & ~(TRIGGERED_IGNORE_POWER_COST | TRIGGERED_IGNORE_REAGENT_COST));
             for (std::size_t i = 0; i < triggeredSpellInfo->GetEffects().size(); ++i)

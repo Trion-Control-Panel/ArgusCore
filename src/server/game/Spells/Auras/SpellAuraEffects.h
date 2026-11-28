@@ -340,8 +340,8 @@ class TC_GAME_API AuraEffect
         void HandleForceBreathBar(AuraApplication const* aurApp, uint8 mode, bool apply) const;
 
         // aura effect periodic tick handlers
-        void HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster) const;
-        void HandlePeriodicTriggerSpellWithValueAuraTick(Unit* target, Unit* caster) const;
+        void HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster, bool bypassPartitionGuard = false) const;
+        void HandlePeriodicTriggerSpellWithValueAuraTick(Unit* target, Unit* caster, bool bypassPartitionGuard = false) const;
         void HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const;
         // bypassPartitionGuard: internal-use only, set true exclusively by the deferred replay
         // callback the cross-partition guard itself schedules (SpellAuraEffects.cpp) -

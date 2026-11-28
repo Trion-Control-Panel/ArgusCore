@@ -22,6 +22,7 @@
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
 #include "Hash.h"
+#include <cstddef>
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
@@ -31,12 +32,44 @@
 namespace MMAP
 {
     using MMapTileSet = std::unordered_map<uint32, dtTileRef>;
-    // Key: { {instanceMapId, instanceId}, partitionId }. partitionId defaults to 0 everywhere
-    // below for existing (non-partitioned) callers - this nested-pair shape reuses the already-
-    // existing generic std::hash<std::pair<K,V>> specialization (Hash.h) for free, no new hash
-    // code needed, since K=std::pair<uint32,uint32> already has its own specialization via the
-    // same template.
-    using NavMeshQuerySet = std::unordered_map<std::pair<std::pair<uint32, uint32>, uint32>, dtNavMeshQuery*>;
+    // One dtNavMeshQuery per (instance, world layer, partition): every Map object that can update on its
+    // own thread needs its own. MP-015: layer copies share mapId and instanceId, so the layer is part of the key.
+    struct NavMeshQueryKey
+    {
+        uint32 instanceMapId;
+        uint32 instanceId;
+        uint32 layerId;
+        uint32 partitionId;
+
+        bool operator==(NavMeshQueryKey const& right) const
+        {
+            return instanceMapId == right.instanceMapId && instanceId == right.instanceId
+                && layerId == right.layerId && partitionId == right.partitionId;
+        }
+    };
+
+    struct NavMeshQueryKeyHash
+    {
+        std::size_t operator()(NavMeshQueryKey const& key) const
+        {
+            std::size_t hashVal = 0;
+            Trinity::hash_combine(hashVal, key.instanceMapId);
+            Trinity::hash_combine(hashVal, key.instanceId);
+            Trinity::hash_combine(hashVal, key.layerId);
+            Trinity::hash_combine(hashVal, key.partitionId);
+            return hashVal;
+        }
+    };
+
+    // MP-015: refCount pairs loadMapInstance/unloadMapInstance calls made with the same key, so one
+    // owner going away cannot free a query another owner still uses.
+    struct NavMeshQueryRef
+    {
+        dtNavMeshQuery* query = nullptr;
+        uint32 refCount = 0;
+    };
+
+    using NavMeshQuerySet = std::unordered_map<NavMeshQueryKey, NavMeshQueryRef, NavMeshQueryKeyHash>;
 
     // dummy struct to hold map's mmap data
     struct TC_COMMON_API MMapData
@@ -45,19 +78,15 @@ namespace MMAP
         ~MMapData()
         {
             for (NavMeshQuerySet::iterator i = navMeshQueries.begin(); i != navMeshQueries.end(); ++i)
-                dtFreeNavMeshQuery(i->second);
+                dtFreeNavMeshQuery(i->second.query);
 
             if (navMesh)
                 dtFreeNavMesh(navMesh);
         }
 
-        // We have to use a single dtNavMeshQuery per (instance, partition), since those are not
-        // thread safe - partitionId (Map Partitioning design, see ARGUSCORE_FIXES.md, Phase 3)
-        // gives each of a partitioned continent's concurrently-updating partition threads its
-        // own query object, since they'd otherwise all share one query for the same
-        // (instanceMapId, instanceId) and corrupt its internal node-pool/scratch state under
-        // concurrent pathfinding calls.
-        NavMeshQuerySet navMeshQueries;     // {instanceId, partitionId} to query
+        // dtNavMeshQuery is not thread safe (node pool, open list), so no two concurrently updating
+        // threads may share one - see NavMeshQueryKey.
+        NavMeshQuerySet navMeshQueries;     // {instance, layer, partition} to query
 
         dtNavMesh* navMesh;
         MMapTileSet loadedTileRefs;        // maps [map grid coords] to [dtTile]
@@ -95,15 +124,18 @@ namespace MMAP
             bool loadMap(std::string const& basePath, uint32 mapId, int32 x, int32 y);
             // partitionId defaults to 0 - every pre-existing (non-partitioned) caller is
             // unaffected; only Phase 3's partition-aware callers pass a real value.
-            bool loadMapInstance(std::string const& basePath, uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId = 0);
+            // layerId (MP-015) is the owning Map's world layer, 0 for anything that is not a layer copy.
+            bool loadMapInstance(std::string const& basePath, uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId = 0,
+                uint32 layerId = 0);
             bool unloadMap(uint32 mapId, int32 x, int32 y);
             bool unloadMap(uint32 mapId);
-            bool unloadMapInstance(uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId = 0);
+            bool unloadMapInstance(uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId = 0, uint32 layerId = 0);
 
             // the returned [dtNavMeshQuery const*] is NOT threadsafe - the whole point of
             // partitionId is that two different partitions of the same instance must never be
-            // handed the SAME query concurrently; each partitionId gets its own.
-            dtNavMeshQuery const* GetNavMeshQuery(uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId = 0);
+            // handed the SAME query concurrently; each partitionId gets its own. Same for layerId (MP-015).
+            dtNavMeshQuery const* GetNavMeshQuery(uint32 meshMapId, uint32 instanceMapId, uint32 instanceId, uint32 partitionId = 0,
+                uint32 layerId = 0);
             dtNavMesh const* GetNavMesh(uint32 mapId);
 
             // Phase 3 redesign (ARGUSCORE_FIXES.md) - see MMapData::NavMeshLock's own comment.

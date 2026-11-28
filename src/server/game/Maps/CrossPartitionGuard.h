@@ -20,6 +20,7 @@
 
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include <concepts>
 #include <utility>
 
 // Map Partitioning cross-partition guard-and-defer helper (ARGUSCORE_FIXES.md, Stage 10
@@ -58,48 +59,70 @@ namespace Trinity::MapPartitioning
     // into an infinite AddFarSpellCallback loop for a pair Map::ResolveCrossPartitionPair can't
     // actually unify (both sides non-transferable, e.g. two Players).
     //
-    // `onReady(a, b)` is called with the freshly re-resolved pair, already confirmed in-world and
-    // already pinned to the same partition (Map::ResolveCrossPartitionPair has already run) -
-    // exactly the state every hand-written replay lambda in this pattern establishes manually
-    // before doing its own real work. Both parameters are WorldObject* (ObjectAccessor::GetWorldObject
-    // is the one lookup that covers every GUID high-type generically); callers needing a more
-    // specific type call ->ToUnit()/->ToCreature()/etc. themselves inside `onReady`, the same way
-    // callers of ObjectAccessor::GetWorldObject already do everywhere else in this codebase.
+    // `onReady(a, b)` is called at the serial barrier with the freshly re-resolved pair, both confirmed
+    // in-world. Both parameters are WorldObject* (ObjectAccessor::GetWorldObject is the one lookup that
+    // covers every GUID high-type generically); callers needing a more specific type call
+    // ->ToUnit()/->ToCreature()/etc. themselves inside `onReady`.
     //
-    // `onReady` must be copyable (it is stored inside a std::function via AddFarSpellCallback) -
-    // in practice this means capturing only value types/GUIDs, never raw live pointers, matching
-    // every hand-written replay lambda's own capture discipline in this pattern.
-    template <typename Callback>
-    bool GuardAndDeferCrossPartitionPair(Map* map, WorldObject* a, WorldObject* b, bool bypassPartitionGuard, Callback&& onReady)
+    // MP-061: the pair is pinned to one partition (Map::ResolveCrossPartitionPair) before `onReady` only when
+    // the caller passes CrossPartitionPin::Yes. Ask for it only when the operation creates a lasting link
+    // between the two; a teardown or one-off call must not re-home an object as its relationship ends.
+    //
+    // MP-062: if either side has left the world by the time of the replay, `onReady` is NOT called and the
+    // operation is dropped. That is only acceptable for operations that add state. An operation that clears
+    // a link between the two (raw pointers, GUID fields) must use the overload taking `onDropped(a, b)` and
+    // clean up the surviving side there; each pointer is null when that side is gone or no longer in world.
+    //
+    // `onReady`/`onDropped` must be copyable (they are stored inside a std::function via AddFarSpellCallback)
+    // - in practice this means capturing only value types/GUIDs, never raw live pointers.
+    enum class CrossPartitionPin : bool
     {
-        // CORRECTED in a full-branch code-review deep-dive (ARGUSCORE_FIXES.md) - this helper's
-        // own check used to be IsCrossPartition(a, b) (are these two cross-partition from EACH
-        // OTHER), the exact "wrong anchor" bug class this whole helper exists to close everywhere
-        // else - a real, live bug, not theoretical: Unit::SetCharm and boss_heigan.cpp's
-        // spell_heigan_eruption::HandleScript both already call this helper, and both are
-        // structurally identical "third party reaching in from its own thread" shapes. Fixed by
-        // checking IsUnsafeForCurrentThreadToTouch on each side independently instead - the same
-        // fix applied to every hand-written guard of this shape in CombatManager.cpp/
-        // ThreatManager.cpp/etc.
+        No,
+        Yes
+    };
+
+    template <typename Callback, typename DroppedCallback>
+        requires std::invocable<DroppedCallback&, WorldObject*, WorldObject*>
+    bool GuardAndDeferCrossPartitionPair(Map* map, WorldObject* a, WorldObject* b, bool bypassPartitionGuard, Callback&& onReady,
+        DroppedCallback&& onDropped, CrossPartitionPin pin = CrossPartitionPin::No)
+    {
+        // Each side is checked against the executing thread, not against the other side: the caller may be a
+        // third party running on a thread that owns neither.
         if (bypassPartitionGuard || (!map->IsUnsafeForCurrentThreadToTouch(a) && !map->IsUnsafeForCurrentThreadToTouch(b)))
             return false;
 
         ObjectGuid aGuid = a->GetGUID();
         ObjectGuid bGuid = b->GetGUID();
-        map->AddFarSpellCallback([aGuid, bGuid, onReady = std::forward<Callback>(onReady)](Map* map)
+        map->AddFarSpellCallback([aGuid, bGuid, pin, onReady = std::forward<Callback>(onReady),
+            onDropped = std::forward<DroppedCallback>(onDropped)](Map* map) mutable
         {
             WorldObject* a = ObjectAccessor::GetWorldObject(map, aGuid);
-            if (!a || !a->IsInWorld())
-                return;
+            if (a && !a->IsInWorld())
+                a = nullptr;
 
             WorldObject* b = ObjectAccessor::GetWorldObject(map, bGuid);
-            if (!b || !b->IsInWorld())
-                return;
+            if (b && !b->IsInWorld())
+                b = nullptr;
 
-            map->ResolveCrossPartitionPair(a, b);
+            if (!a || !b)
+            {
+                onDropped(a, b);
+                return;
+            }
+
+            if (pin == CrossPartitionPin::Yes)
+                map->ResolveCrossPartitionPair(a, b);
             onReady(a, b);
         });
         return true;
+    }
+
+    template <typename Callback>
+    bool GuardAndDeferCrossPartitionPair(Map* map, WorldObject* a, WorldObject* b, bool bypassPartitionGuard, Callback&& onReady,
+        CrossPartitionPin pin = CrossPartitionPin::No)
+    {
+        return GuardAndDeferCrossPartitionPair(map, a, b, bypassPartitionGuard, std::forward<Callback>(onReady),
+            [](WorldObject*, WorldObject*) { }, pin);
     }
 }
 

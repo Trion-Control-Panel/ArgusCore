@@ -29,6 +29,24 @@
 #include "Pet.h"
 #include "Transport.h"
 #include "WaypointManager.h"
+#include <utility>
+#include <vector>
+
+void Map::ScheduleDeferredScripts(std::vector<std::pair<time_t, ScriptAction>> const& actions, bool immediate)
+{
+    for (std::pair<time_t, ScriptAction> const& action : actions)
+    {
+        m_scriptSchedule.insert(ScriptScheduleMap::value_type(action.first, action.second));
+        sMapMgr->IncreaseScheduledScriptsCount();
+    }
+
+    if (immediate && !i_scriptLock)
+    {
+        i_scriptLock = true;
+        ScriptsProcess();
+        i_scriptLock = false;
+    }
+}
 
 /// Put scripts in the execution queue
 void Map::ScriptsStart(std::map<uint32, std::multimap<uint32, ScriptInfo>> const& scripts, uint32 id, Object* source, Object* target)
@@ -45,6 +63,25 @@ void Map::ScriptsStart(std::map<uint32, std::multimap<uint32, ScriptInfo>> const
 
     ///- Schedule script execution for all scripts in the script map
     ScriptMap const* s2 = &(s->second);
+
+    // MP-006: the schedule, i_scriptLock and ScriptsProcess are Map-wide and serial-only, so a fan-out worker
+    // hands the whole call (GUIDs and static script rows only) to the barrier.
+    if (CurrentFanOutShardForThisMap())
+    {
+        std::vector<std::pair<time_t, ScriptAction>> actions;
+        actions.reserve(s2->size());
+        bool immediate = false;
+        for (ScriptMap::const_iterator iter = s2->begin(); iter != s2->end(); ++iter)
+        {
+            actions.emplace_back(time_t(GameTime::GetGameTime() + iter->first), ScriptAction{ sourceGUID, targetGUID, ownerGUID, &iter->second });
+            if (iter->first == 0)
+                immediate = true;
+        }
+
+        AddFarSpellCallback([actions = std::move(actions), immediate](Map* map) { map->ScheduleDeferredScripts(actions, immediate); });
+        return;
+    }
+
     bool immedScript = false;
     for (ScriptMap::const_iterator iter = s2->begin(); iter != s2->end(); ++iter)
     {
@@ -84,6 +121,15 @@ void Map::ScriptCommandStart(ScriptInfo const& script, uint32 delay, Object* sou
     sa.ownerGUID  = ownerGUID;
 
     sa.script = &script;
+
+    // MP-006: see ScriptsStart
+    if (CurrentFanOutShardForThisMap())
+    {
+        std::vector<std::pair<time_t, ScriptAction>> actions{ { time_t(GameTime::GetGameTime() + delay), sa } };
+        AddFarSpellCallback([actions = std::move(actions), delay](Map* map) { map->ScheduleDeferredScripts(actions, delay == 0); });
+        return;
+    }
+
     m_scriptSchedule.insert(ScriptScheduleMap::value_type(time_t(GameTime::GetGameTime() + delay), sa));
 
     sMapMgr->IncreaseScheduledScriptsCount();

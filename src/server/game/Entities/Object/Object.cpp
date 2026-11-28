@@ -2691,10 +2691,19 @@ static void SummonCreatureGroup(uint32 summonerId, SummonerType summonerType, ui
             summons.push_back(summon);
 
     CreatureGroup* creatureGroup = new CreatureGroup(0);
+    std::vector<ObjectGuid> deferredSummons;
     for (TempSummon* summon : summons)
     {
-        if (!summon->IsInWorld())   // evil script might despawn a summon
-            continue;
+        if (!summon->IsInWorld())
+        {
+            // MP-071: on a fan-out worker Map::AddToMap may have deferred this summon to the barrier; it is not
+            // despawned, so let it join the group once it is in world. It is not reported in `summoned`: it has
+            // no AI yet and callers use the list right away.
+            if (!summon->IsDestroyedObject() && summon->GetMap()->CurrentFanOutShardForThisMap())
+                deferredSummons.push_back(summon->GetGUID());
+
+            continue;   // evil script might despawn a summon
+        }
 
         creatureGroup->AddMember(summon);
         if (summoned)
@@ -2703,6 +2712,39 @@ static void SummonCreatureGroup(uint32 summonerId, SummonerType summonerType, ui
 
     if (creatureGroup->IsEmpty())
         delete creatureGroup;
+
+    if (deferredSummons.empty())
+        return;
+
+    std::vector<ObjectGuid> allSummons;
+    allSummons.reserve(summons.size());
+    for (TempSummon* summon : summons)
+        allSummons.push_back(summon->GetGUID());
+
+    // Queued after the AddToMap replays of these summons (same thread, same FIFO queue), so they are in world by now.
+    // The group is looked up through its members instead of capturing the pointer: it is freed when it empties.
+    summons.front()->GetMap()->AddFarSpellCallback([deferredSummons = std::move(deferredSummons), allSummons = std::move(allSummons)](Map* map)
+    {
+        CreatureGroup* group = nullptr;
+        for (ObjectGuid const& guid : allSummons)
+        {
+            Creature* member = map->GetCreature(guid);
+            if (member && (group = member->GetFormation()) != nullptr)
+                break;
+        }
+
+        for (ObjectGuid const& guid : deferredSummons)
+        {
+            Creature* summon = map->GetCreature(guid);
+            if (!summon || !summon->IsInWorld() || summon->GetFormation())
+                continue;
+
+            if (!group)
+                group = new CreatureGroup(0);
+
+            group->AddMember(summon);
+        }
+    });
 }
 
 /**

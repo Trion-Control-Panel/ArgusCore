@@ -19,10 +19,13 @@
 #include "CellImpl.h"
 #include "CreatureAI.h"
 #include "GridNotifiersImpl.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "Transport.h"
 #include "UpdateData.h"
 #include "WorldPacket.h"
+#include <utility>
+#include <vector>
 
 using namespace Trinity;
 
@@ -92,16 +95,63 @@ void VisibleNotifier::SendToSelf()
         i_player.SendInitialVisiblePackets(visibleObject);
 }
 
+namespace
+{
+    // MP-014: a viewer owned by another shard (shared vision / far sight, or a boundary player) must not have
+    // m_clientGUIDs written from this worker - refresh it at the serial barrier instead, re-resolved by GUID.
+    void UpdateVisibilityOfGuarded(Player* viewer, IteratorPair<WorldObject**> objects)
+    {
+        Map* map = viewer->FindMap();
+        if (!map || !map->IsUnsafeForCurrentThreadToTouch(viewer))
+        {
+            viewer->UpdateVisibilityOf(objects);
+            return;
+        }
+
+        GuidVector objectGuids;
+        for (WorldObject* object : objects)
+            objectGuids.push_back(object->GetGUID());
+
+        map->AddFarSpellCallback([viewerGuid = viewer->GetGUID(), objectGuids = std::move(objectGuids)](Map* replayMap)
+        {
+            Player* replayViewer = ObjectAccessor::GetPlayer(replayMap, viewerGuid);
+            if (!replayViewer)
+                return; // left the map - its client object list is rebuilt on arrival
+
+            std::vector<WorldObject*> liveObjects;
+            UpdateData goneData(replayMap->GetId());
+            for (ObjectGuid const& objectGuid : objectGuids)
+            {
+                WorldObject* object = ObjectAccessor::GetWorldObject(replayMap, objectGuid);
+                if (object && object->IsInWorld())
+                    liveObjects.push_back(object);
+                else if (replayViewer->m_clientGUIDs.erase(objectGuid) > 0)
+                    goneData.AddOutOfRangeGUID(objectGuid); // removed since the defer - do not leave it stuck on the client
+            }
+
+            if (!liveObjects.empty())
+                replayViewer->UpdateVisibilityOf(IteratorPair<WorldObject**>(liveObjects.data(), liveObjects.data() + liveObjects.size()));
+
+            if (goneData.HasData())
+            {
+                WorldPacket packet;
+                goneData.BuildPacket(&packet);
+                replayViewer->SendDirectMessage(&packet);
+            }
+        });
+    }
+}
+
 void VisibleChangesNotifier::Visit(PlayerMapType &m)
 {
     for (PlayerMapType::iterator iter = m.begin(); iter != m.end(); ++iter)
     {
-        iter->GetSource()->UpdateVisibilityOf(i_objects);
+        UpdateVisibilityOfGuarded(iter->GetSource(), i_objects);
 
         for (SharedVisionList::const_iterator i = iter->GetSource()->GetSharedVisionList().begin();
             i != iter->GetSource()->GetSharedVisionList().end(); ++i)
             if ((*i)->m_seer == iter->GetSource())
-                (*i)->UpdateVisibilityOf(i_objects);
+                UpdateVisibilityOfGuarded(*i, i_objects);
     }
 }
 
@@ -111,7 +161,7 @@ void VisibleChangesNotifier::Visit(CreatureMapType &m)
         for (SharedVisionList::const_iterator i = iter->GetSource()->GetSharedVisionList().begin();
             i != iter->GetSource()->GetSharedVisionList().end(); ++i)
             if ((*i)->m_seer == iter->GetSource())
-                (*i)->UpdateVisibilityOf(i_objects);
+                UpdateVisibilityOfGuarded(*i, i_objects);
 }
 
 void VisibleChangesNotifier::Visit(DynamicObjectMapType &m)
@@ -120,7 +170,7 @@ void VisibleChangesNotifier::Visit(DynamicObjectMapType &m)
         if (Unit* caster = iter->GetSource()->GetCaster())
             if (Player* player = caster->ToPlayer())
                 if (player->m_seer == iter->GetSource())
-                    player->UpdateVisibilityOf(i_objects);
+                    UpdateVisibilityOfGuarded(player, i_objects);
 }
 
 inline void CreatureUnitRelocationWorker(Creature* c, Unit* u)

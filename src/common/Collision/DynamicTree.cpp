@@ -127,6 +127,11 @@ void DynamicMapTree::balance()
     impl->balance();
 }
 
+bool DynamicMapTree::isBalanced() const
+{
+    return impl->unbalanced_times == 0;
+}
+
 void DynamicMapTree::update(uint32 t_diff)
 {
     impl->update(t_diff);

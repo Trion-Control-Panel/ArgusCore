@@ -73,8 +73,8 @@ public:
         bool any = false;
         sMapMgr->DoForAllMapsWithMapId(mapId, [&](Map* map)
         {
-            handler->PSendSysMessage("  Instance %u: %u shard(s) (bookkeeping unchanged - cross-partition machinery now inert for this map).",
-                map->GetInstanceId(), map->GetObjectsStoreShardCount());
+            handler->PSendSysMessage("  Instance %u, layer %u: %u shard(s) (bookkeeping unchanged - cross-partition machinery now inert for this map).",
+                map->GetInstanceId(), map->GetWorldLayer(), map->GetObjectsStoreShardCount());
             any = true;
         });
         if (!any)
@@ -114,16 +114,24 @@ public:
             mapId = self->GetMapId();
         }
 
+        // MP-081: the manager is only configured at startup (MP-047), so it matches what every
+        // running Map froze at construction; the per-map lines below report the Map's own state.
         MapPartitionLayout const* layout = sMapPartitionMgr->GetLayout(mapId);
         bool forceDisabled = sMapPartitionMgr->IsForceDisabled(mapId);
+        uint32 minPopulation = sMapPartitionMgr->GetMinPopulationForFanout();
 
-        handler->PSendSysMessage("Map %u: opted in = %s, configured partitions = %u, kill-switch engaged = %s",
-            mapId, layout ? "yes" : "no", layout ? layout->GetPartitionCount() : 0, forceDisabled ? "YES" : "no");
+        handler->PSendSysMessage("Map %u: opted in = %s, configured partitions = %u, fan-out threshold = %u player(s), kill-switch engaged = %s",
+            mapId, layout ? "yes" : "no", layout ? layout->GetPartitionCount() : 0, minPopulation, forceDisabled ? "YES" : "no");
 
         bool any = false;
         sMapMgr->DoForAllMapsWithMapId(mapId, [&](Map* map)
         {
-            handler->PSendSysMessage("  Instance %u: %u shard(s) live", map->GetInstanceId(), map->GetObjectsStoreShardCount());
+            // Same three conditions as shouldFanOut in Map::Update.
+            uint32 shards = map->GetObjectsStoreShardCount();
+            uint32 players = uint32(map->GetPlayers().size());
+            bool fanningOut = shards > 1 && !forceDisabled && players >= minPopulation;
+            handler->PSendSysMessage("  Instance %u, layer %u: %u shard(s) live, %u player(s), fanning out = %s",
+                map->GetInstanceId(), map->GetWorldLayer(), shards, players, fanningOut ? "YES" : "no");
             any = true;
         });
         if (!any)

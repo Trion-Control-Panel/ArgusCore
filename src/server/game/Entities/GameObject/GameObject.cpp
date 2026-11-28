@@ -1282,18 +1282,28 @@ void GameObject::Update(uint32 diff)
 
             if (seer)
             {
-                if (despawned)
+                // MP-040: the seer has usually left and may belong to another shard; its client state is not ours to touch
+                if ((despawned || needsStateUpdate) && GetMap()->IsUnsafeForCurrentThreadToTouch(seer))
+                {
+                    GetMap()->AddFarSpellCallback([goGuid = GetGUID(), seerGuid = seer->GetGUID(), despawned](Map* map)
+                    {
+                        GameObject* go = map->GetGameObject(goGuid);
+                        Player* seer = ObjectAccessor::GetPlayer(map, seerGuid);
+                        if (!go || !go->IsInWorld() || !seer || !seer->IsInWorld())
+                            return;
+
+                        if (despawned)
+                            seer->UpdateVisibilityOf(go);
+                        else
+                            go->SendPerPlayerStateUpdate(seer);
+                    });
+                }
+                else if (despawned)
                 {
                     seer->UpdateVisibilityOf(this);
                 }
                 else if (needsStateUpdate)
-                {
-                    UpdateData udata(GetMapId());
-                    BuildValuesUpdateWithMask(UPDATETYPE_VALUES, &udata.GetBuffer(), seer, {GAMEOBJECT_BYTES_1});
-                    WorldPacket packet;
-                    udata.BuildPacket(&packet);
-                    seer->SendDirectMessage(&packet);
-                }
+                    SendPerPlayerStateUpdate(seer);
             }
         }
     }
@@ -1313,7 +1323,8 @@ void GameObject::Update(uint32 diff)
                         // Hardcoded tooltip value
                         m_cooldownTime = GameTime::GetGameTimeMS() + 10 * IN_MILLISECONDS;
                     else if (Unit* owner = GetOwner())
-                        if (owner->IsInCombat())
+                        // MP-038: an owner in another shard cannot be read here; arm with the delay, as if it were in combat
+                        if (GetMap()->IsUnsafeForCurrentThreadToTouch(owner) || owner->IsInCombat())
                             m_cooldownTime = GameTime::GetGameTimeMS() + goInfo->trap.startDelay * IN_MILLISECONDS;
 
                     SetLootState(GO_READY);
@@ -1379,7 +1390,23 @@ void GameObject::Update(uint32 diff)
                             case GAMEOBJECT_TYPE_FISHINGNODE:   //  can't fish now
                             {
                                 Unit* caster = GetOwner();
-                                if (caster && caster->GetTypeId() == TYPEID_PLAYER)
+                                if (caster && caster->GetTypeId() == TYPEID_PLAYER && GetMap()->IsUnsafeForCurrentThreadToTouch(caster))
+                                {
+                                    // MP-038: the fisher belongs to another shard, detach and notify it at the serial barrier
+                                    GetMap()->AddFarSpellCallback([goGuid = GetGUID(), playerGuid = caster->GetGUID()](Map* map)
+                                    {
+                                        GameObject* bobber = map->GetGameObject(goGuid);
+                                        Player* fisher = ObjectAccessor::GetPlayer(map, playerGuid);
+                                        if (!bobber || !bobber->IsInWorld() || !fisher || !fisher->IsInWorld())
+                                            return;
+
+                                        if (bobber->GetOwnerGUID() == playerGuid)
+                                            fisher->RemoveGameObject(bobber, false);
+
+                                        fisher->SendDirectMessage(WorldPackets::GameObject::FishEscaped().Write());
+                                    });
+                                }
+                                else if (caster && caster->GetTypeId() == TYPEID_PLAYER)
                                 {
                                     caster->ToPlayer()->RemoveGameObject(this, false);
 
@@ -1612,9 +1639,25 @@ void GameObject::Update(uint32 diff)
                 if (spellId)
                 {
                     for (GuidSet::const_iterator it = m_unique_users.begin(); it != m_unique_users.end(); ++it)
+                    {
                         // m_unique_users can contain only player GUIDs
-                        if (Player* owner = ObjectAccessor::GetPlayer(*this, *it))
-                            owner->CastSpell(owner, spellId, false);
+                        Player* owner = ObjectAccessor::GetPlayer(*this, *it);
+                        if (!owner)
+                            continue;
+
+                        // MP-038: a user that walked into another shard gets its self-cast at the serial barrier
+                        if (GetMap()->IsUnsafeForCurrentThreadToTouch(owner))
+                        {
+                            GetMap()->AddFarSpellCallback([userGuid = owner->GetGUID(), spellId](Map* map)
+                            {
+                                if (Player* user = ObjectAccessor::GetPlayer(map, userGuid); user && user->IsInWorld())
+                                    user->CastSpell(user, spellId, false);
+                            });
+                            continue;
+                        }
+
+                        owner->CastSpell(owner, spellId, false);
+                    }
 
                     m_unique_users.clear();
                     m_usetimes = 0;
@@ -1761,8 +1804,36 @@ void GameObject::DespawnForPlayer(Player* seer, Seconds respawnTime)
     seer->UpdateVisibilityOf(this);
 }
 
-void GameObject::Delete()
+void GameObject::SendPerPlayerStateUpdate(Player* seer)
 {
+    UpdateData udata(GetMapId());
+    BuildValuesUpdateWithMask(UPDATETYPE_VALUES, &udata.GetBuffer(), seer, {GAMEOBJECT_BYTES_1});
+    WorldPacket packet;
+    udata.BuildPacket(&packet);
+    seer->SendDirectMessage(&packet);
+}
+
+void GameObject::Delete(bool bypassPartitionGuard /*= false*/)
+{
+    // MP-038: RemoveFromOwner below writes into the owner (object slot, auras, cooldown, gameobject list);
+    // when the owner belongs to another shard the whole despawn runs at the serial barrier instead.
+    if (!bypassPartitionGuard && !GetOwnerGUID().IsEmpty() && IsInWorld())
+    {
+        Map* map = GetMap();
+        if (map->CurrentFanOutShardForThisMap())
+        {
+            if (Unit const* owner = ObjectAccessor::GetUnit(*this, GetOwnerGUID()); owner && map->IsUnsafeForCurrentThreadToTouch(owner))
+            {
+                map->AddFarSpellCallback([guid = GetGUID()](Map* map)
+                {
+                    if (GameObject* go = map->GetGameObject(guid); go && go->IsInWorld())
+                        go->Delete(true);
+                });
+                return;
+            }
+        }
+    }
+
     SetLootState(GO_NOT_READY);
     RemoveFromOwner();
 

@@ -22,6 +22,7 @@
 #include "GridObject.h"
 #include "MapObject.h"
 #include "AreaTriggerTemplate.h"
+#include <atomic>
 
 class AuraEffect;
 class AreaTriggerAI;
@@ -166,7 +167,10 @@ class TC_GAME_API AreaTrigger final : public WorldObject, public GridObject<Area
         void ClearScaleCurve(AreaTriggerFields scaleCurve);
         void SetScaleCurve(AreaTriggerFields scaleCurve, Optional<AreaTriggerScaleCurveTemplate> const& curve);
 
-        void UpdateTargetList();
+        void UpdateTargetList(bool bypassPartitionGuard = false);
+        // Map Partitioning (MP-011/MP-039): does this trigger, its caster or a unit inside it belong to another shard's thread
+        bool IsCasterOrOccupantUnsafeForCurrentThread() const;
+        void DeferUpdateTargetList();
         void SearchUnits(std::vector<Unit*>& targetList, float radius, bool check3D);
         void SearchUnitInSphere(std::vector<Unit*>& targetList);
         void SearchUnitInBox(std::vector<Unit*>& targetList);
@@ -199,6 +203,7 @@ class TC_GAME_API AreaTrigger final : public WorldObject, public GridObject<Area
         uint32 _timeSinceCreated;
         float _verticesUpdatePreviousOrientation;
         bool _isRemoved;
+        std::atomic<bool> _casterUnregistered{ false };   // MP-039: set by the caster's thread, read by the trigger's
 
         Position _rollPitchYaw;
         Position _targetRollPitchYaw;

@@ -50,6 +50,8 @@
 #include <set>
 #include <shared_mutex>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 class Battleground;
 class BattlegroundMap;
@@ -523,6 +525,13 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         template <typename ObjectType>
         void AddToObjectsStore(ObjectType* obj)
         {
+            // MP-082: a single-shard map never fans out - no lock and no shard index entry, as before partitioning.
+            if (GetShardCount() <= 1)
+            {
+                _objectsStore[0].Insert<ObjectType>(obj);
+                return;
+            }
+
             uint32 shard = GetPartitionIndexForPosition(obj->GetPositionX(), obj->GetPositionY());
             {
                 std::unique_lock<std::shared_mutex> lock(_objectsStoreLock);
@@ -535,6 +544,12 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         template <typename ObjectType>
         void RemoveFromObjectsStore(ObjectType* obj)
         {
+            if (GetShardCount() <= 1) // MP-082
+            {
+                _objectsStore[0].Remove<ObjectType>(obj);
+                return;
+            }
+
             ObjectGuid guid = obj->GetGUID();
             uint32 shard;
             {
@@ -551,6 +566,9 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         template <typename ObjectType>
         ObjectType* GetWorldObjectInObjectsStore(ObjectGuid const& guid) const
         {
+            if (GetShardCount() <= 1) // MP-082
+                return _objectsStore[0].Find<ObjectType>(guid);
+
             uint32 shard;
             {
                 std::shared_lock<std::shared_mutex> lock(_objectShardIndexLock);
@@ -637,9 +655,10 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         // object's method nominally "owns" the current call) compared directly against obj's own
         // recorded _tickDispatchShard entry (see its own comment) - no second object needed.
         // Returns false (safe) whenever nothing is currently fanning out on this thread at all
-        // (single-threaded right now, trivially safe regardless of obj). Falls back to
-        // ShardOf(obj) when obj wasn't classified this tick (rare - e.g. spawned after
-        // classification already ran), matching IsCrossPartition's own fallback style.
+        // (single-threaded right now, trivially safe regardless of obj).
+        // MP-020/MP-026/MP-035/MP-058: an object that is not a classified anchor (most creatures and gameobjects)
+        // is judged by the shard owning its grid, which is what decides the worker that updates it - never by
+        // ShardOf(), which a pin rewrites without moving the object.
         bool IsUnsafeForCurrentThreadToTouch(WorldObject const* obj) const;
 
         // Phase 6 (ARGUSCORE_FIXES.md, "Double-buffered halo snapshots") - is the given live
@@ -845,13 +864,27 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         // see its declaration comment below for why a shared_mutex. Balance/Remove/Insert mutate
         // the tree (unique_lock); Contains/GetGameObjectFloor and isInLineOfSight/getObjectHitPos
         // (Map.cpp) only read it (shared_lock).
-        void Balance() { std::unique_lock<std::shared_mutex> lock(_dynamicTreeLock); _dynamicTree.balance(); }
-        void RemoveGameObjectModel(GameObjectModel const& model) { std::unique_lock<std::shared_mutex> lock(_dynamicTreeLock); _dynamicTree.remove(model); }
-        void InsertGameObjectModel(GameObjectModel const& model) { std::unique_lock<std::shared_mutex> lock(_dynamicTreeLock); _dynamicTree.insert(model); }
-        bool ContainsGameObjectModel(GameObjectModel const& model) const { std::shared_lock<std::shared_mutex> lock(_dynamicTreeLock); return _dynamicTree.contains(model); }
+        // MP-012: queries rebalance dirty nodes lazily, so every query goes through LockDynamicTreeForRead().
+        // MP-082: all of these lock only on a partitioned map (LockIfPartitioned).
+        void Balance() { auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_dynamicTreeLock); _dynamicTree.balance(); }
+        void RemoveGameObjectModel(GameObjectModel const& model)
+        {
+            auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_dynamicTreeLock);
+            _dynamicTree.remove(model);
+        }
+        void InsertGameObjectModel(GameObjectModel const& model)
+        {
+            auto lock = LockIfPartitioned<std::unique_lock<std::shared_mutex>>(_dynamicTreeLock);
+            _dynamicTree.insert(model);
+        }
+        bool ContainsGameObjectModel(GameObjectModel const& model) const
+        {
+            auto lock = LockIfPartitioned<std::shared_lock<std::shared_mutex>>(_dynamicTreeLock);
+            return _dynamicTree.contains(model);
+        }
         float GetGameObjectFloor(PhaseShift const& phaseShift, float x, float y, float z, float maxSearchDist = DEFAULT_HEIGHT_SEARCH) const
         {
-            std::shared_lock<std::shared_mutex> lock(_dynamicTreeLock);
+            std::shared_lock<std::shared_mutex> lock = LockDynamicTreeForRead();
             return _dynamicTree.getHeight(x, y, z, maxSearchDist, phaseShift);
         }
         bool getObjectHitPos(PhaseShift const& phaseShift, float x1, float y1, float z1, float x2, float y2, float z2, float& rx, float &ry, float& rz, float modifyDist);
@@ -1042,6 +1075,8 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
 
         void setNGrid(NGridType* grid, uint32 x, uint32 y);
         void ScriptsProcess();
+        // MP-006: barrier replay of a ScriptsStart/ScriptCommandStart call made on a fan-out worker.
+        void ScheduleDeferredScripts(std::vector<std::pair<time_t, ScriptAction>> const& actions, bool immediate);
 
         void SendObjectUpdates();
 
@@ -1066,7 +1101,10 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         // write-rare, so a shared_mutex rather than sharding or deferral - _dynamicTreeLock's own
         // comment on the accessors below has the read/write split.
         mutable std::shared_mutex _dynamicTreeLock;
-        DynamicMapTree _dynamicTree;
+        mutable DynamicMapTree _dynamicTree;
+        // MP-012: returns a read lock taken only once the tree is fully balanced (no lock on a single-shard map).
+        // Never call it again on the same thread while holding the result: a recursive shared lock can deadlock.
+        std::shared_lock<std::shared_mutex> LockDynamicTreeForRead() const;
 
         MapRefManager m_mapRefManager;
         MapRefManager::iterator m_mapRefIter;
@@ -1103,20 +1141,32 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
 
         // Phase 3 (ARGUSCORE_FIXES.md) - one bitset per interior shard, plus one dedicated
         // trailing slot (index == GetShardCount()) used exclusively by the serial boundary pass.
-        // Always sized shardCount+1, even when shardCount==1 (the extra bitset goes permanently
-        // unused on unpartitioned maps - trivial memory, avoids conditional sizing logic
-        // elsewhere). Sized in the constructor alongside _respawnTimes/_objectsStore's own
-        // shardCount-driven resize.
+        // MP-082: a single-shard map has no boundary pass, so it gets exactly one bitset (as before partitioning)
+        // and resetMarkedCells() clears one, not two. Sized in the constructor alongside
+        // _respawnTimes/_objectsStore's own shardCount-driven resize.
         std::vector<std::bitset<TOTAL_NUMBER_OF_CELLS_PER_MAP*TOTAL_NUMBER_OF_CELLS_PER_MAP>> _markedCellsByShard;
+
+        // MP-057: per interior shard, anchors whose cell area reached another shard's grids during the parallel
+        // phase; those cells are skipped there and the anchor is visited again in the serial boundary pass.
+        std::vector<std::vector<WorldObject*>> _tickSpilledAnchors;
+
+        // MP-052: realigns every stored object's bookkeeping shard with its position (serial, start of Map::Update).
+        void ResyncPartitionBookkeeping();
+
+        // MP-045: recomputes _cachedClassificationProbeWidth and _cachedAnchorVisitRadiusClamp from the current
+        // visibility range and Creature.MonsterSight.
+        void UpdateClassificationProbeWidth();
 
         // Phase 3 (ARGUSCORE_FIXES.md) - this Map's private fan-out thread pool. Null until the
         // first tick that actually fans out (GetShardCount()>1, not force-disabled, population >=
         // Map.Partitioning.MinPopulationForFanout) - constructed lazily, never in the Map
         // constructor, so an unpartitioned or low-population partitioned map never pays for
-        // threads it doesn't use. Once built it is kept even if population later dips back below
-        // threshold (avoids thread create/join churn on population fluctuation); Map::Update()
-        // just stops submitting to it.
+        // threads it doesn't use. A population dip below the threshold does not drop it at once
+        // (avoids thread create/join churn); Map::Update() just stops submitting to it.
+        // MP-080: released again after PARTITION_POOL_IDLE_RELEASE_MS without a fan-out tick (world maps and
+        // emptied layers are never destroyed), and never wider than the machine's hardware concurrency.
         std::unique_ptr<PartitionWorkerPool> _partitionWorkerPool;
+        uint32 _partitionWorkerPoolIdleMs = 0;
 
         // Phase 3 redesign (ARGUSCORE_FIXES.md) - "which shard's fan-out task is this OS thread
         // currently executing", set only for the duration of a PartitionWorkerPool task (via the
@@ -1215,6 +1265,14 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         }
         void RemoveRespawnTime(SpawnObjectType type, ObjectGuid::LowType spawnId, CharacterDatabaseTransaction dbTrans = nullptr, bool alwaysDeleteFromDB = false)
         {
+            // MP-018: on a fan-out worker defer the whole call, so it stays ordered after a SaveRespawnTime deferred
+            // earlier in the same tick. No transaction on replay: the caller's may already be committed by then.
+            if (CurrentFanOutShardForThisMap())
+            {
+                AddFarSpellCallback([type, spawnId, alwaysDeleteFromDB](Map* map) { map->RemoveRespawnTime(type, spawnId, nullptr, alwaysDeleteFromDB); });
+                return;
+            }
+
             if (RespawnInfo* info = GetRespawnInfo(type, spawnId))
                 DeleteRespawnInfo(info, dbTrans);
             // Some callers might need to make sure the database doesn't contain any respawn time
@@ -1246,6 +1304,11 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
 
         using FarSpellCallback = std::function<void(Map*)>;
         void AddFarSpellCallback(FarSpellCallback&& callback);
+
+        // MP-019: true when AddToMap at this position would not complete synchronously on the calling thread (fan-out
+        // worker targeting another shard's grid or a grid that is not created yet). Callers that need the object in
+        // world right after creating it must check this first and defer their whole operation.
+        bool WouldDeferAddToMapAt(float x, float y) const;
 
         // Phase 3 redesign, Stage 2 (ARGUSCORE_FIXES.md) - centralizes the "am I on a
         // PartitionWorkerPool worker thread currently fanning out for THIS Map" check every
@@ -1349,7 +1412,16 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         // Phase 5's combat/threat/aura guards (IsCrossPartition + defer-to-barrier) and Phase 6's
         // halo snapshots exist to cover - this probe width is necessary for the dispatch proof,
         // not a substitute for those.
+        //
+        // MP-045: no longer frozen at MAX_VISIBILITY_DISTANCE + margin. UpdateClassificationProbeWidth() sets it to
+        // max(that, R + SIZE_OF_GRID_CELL + V + 1) on construction and on every visibility reload, with V the map's
+        // visibility range and R the largest anchor activation range (V, cinematic range, Creature.MonsterSight).
+        // Still not covered: searches by far-visible / visibility-override objects, which reach beyond V.
         float _cachedClassificationProbeWidth = 0.0f;
+
+        // MP-045: largest cell-area radius VisitNearbyCellsOf uses on a partitioned map (probe width minus the
+        // reach beyond the anchor), so an anchor with a larger script-set sight cannot outrun the boundary strip.
+        float _cachedAnchorVisitRadiusClamp = 0.0f;
 
         // Phase 3 redesign (ARGUSCORE_FIXES.md) - Map.Partitioning.MinPopulationForFanout, cached
         // at construction for the same reasoning as _cachedHaloWidth above. An independent review
@@ -1420,6 +1492,16 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         // runtime), not re-queried from MapPartitionMgr on every call.
         uint32 GetShardCount() const { return uint32(_respawnTimes.size()); }
 
+        // MP-082: a single-shard map is never fanned out, so everything on it runs on its one update thread exactly
+        // as before partitioning existed. Returns a lock that owns `mutex` only when this Map is partitioned.
+        template <typename LockType>
+        LockType LockIfPartitioned(typename LockType::mutex_type& mutex) const
+        {
+            if (GetShardCount() > 1)
+                return LockType(mutex);
+            return LockType(mutex, std::defer_lock);
+        }
+
         // Pure position -> shard lookup, shared by both Phase 1 (spawnId-derived, static
         // position) and Phase 2 (_objectsStore, live position) sharding. 0 immediately on an
         // unpartitioned map, without even a grid-coord computation - the common-case fast path.
@@ -1442,6 +1524,7 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         // in the tick (not the top of DelayedUpdate, unlike Phase 4/5's own barrier-phase hooks)
         // is the correct one: it's the last point anything can still write an object's position
         // this tick, including _farSpellCallbacks' own real callback producers.
+        // MP-084: skipped while the population is below the fan-out threshold (nothing runs in parallel then).
         void PublishHaloSnapshots();
 
         // Ordinary position-based cross-partition transfer (Phase 4, ARGUSCORE_FIXES.md) -
@@ -1659,12 +1742,26 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         // const&`, letting WorldStateMgr::FillInitialWorldStates (reachable from a fan-out worker
         // thread via a player's own zone-change Update()) iterate the raw unordered_map while
         // SetWorldStateValue writes it from another shard - real iterator invalidation/corruption.
-        // Returns a copy under the lock instead; this is a per-login/zone-change call, not a hot
-        // per-tick path, so the copy is cheap relative to the correctness it buys.
-        WorldStateValueContainer GetWorldStateValues() const
+        // MP-082: returns an iterable view instead of a copy. On a partitioned map the view holds the read lock for
+        // its lifetime, so use it only as a range-for temporary and never call back into the world state API from
+        // the loop; on a single-shard map it is a plain reference, as before partitioning.
+        class WorldStateValuesView
         {
-            std::shared_lock<std::shared_mutex> lock(_worldStateValuesLock);
-            return _worldStateValues;
+            public:
+                WorldStateValuesView(std::shared_lock<std::shared_mutex>&& lock, WorldStateValueContainer const& values)
+                    : _lock(std::move(lock)), _values(values) { }
+
+                WorldStateValueContainer::const_iterator begin() const { return _values.begin(); }
+                WorldStateValueContainer::const_iterator end() const { return _values.end(); }
+
+            private:
+                std::shared_lock<std::shared_mutex> _lock;
+                WorldStateValueContainer const& _values;
+        };
+
+        WorldStateValuesView GetWorldStateValues() const
+        {
+            return WorldStateValuesView(LockIfPartitioned<std::shared_lock<std::shared_mutex>>(_worldStateValuesLock), _worldStateValues);
         }
 
     private:

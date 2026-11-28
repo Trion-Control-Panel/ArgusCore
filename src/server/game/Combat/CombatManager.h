@@ -129,7 +129,8 @@ class TC_GAME_API CombatManager
         bool SetInCombatWith(Unit* who, bool addSecondUnitSuppressed = false, bool bypassPartitionGuard = false);
         bool IsInCombatWith(ObjectGuid const& who) const;
         bool IsInCombatWith(Unit const* who) const;
-        void InheritCombatStatesFrom(Unit const* who);
+        // bypassPartitionGuard: internal-use only (deferred replay), never pass true from any other caller
+        void InheritCombatStatesFrom(Unit const* who, bool bypassPartitionGuard = false);
         void EndCombatBeyondRange(float range, bool includingPvP = false);
 
         using UnitFilter = bool(Unit const* otherUnit);

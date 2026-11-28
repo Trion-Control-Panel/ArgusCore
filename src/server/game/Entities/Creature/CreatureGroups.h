@@ -77,11 +77,10 @@ class TC_GAME_API CreatureGroup
         // Phase 3 redesign, Stage 4 (ARGUSCORE_FIXES.md) - a formation's members can straddle a
         // partition boundary (nothing pins a formation to one shard), so two members' own
         // fan-out-dispatched Update() calls can reach the SAME CreatureGroup's state
-        // (_members/_leader/_formed/_engaging) from two different worker threads at once -
+        // (_members/_leader/_formed) from two different worker threads at once -
         // e.g. two members independently engaging combat. recursive_mutex, not plain mutex:
-        // MemberEngagingTarget's own pre-existing "_engaging" reentrancy guard means a nested
-        // same-thread call through combat engagement logic is an expected, normal path here, not
-        // a bug to rule out.
+        // a nested same-thread call through combat engagement logic is an expected, normal path
+        // here, not a bug to rule out. MemberEngagingTarget's recursion guard is per thread (MP-079).
         mutable std::recursive_mutex _lock;
 
         Creature* _leader;
@@ -91,7 +90,6 @@ class TC_GAME_API CreatureGroup
 
         ObjectGuid::LowType _leaderSpawnId;
         bool _formed;
-        bool _engaging;
 
     public:
         //Group cannot be created empty

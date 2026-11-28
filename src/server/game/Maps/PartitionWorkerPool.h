@@ -27,9 +27,9 @@
 #include <thread>
 #include <vector>
 
-// Phase 0 infrastructure for the "Continent Map Spatial Partitioning" design - see
-// ARGUSCORE_FIXES.md. Not wired into Map::Update() yet (that's Phase 3); this is the small,
-// self-contained thread pool class the design calls for.
+// Thread pool of the "Continent Map Spatial Partitioning" design (ARGUSCORE_FIXES.md). MP-056:
+// live - Map::Update() submits one task per shard running real AI/script/spell code and joins
+// with WaitAll() every fan-out tick, so the exception and teardown handling here matter.
 //
 // Deliberately NOT a reuse of the shared sMapMgr MapUpdater pool (Decision 3): a Map::Update()
 // already running on a MapUpdater worker thread must never schedule sub-tasks onto that same
@@ -42,6 +42,7 @@
 class TC_GAME_API PartitionWorkerPool
 {
 public:
+    // numThreads == 0 is treated as 1 (MP-054).
     explicit PartitionWorkerPool(size_t numThreads);
     ~PartitionWorkerPool();
 

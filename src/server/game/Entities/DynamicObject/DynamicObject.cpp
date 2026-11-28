@@ -169,8 +169,34 @@ void DynamicObject::Update(uint32 p_time)
 
 void DynamicObject::Remove()
 {
-    if (IsInWorld())
-        AddObjectToRemoveList();
+    if (!IsInWorld())
+        return;
+
+    // MP-039: teardown writes into the caster (viewpoint, dynobj list, aura removal); when the caster belongs to
+    // another shard the whole removal runs at the serial barrier. A safe caster keeps the synchronous path,
+    // which its own removal loops (Unit::RemoveAllDynObjects) rely on.
+    if (Map* map = GetMap(); _caster && map->IsUnsafeForCurrentThreadToTouch(_caster))
+    {
+        // A back-to-back repeat on this thread is one of those loops run for a caster this thread does not own: it
+        // already walks that list, so fall through to the synchronous removal rather than spin forever.
+        static thread_local ObjectGuid lastDeferredRemove;
+        if (lastDeferredRemove == GetGUID())
+        {
+            lastDeferredRemove.Clear();
+            AddObjectToRemoveList();
+            return;
+        }
+
+        lastDeferredRemove = GetGUID();
+        map->AddFarSpellCallback([guid = GetGUID()](Map* map)
+        {
+            if (DynamicObject* dynObj = map->GetDynamicObject(guid); dynObj && dynObj->IsInWorld())
+                dynObj->AddObjectToRemoveList();
+        });
+        return;
+    }
+
+    AddObjectToRemoveList();
 }
 
 int32 DynamicObject::GetDuration() const

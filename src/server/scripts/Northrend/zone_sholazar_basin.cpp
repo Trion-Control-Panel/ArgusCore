@@ -28,6 +28,7 @@
 #include "SpellScript.h"
 #include "Vehicle.h"
 #include "GameObject.h"
+#include <vector>
 
 /*######
 ## npc_engineer_helice
@@ -113,6 +114,26 @@ struct npc_engineer_helice : public EscortAI
     }
 };
 
+// MP-077: on a fan-out worker Map::SpawnGroupSpawn defers itself, so spawn + deactivate + timed despawn
+// must move to the serial barrier together or the group is left active and the flames never despawn.
+static void SpawnDetonateFlames(Map* map, uint32 spawnGroupId)
+{
+    if (map->CurrentFanOutShardForThisMap())
+    {
+        map->AddFarSpellCallback([spawnGroupId](Map* map) { SpawnDetonateFlames(map, spawnGroupId); });
+        return;
+    }
+
+    std::vector<WorldObject*> flames;
+    map->SpawnGroupSpawn(spawnGroupId, false, false, &flames);
+    map->SetSpawnGroupInactive(spawnGroupId);
+    for (WorldObject* flame : flames)
+    {
+        if (GameObject* flame_go = flame->ToGameObject())
+            flame_go->DespawnOrUnsummon(20s);
+    }
+}
+
 class spell_q12688_detonate_1 : public SpellScript
 {
     static constexpr uint32 SPAWN_GROUP_FLAMES = 67;
@@ -128,14 +149,7 @@ class spell_q12688_detonate_1 : public SpellScript
         {
             target->CastSpell(target, SPELL_EXPLOSION);
 
-            std::vector<WorldObject*> flames;
-            target->GetMap()->SpawnGroupSpawn(SPAWN_GROUP_FLAMES, false, false, &flames);
-            target->GetMap()->SetSpawnGroupInactive(SPAWN_GROUP_FLAMES);
-            for (WorldObject* flame : flames)
-            {
-                if (GameObject* flame_go = flame->ToGameObject())
-                    flame_go->DespawnOrUnsummon(20s);
-            }
+            SpawnDetonateFlames(target->GetMap(), SPAWN_GROUP_FLAMES);
         }
     }
 
@@ -167,14 +181,7 @@ class spell_q12688_detonate_2 : public SpellScript
         {
             target->CastSpell(target, SPELL_EXPLOSION);
 
-            std::vector<WorldObject*> flames;
-            target->GetMap()->SpawnGroupSpawn(SPAWN_GROUP_FLAMES, false, false, &flames);
-            target->GetMap()->SetSpawnGroupInactive(SPAWN_GROUP_FLAMES);
-            for (WorldObject* flame : flames)
-            {
-                if (GameObject* flame_go = flame->ToGameObject())
-                    flame_go->DespawnOrUnsummon(20s);
-            }
+            SpawnDetonateFlames(target->GetMap(), SPAWN_GROUP_FLAMES);
         }
     }
 

@@ -58,6 +58,8 @@ public:
     bool contains(GameObjectModel const&) const;
 
     void balance();
+    // true when no node has a pending lazy rebuild, i.e. queries will not modify the tree
+    bool isBalanced() const;
     void update(uint32 diff);
 };
 

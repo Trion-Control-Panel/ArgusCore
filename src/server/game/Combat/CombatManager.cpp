@@ -86,15 +86,8 @@ void CombatReference::EndCombat(bool bypassPartitionGuard /*= false*/)
     // makes that race a safe no-op (nothing left to end) instead of a second delete on a pointer
     // that may already be dangling.
     //
-    // The replay checks BOTH first's and second's maps (not just first's) for a real, confirmed
-    // reason: CombatManager::Update's PvP loop manually erases its own side's map entry ("remove
-    // it from our refs first to prevent invalidation") BEFORE calling EndCombat(), relying on the
-    // rest of the teardown completing synchronously right after. If this guard defers from within
-    // that call, `first`'s map has already lost the entry by the time this replay runs while
-    // `second`'s still has it - looking up `first`'s map alone would silently find nothing and
-    // leak the reference (second permanently believes it's still in combat; the object itself is
-    // never freed, since EndCombat's own delete is the only path to it). Checking whichever side
-    // still has it recovers the correct object either way.
+    // The replay looks the reference up on first's side and falls back to second's. Since MP-008 no caller
+    // pre-erases one side before a deferring EndCombat, so the fallback is only a safety net.
     // CORRECTED in a full-branch code-review deep-dive (ARGUSCORE_FIXES.md) - the check below used
     // to be IsCrossPartition(first, second) (the SAME "wrong anchor" bug class
     // Map::IsUnsafeForCurrentThreadToTouch's own doc comment, Map.h, was built to close for
@@ -147,8 +140,9 @@ void CombatReference::EndCombat(bool bypassPartitionGuard /*= false*/)
     // sequencing matters here - AI might do nasty stuff, so make sure refs are in a consistent state before you hand off!
 
     // first, get rid of any threat that still exists...
-    first->GetThreatManager().ClearThreat(second);
-    second->GetThreatManager().ClearThreat(first);
+    // (bypass: both sides were proven safe above, the threat half must not defer on its own)
+    first->GetThreatManager().ClearThreat(second, /*bypassPartitionGuard=*/true);
+    second->GetThreatManager().ClearThreat(first, /*bypassPartitionGuard=*/true);
 
     // ...then, remove the references from both managers...
     first->GetCombatManager().PurgeReference(second->GetGUID(), _isPvP);
@@ -238,6 +232,14 @@ CombatManager::~CombatManager()
     ASSERT(_pvpRefs.empty(), "CombatManager::~CombatManager - %s: we still have %zu PvP combat references, one of them is with %s", _owner->GetGUID().ToString().c_str(), _pvpRefs.size(), _pvpRefs.begin()->first.ToString().c_str());
 }
 
+// MP-008: true when ref->EndCombat() would defer to the serial barrier. Callers that pre-erase their own
+// map entry must not do so in that case, or the reference stays registered on the partner's side only.
+static bool WouldDeferEndCombat(CombatReference const* ref)
+{
+    Map* map = ref->first->GetMap();
+    return map->IsUnsafeForCurrentThreadToTouch(ref->first) || map->IsUnsafeForCurrentThreadToTouch(ref->second);
+}
+
 void CombatManager::Update(uint32 tdiff)
 {
     auto it = _pvpRefs.begin(), end = _pvpRefs.end();
@@ -246,6 +248,27 @@ void CombatManager::Update(uint32 tdiff)
         PvPCombatReference* const ref = it->second;
         if (ref->first == _owner && !ref->Update(tdiff)) // only update if we're the first unit involved (otherwise double decrement)
         {
+            if (WouldDeferEndCombat(ref))
+            {
+                // MP-008: keep the ref registered on both sides and end it at the barrier, but only if
+                // no refresh (queued earlier or run serially since) restarted the timer in the meantime
+                ref->_combatTimer = 0;
+                ObjectGuid firstGuid = ref->first->GetGUID();
+                ObjectGuid secondGuid = ref->second->GetGUID();
+                _owner->GetMap()->AddFarSpellCallback([firstGuid, secondGuid](Map* map)
+                {
+                    Unit* first = ObjectAccessor::GetUnit(map, firstGuid);
+                    if (!first || !first->IsInWorld())
+                        return;
+
+                    PvPCombatReference* currentRef = Trinity::Containers::MapGetValuePtr(first->GetCombatManager()._pvpRefs, secondGuid);
+                    if (currentRef && currentRef->first == first && currentRef->_combatTimer == 0)
+                        currentRef->EndCombat(/*bypassPartitionGuard=*/true);
+                });
+                ++it;
+                continue;
+            }
+
             it = _pvpRefs.erase(it), end = _pvpRefs.end(); // remove it from our refs first to prevent invalidation
             ref->EndCombat(); // this will remove it from the other side
         }
@@ -292,104 +315,29 @@ Unit* CombatManager::GetAnyTarget() const
 
 bool CombatManager::SetInCombatWith(Unit* who, bool addSecondUnitSuppressed, bool bypassPartitionGuard)
 {
-    // Cross-partition guard (code-review finding, ARGUSCORE_FIXES.md, closing
-    // CombatReference::Refresh's own documented "not a proven-safe invariant" residual risk) -
-    // RefreshTimer/Refresh write _combatTimer/_suppressFirst/_suppressSecond on the SHARED
-    // reference object and call UpdateOwnerCombatState() on BOTH sides. This "already in combat,
-    // just refresh" fast path used to rely purely on an undocumented-until-Stage-7 geometric
-    // safety margin (two parallel-ticked interior-classified units are never closer than roughly
-    // 2x the classification probe width) that the reference's own comment explicitly labels "not
-    // a proven-safe invariant" - it shrinks as Visibility.Distance.Continents is raised and was
-    // never actually guaranteed. Reuses the exact same bypassPartitionGuard mechanism Piece 2
-    // (below) already established for the "new reference" path, rather than inventing a second
-    // one - the deferred replay re-enters this same function with bypass=true, finds the same
-    // existing reference again (now guaranteed same-partition), and falls through to the real
-    // refresh logic below.
+    // Cross-partition guard: creating a reference, RefreshTimer and Refresh all write state shared by
+    // both units (ref maps, the reference itself, UpdateOwnerCombatState on both sides), so when either
+    // side is unsafe for the executing thread the whole call is replayed at the serial barrier.
+    // The return value still has to be "IsInCombatWith right now":
+    //  - MP-024: an unsafe side's ref maps are never read here. References are registered on both units
+    //    (and MP-008 keeps it that way across deferred EndCombat), so the safe side's maps give the answer.
+    //  - when both sides are unsafe (third-party caller) nothing may be read: report false, the replay decides.
+    // The replay passes bypassPartitionGuard=true so it can never re-defer.
     if (!bypassPartitionGuard)
     {
-        if (Map* map = _owner->GetMap(); map->IsUnsafeForCurrentThreadToTouch(_owner) || map->IsUnsafeForCurrentThreadToTouch(who))
+        Map* map = _owner->GetMap();
+        bool const ownerUnsafe = map->IsUnsafeForCurrentThreadToTouch(_owner);
+        bool const whoUnsafe = map->IsUnsafeForCurrentThreadToTouch(who);
+        if (ownerUnsafe || whoUnsafe)
         {
-            if (Trinity::Containers::MapGetValuePtr(_pvpRefs, who->GetGUID()) || Trinity::Containers::MapGetValuePtr(_pveRefs, who->GetGUID()))
-            {
-                // CORRECTED in a full-branch code-review deep-dive (ARGUSCORE_FIXES.md) - this used
-                // to hardcode `false` regardless of the real addSecondUnitSuppressed argument. Since
-                // this replay re-enters SetInCombatWith with bypassPartitionGuard=true (skipping
-                // both guards entirely), it can fall all the way through to the "create new
-                // reference" path below if the existing ref this branch saw a moment ago has since
-                // been removed by something else before the replay runs (EndCombat racing in from
-                // elsewhere) - and that path DOES read addSecondUnitSuppressed (Suppress(who) call
-                // further down). Hardcoding false there would silently discard the original caller's
-                // real suppression request in exactly that race window. Forwarding the real value
-                // costs nothing in the (overwhelmingly common) case where the ref is still there.
-                ObjectGuid ownerGuid = _owner->GetGUID();
-                ObjectGuid whoGuid = who->GetGUID();
-                map->AddFarSpellCallback([ownerGuid, whoGuid, addSecondUnitSuppressed](Map* map)
-                {
-                    Unit* owner = ObjectAccessor::GetUnit(map, ownerGuid);
-                    if (!owner || !owner->IsInWorld())
-                        return;
+            bool existing = false;
+            if (!ownerUnsafe)
+                existing = IsInCombatWith(who->GetGUID());
+            else if (!whoUnsafe)
+                existing = who->GetCombatManager().IsInCombatWith(_owner->GetGUID());
 
-                    Unit* who = ObjectAccessor::GetUnit(map, whoGuid);
-                    if (!who || !who->IsInWorld())
-                        return;
-
-                    map->ResolveCrossPartitionPair(owner, who);
-                    owner->GetCombatManager().SetInCombatWith(who, addSecondUnitSuppressed, /*bypassPartitionGuard=*/true);
-                });
-                // Contract (CombatManager.h): "return value is the same as calling IsInCombatWith
-                // immediately after this returns" - true here, honestly: the ref was just found to
-                // already exist in _pvpRefs/_pveRefs above, so IsInCombatWith(who) is already true
-                // right now regardless of whether its Refresh() has actually run yet.
-                return true;
-            }
-        }
-    }
-
-    // Are we already in combat? If yes, refresh pvp combat
-    if (PvPCombatReference* existingPvpRef = Trinity::Containers::MapGetValuePtr(_pvpRefs, who->GetGUID()))
-    {
-        existingPvpRef->RefreshTimer();
-        existingPvpRef->Refresh();
-        return true;
-    }
-    if (CombatReference* existingPveRef = Trinity::Containers::MapGetValuePtr(_pveRefs, who->GetGUID()))
-    {
-        existingPveRef->Refresh();
-        return true;
-    }
-
-    // Cross-partition guard (Piece 2, ARGUSCORE_FIXES.md) - placed here, deliberately not at the
-    // true top like AddThreat's guard: AddThreat re-invokes this on every threat tick between an
-    // already-engaged pair, and that "just refresh the existing reference" path (the two
-    // early-returns above) is extremely hot - guarding it too would push it through the deferred
-    // queue every tick for no reason. Only the "would create a genuinely new reference" path
-    // needs deferral. CanBeginCombat is a pure read-only check (doesn't care which partition
-    // either side is in, only that they share the same Map - true for cross-partition pairs by
-    // definition) so it's safe to pre-check synchronously: if it fails there's nothing to defer,
-    // if it passes establishment is guaranteed once the deferred callback pins both sides and
-    // replays this same call, so it's safe to report success now.
-    //
-    // !bypassPartitionGuard: without this, a pair Map::ResolveCrossPartitionPair can't actually
-    // unify (both sides non-transferable - e.g. two Players) would see IsCrossPartition still
-    // true on replay and re-defer, enqueuing onto Map::_farSpellCallbacks from inside the very
-    // drain loop currently processing it - an infinite synchronous loop that hangs this Map's
-    // update thread forever, not a graceful "stays cross-partition" degradation. The replay below
-    // always passes bypassPartitionGuard=true, so a replay can defer at most once, ever, and
-    // proceeds with the real logic below even if the pin genuinely couldn't succeed - the same
-    // (rare, Player-vs-Player only) behavior this code would have had before partitioning existed.
-    //
-    // CurrentFanOutShardForThisMap() gate added in a Stage 7 recheck - this guard predates that
-    // gate's discovery (Stage 5a's SetMinion finding) and was never revisited, unlike every guard
-    // added since. Without it, a bare IsCrossPartition() true during the serial boundary/teardown
-    // phase or on a below-MinPopulationForFanout tick (where nothing is concurrent at all) still
-    // deferred - not a use-after-free here (GUID/no-op-safe replay), but a needless full-tick
-    // latency hit and, for Map teardown specifically, a silently dropped SetInCombatWith with no
-    // safety benefit.
-    if (!bypassPartitionGuard)
-    {
-        if (Map* map = _owner->GetMap(); map->IsUnsafeForCurrentThreadToTouch(_owner) || map->IsUnsafeForCurrentThreadToTouch(who))
-        {
-            if (!CombatManager::CanBeginCombat(_owner, who))
+            // no reference yet: nothing to defer if combat cannot begin at all (flag reads only, known deferred item)
+            if (!existing && !(ownerUnsafe && whoUnsafe) && !CombatManager::CanBeginCombat(_owner, who))
                 return false;
 
             ObjectGuid ownerGuid = _owner->GetGUID();
@@ -407,20 +355,22 @@ bool CombatManager::SetInCombatWith(Unit* who, bool addSecondUnitSuppressed, boo
                 map->ResolveCrossPartitionPair(owner, who);
                 owner->GetCombatManager().SetInCombatWith(who, addSecondUnitSuppressed, /*bypassPartitionGuard=*/true);
             });
-            // CORRECTED in a full-branch code-review deep-dive (ARGUSCORE_FIXES.md) - this used to
-            // `return true` here, violating this function's own documented contract (CombatManager.h:
-            // "return value is the same as calling IsInCombatWith immediately after this returns").
-            // Unlike Piece 1 above (where the ref already exists, so true is honest), this branch is
-            // the "would create a genuinely NEW reference" path - no CombatReference exists yet, and
-            // won't until the deferred replay actually runs at the barrier, so IsInCombatWith(who)
-            // is genuinely false right now. The old comment's "establishment is guaranteed eventually,
-            // so it's safe to report success now" reasoning conflated "will happen later" with "is
-            // true right now" - exactly what the documented contract requires. A caller checking the
-            // return value immediately (e.g. ThreatManager::AddThreat's own "if this returns false,
-            // we're not actually in combat, and thus cannot have threat!" gate) would otherwise be
-            // told combat was established when it demonstrably was not yet.
-            return false;
+            // true only for an already existing reference; a new one does not exist before the replay
+            return existing;
         }
+    }
+
+    // Are we already in combat? If yes, refresh pvp combat
+    if (PvPCombatReference* existingPvpRef = Trinity::Containers::MapGetValuePtr(_pvpRefs, who->GetGUID()))
+    {
+        existingPvpRef->RefreshTimer();
+        existingPvpRef->Refresh();
+        return true;
+    }
+    if (CombatReference* existingPveRef = Trinity::Containers::MapGetValuePtr(_pveRefs, who->GetGUID()))
+    {
+        existingPveRef->Refresh();
+        return true;
     }
 
     // Otherwise, check validity...
@@ -463,8 +413,32 @@ bool CombatManager::IsInCombatWith(Unit const* who) const
     return IsInCombatWith(who->GetGUID());
 }
 
-void CombatManager::InheritCombatStatesFrom(Unit const* who)
+void CombatManager::InheritCombatStatesFrom(Unit const* who, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-063: this walks who's ref maps and dereferences its references, so both units must be safe
+    // for the executing thread; otherwise replay the whole call at the serial barrier.
+    if (!bypassPartitionGuard)
+    {
+        if (Map* map = _owner->GetMap(); map->IsUnsafeForCurrentThreadToTouch(_owner) || map->IsUnsafeForCurrentThreadToTouch(who))
+        {
+            ObjectGuid ownerGuid = _owner->GetGUID();
+            ObjectGuid whoGuid = who->GetGUID();
+            map->AddFarSpellCallback([ownerGuid, whoGuid](Map* map)
+            {
+                Unit* owner = ObjectAccessor::GetUnit(map, ownerGuid);
+                if (!owner || !owner->IsInWorld())
+                    return;
+
+                Unit* who = ObjectAccessor::GetUnit(map, whoGuid);
+                if (!who || !who->IsInWorld())
+                    return;
+
+                owner->GetCombatManager().InheritCombatStatesFrom(who, /*bypassPartitionGuard=*/true);
+            });
+            return;
+        }
+    }
+
     CombatManager const& mgr = who->GetCombatManager();
     for (auto& ref : mgr._pveRefs)
     {
@@ -495,6 +469,13 @@ void CombatManager::EndCombatBeyondRange(float range, bool includingPvP)
         CombatReference* const ref = it->second;
         if (!ref->first->IsWithinDistInMap(ref->second, range))
         {
+            if (WouldDeferEndCombat(ref))
+            {
+                ref->EndCombat(); // MP-008: defers and touches nothing, the ref stays registered on both sides
+                ++it;
+                continue;
+            }
+
             it = _pveRefs.erase(it), end = _pveRefs.end(); // erase manually here to avoid iterator invalidation
             ref->EndCombat();
         }
@@ -511,6 +492,13 @@ void CombatManager::EndCombatBeyondRange(float range, bool includingPvP)
         CombatReference* const ref = it2->second;
         if (!ref->first->IsWithinDistInMap(ref->second, range))
         {
+            if (WouldDeferEndCombat(ref))
+            {
+                ref->EndCombat(); // MP-008: defers and touches nothing, the ref stays registered on both sides
+                ++it2;
+                continue;
+            }
+
             it2 = _pvpRefs.erase(it2), end2 = _pvpRefs.end(); // erase manually here to avoid iterator invalidation
             ref->EndCombat();
         }
@@ -579,7 +567,7 @@ void CombatManager::EndAllPvECombat(UnitFilter* unitFilter /*= nullptr*/, bool b
 
     // cannot have threat without combat
     _owner->GetThreatManager().RemoveMeFromThreatLists(unitFilter);
-    _owner->GetThreatManager().ClearAllThreat();
+    _owner->GetThreatManager().ClearAllThreat(/*bypassPartitionGuard=*/true); // _owner proven safe above
 
     std::vector<CombatReference*> combatReferencesToRemove;
     combatReferencesToRemove.reserve(_pveRefs.size());
@@ -605,6 +593,13 @@ void CombatManager::RevalidateCombat(bool bypassPartitionGuard /*= false*/)
         CombatReference* const ref = it->second;
         if (!CanBeginCombat(_owner, ref->GetOther(_owner)))
         {
+            if (WouldDeferEndCombat(ref))
+            {
+                ref->EndCombat(); // MP-008: defers and touches nothing, the ref stays registered on both sides
+                ++it;
+                continue;
+            }
+
             it = _pveRefs.erase(it), end = _pveRefs.end(); // erase manually here to avoid iterator invalidation
             ref->EndCombat();
         }
@@ -618,6 +613,13 @@ void CombatManager::RevalidateCombat(bool bypassPartitionGuard /*= false*/)
         CombatReference* const ref = it2->second;
         if (!CanBeginCombat(_owner, ref->GetOther(_owner)))
         {
+            if (WouldDeferEndCombat(ref))
+            {
+                ref->EndCombat(); // MP-008: defers and touches nothing, the ref stays registered on both sides
+                ++it2;
+                continue;
+            }
+
             it2 = _pvpRefs.erase(it2), end2 = _pvpRefs.end(); // erase manually here to avoid iterator invalidation
             ref->EndCombat();
         }
@@ -696,7 +698,21 @@ bool CombatManager::UpdateOwnerCombatState() const
     }
 
     if (Unit* master = _owner->GetCharmerOrOwner())
-        master->UpdatePetCombatState();
+    {
+        // MP-025: the master can tick in another shard; its flag recompute is idempotent, so run it at the barrier
+        if (Map* map = _owner->FindMap(); map && map->IsUnsafeForCurrentThreadToTouch(master))
+        {
+            ObjectGuid masterGuid = master->GetGUID();
+            map->AddFarSpellCallback([masterGuid](Map* map)
+            {
+                Unit* master = ObjectAccessor::GetUnit(map, masterGuid);
+                if (master && master->IsInWorld())
+                    master->UpdatePetCombatState();
+            });
+        }
+        else
+            master->UpdatePetCombatState();
+    }
 
     return true;
 }

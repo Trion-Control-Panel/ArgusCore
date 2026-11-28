@@ -248,7 +248,7 @@ class TC_GAME_API GameObject : public WorldObject, public GridObject<GameObject>
         void Refresh();
         void DespawnOrUnsummon(Milliseconds delay = 0ms, Seconds forceRespawnTime = 0s);
         void DespawnForPlayer(Player* seer, Seconds respawnTime);
-        void Delete();
+        void Delete(bool bypassPartitionGuard = false);
         void SendGameObjectDespawn();
         Loot* GetFishLoot(Player* lootOwner);
         Loot* GetFishLootJunk(Player* lootOwner);
@@ -480,6 +480,7 @@ class TC_GAME_API GameObject : public WorldObject, public GridObject<GameObject>
 
     private:
         void RemoveFromOwner();
+        void SendPerPlayerStateUpdate(Player* seer);
         void SwitchDoorOrButton(bool activate, bool alternative = false);
         void UpdatePackedRotation();
 

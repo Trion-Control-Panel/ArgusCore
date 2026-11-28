@@ -110,6 +110,8 @@ class TC_GAME_API PathGenerator
         WorldObject const* const _source;       // the object that is moving
         dtNavMesh const* _navMesh;              // the nav mesh
         dtNavMeshQuery const* _navMeshQuery;    // the nav mesh query used to find the path
+        uint32 _navMeshMapId;                   // terrain map id _navMeshQuery was resolved for
+        uint32 _navMeshPartitionId;             // partition _navMeshQuery is bound to (MP-041)
 
         // Phase 3 redesign (ARGUSCORE_FIXES.md) - the shared_mutex guarding _navMesh against a
         // concurrent addTile/removeTile from a Map Partitioning worker thread loading a grid (see
@@ -145,6 +147,10 @@ class TC_GAME_API PathGenerator
         void BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 const& endPos);
         void BuildPointPath(float const* startPoint, float const* endPoint);
         void BuildShortcut();
+
+        // MP-041: partition whose dtNavMeshQuery the executing thread may use for _source right now
+        uint32 GetExecutingPartitionId() const;
+        void BindNavMeshQuery(uint32 partitionId);
 
         NavTerrainFlag GetNavTerrain(float x, float y, float z) const;
         void CreateFilter();

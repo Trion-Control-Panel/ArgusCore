@@ -374,16 +374,35 @@ void TempSummon::UnSummon(uint32 msTime)
     if (IsPet())
     {
         ToPet()->Remove(PET_SAVE_NOT_IN_SLOT);
-        ASSERT(!IsInWorld());
+        // MP-069: on a fan-out worker Pet::Remove may have deferred the removal to this tick's serial barrier
+        ASSERT(!IsInWorld() || GetMap()->CurrentFanOutShardForThisMap().has_value());
         return;
     }
 
     if (WorldObject * owner = GetSummoner())
     {
-        if (owner->GetTypeId() == TYPEID_UNIT && owner->ToCreature()->IsAIEnabled())
-            owner->ToCreature()->AI()->SummonedCreatureDespawn(this);
-        else if (owner->GetTypeId() == TYPEID_GAMEOBJECT && owner->ToGameObject()->AI())
-            owner->ToGameObject()->AI()->SummonedCreatureDespawn(this);
+        // MP-033: SummonedCreatureDespawn mutates the summoner (SummonList, SmartAI); when it belongs to another shard
+        // the whole unsummon is redone at the serial barrier, where this check can no longer trigger.
+        if (Map* map = GetMap(); map->IsUnsafeForCurrentThreadToTouch(owner))
+        {
+            map->AddFarSpellCallback([guid = GetGUID()](Map* map)
+            {
+                Creature* summon = map->GetCreature(guid);
+                if (summon && summon->IsInWorld() && summon->IsSummon())
+                    summon->ToTempSummon()->UnSummon();
+            });
+            return;
+        }
+
+        // MP-033: one-shot, the summoner's shard and the barrier replay can both get here for the same despawn
+        if (!m_despawnNotified)
+        {
+            m_despawnNotified = true;
+            if (owner->GetTypeId() == TYPEID_UNIT && owner->ToCreature()->IsAIEnabled())
+                owner->ToCreature()->AI()->SummonedCreatureDespawn(this);
+            else if (owner->GetTypeId() == TYPEID_GAMEOBJECT && owner->ToGameObject()->AI())
+                owner->ToGameObject()->AI()->SummonedCreatureDespawn(this);
+        }
     }
 
     AddObjectToRemoveList();

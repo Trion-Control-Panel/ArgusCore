@@ -72,6 +72,25 @@
 
 extern NonDefaultConstructible<SpellEffectHandlerFn> SpellEffectHandlers[TOTAL_SPELL_EFFECTS];
 
+namespace
+{
+    // MP-070: a channel target can be owned by another partition thread, its aura is then removed at the serial barrier
+    void RemoveChannelAuraFromTarget(Unit* unit, uint32 spellId, ObjectGuid casterGuid)
+    {
+        if (Map* map = unit->FindMap(); map && map->IsUnsafeForCurrentThreadToTouch(unit))
+        {
+            map->AddFarSpellCallback([unitGuid = unit->GetGUID(), spellId, casterGuid](Map* map)
+            {
+                if (Unit* unit = ObjectAccessor::GetUnit(map, unitGuid))
+                    unit->RemoveOwnedAura(spellId, casterGuid, 0, AURA_REMOVE_BY_CANCEL);
+            });
+            return;
+        }
+
+        unit->RemoveOwnedAura(spellId, casterGuid, 0, AURA_REMOVE_BY_CANCEL);
+    }
+}
+
 SpellDestination::SpellDestination(WorldObject const& wObj) : _position(wObj.GetMapId(), wObj),
     _transportGUID(wObj.GetTransGUID()), _transportOffset(wObj.GetTransOffset())
 {
@@ -479,6 +498,7 @@ m_spellValue(new SpellValue(m_spellInfo, caster)), _spellEvent(nullptr)
     m_selfContainer = nullptr;
     m_referencedFromCurrentSpell = false;
     m_executedCurrently = false;
+    m_partitionDeferredStep = PARTITION_DEFER_NONE;
     m_delayStart = 0;
     m_delayMoment = 0;
     m_delayAtDamageCount = 0;
@@ -3643,7 +3663,7 @@ void Spell::cancel()
             for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
                 if (targetInfo.MissCondition == SPELL_MISS_NONE)
                     if (Unit* unit = m_caster->GetGUID() == targetInfo.TargetGUID ? m_caster->ToUnit() : ObjectAccessor::GetUnit(*m_caster, targetInfo.TargetGUID))
-                        unit->RemoveOwnedAura(m_spellInfo->Id, m_originalCasterGUID, 0, AURA_REMOVE_BY_CANCEL);
+                        RemoveChannelAuraFromTarget(unit, m_spellInfo->Id, m_originalCasterGUID);
 
             SendChannelUpdate(0, SPELL_FAILED_INTERRUPTED);
             SendInterrupted(0);
@@ -3662,9 +3682,26 @@ void Spell::cancel()
     // originalcaster handles gameobjects/dynobjects for gob caster
     if (m_originalCaster)
     {
-        m_originalCaster->RemoveDynObject(m_spellInfo->Id);
-        if (m_spellInfo->IsChanneled()) // if not channeled then the object for the current cast wasn't summoned yet
-            m_originalCaster->RemoveGameObject(m_spellInfo->Id, true);
+        // MP-037: the original caster can be a third party owned by another partition thread
+        if (Map* map = m_originalCaster->FindMap(); map && map->IsUnsafeForCurrentThreadToTouch(m_originalCaster))
+        {
+            map->AddFarSpellCallback([originalCasterGuid = m_originalCasterGUID, spellId = m_spellInfo->Id, channeled = m_spellInfo->IsChanneled()](Map* map)
+            {
+                Unit* originalCaster = ObjectAccessor::GetUnit(map, originalCasterGuid);
+                if (!originalCaster)
+                    return;
+
+                originalCaster->RemoveDynObject(spellId);
+                if (channeled)
+                    originalCaster->RemoveGameObject(spellId, true);
+            });
+        }
+        else
+        {
+            m_originalCaster->RemoveDynObject(m_spellInfo->Id);
+            if (m_spellInfo->IsChanneled()) // if not channeled then the object for the current cast wasn't summoned yet
+                m_originalCaster->RemoveGameObject(m_spellInfo->Id, true);
+        }
     }
 
     //set state back so finish will be processed
@@ -3675,6 +3712,10 @@ void Spell::cancel()
 
 void Spell::cast(bool skipCheck)
 {
+    // MP-034: the rest of this cast is already queued for the serial barrier
+    if (m_partitionDeferredStep == PARTITION_DEFER_CAST)
+        return;
+
     Player* modOwner = m_caster->GetSpellModOwner();
     Spell* lastSpellMod = nullptr;
     if (modOwner)
@@ -3829,6 +3870,24 @@ void Spell::_cast(bool skipCheck)
         SetExecutedCurrently(false);
         return;
     }
+
+    // MP-034/037/070: everything from here on writes to the selected targets and the original caster. If one of them
+    // is owned by another partition thread the whole remainder runs at the serial barrier, never just a part of it.
+    if (DeferStepToSerialBarrier(PARTITION_DEFER_CAST))
+    {
+        if (modOwner)
+            modOwner->SetSpellModTakingSpell(this, false);
+
+        SetExecutedCurrently(false);
+        return;
+    }
+
+    _castAfterTargetSelection();
+}
+
+void Spell::_castAfterTargetSelection()
+{
+    Player* modOwner = m_caster->GetSpellModOwner();
 
     if (Unit* unitCaster = m_caster->ToUnit())
         if (m_spellInfo->HasAttribute(SPELL_ATTR1_DISMISS_PET_FIRST))
@@ -4020,6 +4079,127 @@ void Spell::_cast(bool skipCheck)
     if (Creature* caster = m_originalCaster->ToCreature())
         if (caster->IsAIEnabled())
             caster->AI()->OnSpellCast(GetSpellInfo());
+}
+
+bool Spell::IsUnsafeToProcessOnCurrentThread() const
+{
+    if (!m_caster->IsInWorld())
+        return false;
+
+    // fast path: no partition worker of this map is running on this thread
+    Map const* map = m_caster->GetMap();
+    if (!map->CurrentFanOutShardForThisMap())
+        return false;
+
+    if (map->IsUnsafeForCurrentThreadToTouch(m_caster))
+        return true;
+
+    // resolved by guid, the cached pointers can be stale between two UpdatePointers calls
+    auto isUnsafe = [this, map](ObjectGuid const& guid)
+    {
+        if (guid.IsEmpty() || guid == m_caster->GetGUID())
+            return false;
+
+        WorldObject const* object = ObjectAccessor::GetWorldObject(*m_caster, guid);
+        return object && object->IsInWorld() && map->IsUnsafeForCurrentThreadToTouch(object);
+    };
+
+    if (isUnsafe(m_originalCasterGUID) || isUnsafe(m_targets.GetObjectTargetGUID()))
+        return true;
+
+    for (TargetInfo const& target : m_UniqueTargetInfo)
+        if (isUnsafe(target.TargetGUID))
+            return true;
+
+    for (GOTargetInfo const& target : m_UniqueGOTargetInfo)
+        if (isUnsafe(target.TargetGUID))
+            return true;
+
+    for (CorpseTargetInfo const& target : m_UniqueCorpseTargetInfo)
+        if (isUnsafe(target.TargetGUID))
+            return true;
+
+    return false;
+}
+
+bool Spell::DeferStepToSerialBarrier(PartitionDeferredStep step, uint32 difftime /*= 0*/)
+{
+    if (!IsUnsafeToProcessOnCurrentThread())
+        return false;
+
+    // one queued step at a time, update()/cast() do nothing until it ran
+    if (m_partitionDeferredStep != PARTITION_DEFER_NONE)
+        return true;
+
+    m_partitionDeferredStep = step;
+    Unit const* unitCaster = m_caster->ToUnit();
+    bool casterWasAlive = unitCaster && unitCaster->IsAlive();
+    m_caster->GetMap()->AddFarSpellCallback([spellWeak = GetWeakPtr(), step, difftime, casterWasAlive](Map* /*map*/)
+    {
+        // expired: the spell was cancelled and deleted with its event in the meantime
+        if (Trinity::unique_strong_ref_ptr<Spell> spell = spellWeak.lock())
+            spell->ReplayDeferredStep(step, difftime, casterWasAlive);
+    });
+    return true;
+}
+
+void Spell::ReplayDeferredStep(PartitionDeferredStep step, uint32 difftime, bool casterWasAlive)
+{
+    if (m_partitionDeferredStep != step)
+        return;
+
+    m_partitionDeferredStep = PARTITION_DEFER_NONE;
+
+    // a caster that left the world had its events aborted, which cancels the spell
+    if (!m_caster->IsInWorld())
+        return;
+
+    switch (step)
+    {
+        case PARTITION_DEFER_CAST:
+        {
+            // cancelled between the deferral and the barrier
+            if (m_spellState != SPELL_STATE_PREPARING)
+                return;
+
+            // same bracket as Spell::cast + the entry checks of Spell::_cast
+            Player* modOwner = m_caster->GetSpellModOwner();
+            Spell* lastSpellMod = modOwner ? modOwner->m_spellModTakingSpell : nullptr;
+            if (lastSpellMod)
+                modOwner->SetSpellModTakingSpell(lastSpellMod, false);
+
+            // MP-034: the caster died between the deferral and the barrier, a synchronous cast would never have got here.
+            // A cast that started from an already dead caster (death triggers) passed CheckCast and still completes.
+            Unit const* unitCaster = m_caster->ToUnit();
+            bool casterDied = casterWasAlive && unitCaster && !unitCaster->IsAlive()
+                && !m_spellInfo->IsPassive() && !m_spellInfo->HasAttribute(SPELL_ATTR0_ALLOW_CAST_WHILE_DEAD);
+
+            if (casterDied || !UpdatePointers() || (!m_targets.GetObjectTargetGUID().IsEmpty() && !m_targets.GetObjectTarget()))
+                cancel();
+            else
+            {
+                SetExecutedCurrently(true);
+                if (modOwner)
+                    modOwner->SetSpellModTakingSpell(this, true);
+
+                _castAfterTargetSelection();
+            }
+
+            if (lastSpellMod)
+                modOwner->SetSpellModTakingSpell(lastSpellMod, true);
+            break;
+        }
+        case PARTITION_DEFER_DELAYED:
+            if (m_spellState == SPELL_STATE_LAUNCHED)
+                handle_delayed(uint64(m_caster->m_Events.CalculateTime(0ms).count()) - m_delayStart);
+            break;
+        case PARTITION_DEFER_CHANNEL:
+            if (m_spellState == SPELL_STATE_CHANNELING)
+                update(difftime, /*bypassPartitionGuard=*/true);
+            break;
+        default:
+            break;
+    }
 }
 
 template <class Container>
@@ -4289,8 +4469,16 @@ void Spell::SendSpellCooldown()
         m_caster->ToUnit()->resetAttackTimer(RANGED_ATTACK);
 }
 
-void Spell::update(uint32 difftime)
+void Spell::update(uint32 difftime, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-034: a step of this spell is queued for the serial barrier, nothing to do before it ran
+    if (m_partitionDeferredStep != PARTITION_DEFER_NONE)
+        return;
+
+    // MP-070: a channel update removes auras from its targets, do that on a thread that may touch them
+    if (!bypassPartitionGuard && m_spellState == SPELL_STATE_CHANNELING && DeferStepToSerialBarrier(PARTITION_DEFER_CHANNEL, difftime))
+        return;
+
     // update pointers based at it's GUIDs
     if (!UpdatePointers())
     {
@@ -4340,7 +4528,7 @@ void Spell::update(uint32 difftime)
                     // Also remove applied auras
                     for (TargetInfo const& target : m_UniqueTargetInfo)
                         if (Unit* unit = m_caster->GetGUID() == target.TargetGUID ? m_caster->ToUnit() : ObjectAccessor::GetUnit(*m_caster, target.TargetGUID))
-                            unit->RemoveOwnedAura(m_spellInfo->Id, m_originalCasterGUID, 0, AURA_REMOVE_BY_CANCEL);
+                            RemoveChannelAuraFromTarget(unit, m_spellInfo->Id, m_originalCasterGUID);
                 }
 
                 if (m_timer > 0)
@@ -7986,6 +8174,10 @@ void Spell::Delayed() // only called in DealDamage()
     if (IsDelayableNoMore())                                 // Spells may only be delayed twice
         return;
 
+    // MP-034: the cast bar already completed, only its effects wait for the serial barrier
+    if (m_partitionDeferredStep == PARTITION_DEFER_CAST)
+        return;
+
     //check pushback reduce
     int32 delaytime = 500;                                  // spellcasting delay is normally 500ms
 
@@ -8363,6 +8555,15 @@ bool SpellEvent::Execute(uint64 e_time, uint32 p_time)
         }
         case SPELL_STATE_LAUNCHED:
         {
+            // MP-034/070: hits on objects this partition thread does not own are processed at the serial barrier,
+            // the event keeps polling every tick until handle_delayed can run here again or the spell finished
+            if (m_Spell->DeferStepToSerialBarrier(Spell::PARTITION_DEFER_DELAYED))
+            {
+                if (!m_Spell->GetDelayStart())
+                    m_Spell->SetDelayStart(e_time);
+                break;
+            }
+
             // first, check, if we have just started
             if (m_Spell->GetDelayStart() != 0)
             {

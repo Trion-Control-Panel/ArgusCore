@@ -703,11 +703,11 @@ void World::LoadConfigSettings(bool reload)
         // visibility into real violations without ever touching gameplay unless an operator
         // deliberately opts into Correct/Kick. See ARGUSCORE_FIXES.md.
         { .Name = "Movement.AntiCheat.Enable"sv, .DefaultValue = true, .Index = CONFIG_MOVEMENT_ANTICHEAT_ENABLE },
-        // Phase 0 infrastructure for the "Continent Map Spatial Partitioning" design - see
-        // ARGUSCORE_FIXES.md. Disabled by default: when false, MapPartitionMgr::GetLayout
-        // always returns nullptr regardless of Map.Partitioning.MapIds, so this is a true
-        // zero-behavior-change default, not just an empty map list.
-        { .Name = "Map.Partitioning.Enabled"sv, .DefaultValue = false, .Index = CONFIG_MAP_PARTITIONING_ENABLED },
+        // "Continent Map Spatial Partitioning" (ARGUSCORE_FIXES.md). Disabled by default: when
+        // false, MapPartitionMgr::GetLayout always returns nullptr regardless of
+        // Map.Partitioning.MapIds, so this is a true zero-behavior-change default.
+        // MP-047: not reloadable, like every Map.Partitioning.* key - a running Map froze it.
+        { .Name = "Map.Partitioning.Enabled"sv, .DefaultValue = false, .Index = CONFIG_MAP_PARTITIONING_ENABLED, .Reloadable = false },
     } };
 
     static constexpr ConfigOptionLoadDefinitionArray<uint32, INT_CONFIG_VALUE_COUNT> ints =
@@ -940,7 +940,8 @@ void World::LoadConfigSettings(bool reload)
         // partitioned map's work runs inline, sequentially, on the calling thread (Phase 3),
         // so a quiet map costs the same as an unpartitioned one. See ARGUSCORE_FIXES.md
         // re-check (f).
-        { .Name = "Map.Partitioning.MinPopulationForFanout"sv, .DefaultValue = 50, .Index = CONFIG_MAP_PARTITIONING_MIN_POPULATION_FOR_FANOUT, .Min = 0 },
+        { .Name = "Map.Partitioning.MinPopulationForFanout"sv, .DefaultValue = 50, .Index = CONFIG_MAP_PARTITIONING_MIN_POPULATION_FOR_FANOUT, .Min = 0,
+            .Reloadable = false },
     } };
 
     static constexpr ConfigOptionLoadDefinitionArray<uint64, INT64_CONFIG_VALUE_COUNT> int64s =
@@ -953,16 +954,9 @@ void World::LoadConfigSettings(bool reload)
     { {
         { .Name = "MaxGroupXPDistance"sv, .DefaultValue = 74.0f, .Index = CONFIG_GROUP_XP_DISTANCE },
         { .Name = "MaxRecruitAFriendBonusDistance"sv, .DefaultValue = 100.0f, .Index = CONFIG_MAX_RECRUIT_A_FRIEND_DISTANCE },
-        // Stage 7 recheck fix (ARGUSCORE_FIXES.md) - Max added: unbounded, this fed
-        // Creature::m_SightDistance -> WorldObject::GetGridActivationRange() with no ceiling,
-        // which Map::VisitNearbyCellsOf used directly (see its own comment, Map.cpp) as the
-        // ACTUAL cell-visit radius - if set above the fixed classification probe width
-        // (MAX_VISIBILITY_DISTANCE + 1.0f), an interior-classified creature's real visited-cell
-        // area could reach past where classification assumed it would stop, letting two shards
-        // concurrently Update() the same object. Map.cpp's own clamp is the real fix (defense in
-        // depth doesn't rely on config discipline); this Max is the second, belt-and-suspenders
-        // layer, matching every other visibility-driven distance's own ceiling in this table.
-        { .Name = "MonsterSight"sv, .DefaultValue = 50.0f, .Index = CONFIG_SIGHT_MONSTER, .Min = 0.0f, .Max = MAX_VISIBILITY_DISTANCE },
+        // MP-083: no Min/Max here (unbounded, as before Map Partitioning); the ceiling is applied
+        // after this table is loaded, and only when Map.Partitioning.Enabled is on.
+        { .Name = "MonsterSight"sv, .DefaultValue = 50.0f, .Index = CONFIG_SIGHT_MONSTER },
         { .Name = "CreatureFamilyFleeAssistanceRadius"sv, .DefaultValue = 30.0f, .Index = CONFIG_CREATURE_FAMILY_FLEE_ASSISTANCE_RADIUS },
         { .Name = "CreatureFamilyAssistanceRadius"sv, .DefaultValue = 10.0f, .Index = CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS },
         { .Name = "ThreatRadius"sv, .DefaultValue = 60.0f, .Index = CONFIG_THREAT_RADIUS },
@@ -994,7 +988,8 @@ void World::LoadConfigSettings(bool reload)
         // override, excluded for Players) - a deliberate, documented, operator-tunable gap, not
         // an oversight. Capped at MAX_VISIBILITY_DISTANCE since nothing can be visible further
         // than that regardless of override.
-        { .Name = "Map.Partitioning.HaloWidth"sv, .DefaultValue = VISIBILITY_DISTANCE_GIGANTIC, .Index = CONFIG_MAP_PARTITIONING_HALO_WIDTH, .Min = 0.0f, .Max = MAX_VISIBILITY_DISTANCE },
+        { .Name = "Map.Partitioning.HaloWidth"sv, .DefaultValue = VISIBILITY_DISTANCE_GIGANTIC, .Index = CONFIG_MAP_PARTITIONING_HALO_WIDTH,
+            .Min = 0.0f, .Max = MAX_VISIBILITY_DISTANCE, .Reloadable = false },
     } };
 
     static constexpr ConfigOptionLoadDefinitionArray<float, MAX_RATES> rates =
@@ -1107,10 +1102,25 @@ void World::LoadConfigSettings(bool reload)
     // after the floats loop (not immediately after the bools/ints loops like sLayerMgr->Configure
     // above) specifically because Phase 6's HaloWidth argument needs m_float_configs already
     // populated - see ARGUSCORE_FIXES.md, "Double-buffered halo snapshots".
+    // MP-047: applied at startup only. A running Map froze its layout/threshold/halo width and a
+    // continent Map is never re-created, so a reload must not change what the manager reports.
     std::string mapPartitioningMapIds = sConfigMgr->GetStringDefault("Map.Partitioning.MapIds"sv, ""sv);
-    sMapPartitionMgr->Configure(m_bool_configs[CONFIG_MAP_PARTITIONING_ENABLED], mapPartitioningMapIds,
-                                 m_int_configs[CONFIG_MAP_PARTITIONING_MIN_POPULATION_FOR_FANOUT],
-                                 m_float_configs[CONFIG_MAP_PARTITIONING_HALO_WIDTH]);
+    if (!reload)
+        sMapPartitionMgr->Configure(m_bool_configs[CONFIG_MAP_PARTITIONING_ENABLED], mapPartitioningMapIds,
+                                     m_int_configs[CONFIG_MAP_PARTITIONING_MIN_POPULATION_FOR_FANOUT],
+                                     m_float_configs[CONFIG_MAP_PARTITIONING_HALO_WIDTH]);
+    else if (mapPartitioningMapIds != sMapPartitionMgr->GetMapIdsConfig())
+        TC_LOG_ERROR("server.loading", "Map.Partitioning.MapIds option can't be changed at worldserver.conf reload, using current value ({}). "
+            "Use .partition disable #mapId to stop a running map from fanning out.", sMapPartitionMgr->GetMapIdsConfig());
+
+    // MP-083: the cell-visit radius ceiling a partitioned map relies on (second layer behind the
+    // clamp in Map::VisitNearbyCellsOf). Left untouched when partitioning is off.
+    if (m_bool_configs[CONFIG_MAP_PARTITIONING_ENABLED] && m_float_configs[CONFIG_SIGHT_MONSTER] > MAX_VISIBILITY_DISTANCE)
+    {
+        TC_LOG_ERROR("server.loading", "MonsterSight {} must be <= {} while Map.Partitioning.Enabled = 1. Using {} instead.",
+            m_float_configs[CONFIG_SIGHT_MONSTER], MAX_VISIBILITY_DISTANCE, MAX_VISIBILITY_DISTANCE);
+        m_float_configs[CONFIG_SIGHT_MONSTER] = MAX_VISIBILITY_DISTANCE;
+    }
 
     for (ConfigOptionLoadDefinition<float, Rates> const& definition : rates)
         StoreConfigValue(rate_values[definition.Index], sConfigMgr->GetFloatDefault(definition.Name, definition.DefaultValue), definition, reload);

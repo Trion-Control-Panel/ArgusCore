@@ -149,7 +149,38 @@ void FormationMgr::AddFormationMember(ObjectGuid::LowType spawnId, float followA
         member.LeaderWaypointIDs[i] = 0;
 }
 
-CreatureGroup::CreatureGroup(ObjectGuid::LowType leaderSpawnId) : _leader(nullptr), _members(), _leaderSpawnId(leaderSpawnId), _formed(false), _engaging(false)
+namespace
+{
+    // MP-079: groups whose MemberEngagingTarget dispatch is running on this thread (intrusive stack, no allocation).
+    // Replaces the old shared CreatureGroup::_engaging flag, which also swallowed calls made by other shard threads.
+    class EngagingScope
+    {
+        public:
+            explicit EngagingScope(CreatureGroup const* group) : _group(group), _previous(_top) { _top = this; }
+            ~EngagingScope() { _top = _previous; }
+
+            EngagingScope(EngagingScope const&) = delete;
+            EngagingScope& operator=(EngagingScope const&) = delete;
+
+            static bool IsActive(CreatureGroup const* group)
+            {
+                for (EngagingScope const* scope = _top; scope; scope = scope->_previous)
+                    if (scope->_group == group)
+                        return true;
+
+                return false;
+            }
+
+        private:
+            CreatureGroup const* _group;
+            EngagingScope* _previous;
+            static thread_local EngagingScope* _top;
+    };
+
+    thread_local EngagingScope* EngagingScope::_top = nullptr;
+}
+
+CreatureGroup::CreatureGroup(ObjectGuid::LowType leaderSpawnId) : _leader(nullptr), _members(), _leaderSpawnId(leaderSpawnId), _formed(false)
 {
 }
 
@@ -206,13 +237,17 @@ void CreatureGroup::MemberEngagingTarget(Creature* member, Unit* target)
     // safe to touch `other` from at all. Same class of gap as halls_of_reflection.cpp's
     // DeleteAllFromThreatList (Stage 5b) - the real anchor (member) is invisible to the guards
     // downstream, so it must be checked here, at the actual reaching-in call site.
+    //
+    // MP-079: the recursion guard is per thread (see EngagingScope), so another shard's thread engaging through
+    // a different member of this group is not dropped; it covers the unlocked dispatch loop and unwinds safely.
+    if (EngagingScope::IsActive(this))
+        return;
+
+    EngagingScope engagingScope(this);
+
     std::vector<Creature*> othersToEngage;
     {
         std::lock_guard<std::recursive_mutex> lock(_lock);
-
-        // used to prevent recursive calls
-        if (_engaging)
-            return;
 
         FormationInfo const* formationInfo = Trinity::Containers::MapGetValuePtr(_members, member);
         if (!formationInfo)
@@ -229,21 +264,6 @@ void CreatureGroup::MemberEngagingTarget(Creature* member, Unit* target)
         }
         else if (!(groupAI & FLAG_LEADER_ASSISTS_MEMBER))
             return;
-
-        // Review finding (Stage 7 recheck fix pass, ARGUSCORE_FIXES.md) - _engaging must stay true
-        // across the UNLOCKED dispatch loop below, not just this snapshot block: the reentrancy
-        // this flag guards against is real and synchronous - other->EngageWithTarget(target) can
-        // itself trigger AtEngage on `other`, which re-enters MemberEngagingTarget on this SAME
-        // CreatureGroup, same thread, same tick. The original (pre-deadlock-fix) code held _engaging
-        // true for the ENTIRE duration including every EngageWithTarget call, so a reentrant call
-        // always saw it true and no-opped; an earlier version of this fix cleared it here, before
-        // the loop even ran, letting a reentrant call sail through and re-dispatch to every other
-        // member a second time (bounded, not a hang - CreatureAI::EngagementStart's own _isEngaged
-        // flag stops any ONE creature re-triggering AtEngage twice - but real, redundant O(N^2) work
-        // instead of O(N)). Set true here; cleared in a second, separate _lock acquisition after
-        // the dispatch loop completes, matching the original's coverage without holding _lock across
-        // EngageWithTarget itself (which is what caused the deadlock this whole restructure fixes).
-        _engaging = true;
 
         for (auto const& [other, _] : _members)
         {
@@ -286,13 +306,6 @@ void CreatureGroup::MemberEngagingTarget(Creature* member, Unit* target)
         else
             other->EngageWithTarget(target);
     }
-
-    // See the dispatch loop's own comment above for why _engaging stays true until here, cleared
-    // in its own separate lock acquisition rather than held across the unlocked loop itself.
-    {
-        std::lock_guard<std::recursive_mutex> lock(_lock);
-        _engaging = false;
-    }
 }
 
 void CreatureGroup::FormationReset(bool dismiss)
@@ -322,17 +335,15 @@ void CreatureGroup::FormationReset(bool dismiss)
         {
             if (Map* map = leader->GetMap(); map->IsUnsafeForCurrentThreadToTouch(leader) || map->IsUnsafeForCurrentThreadToTouch(member))
             {
-                ObjectGuid leaderGuid = leader->GetGUID();
                 ObjectGuid memberGuid = member->GetGUID();
-                map->AddFarSpellCallback([leaderGuid, memberGuid, dismiss](Map* map)
+                map->AddFarSpellCallback([memberGuid, dismiss](Map* map)
                 {
                     Unit* memberUnit = ObjectAccessor::GetUnit(map, memberGuid);
                     if (!memberUnit || !memberUnit->IsInWorld() || !memberUnit->IsAlive())
                         return;
 
-                    if (Unit* leaderUnit = ObjectAccessor::GetUnit(map, leaderGuid); leaderUnit && leaderUnit->IsInWorld())
-                        map->ResolveCrossPartitionPair(leaderUnit, memberUnit);
-
+                    // MP-030: no ResolveCrossPartitionPair here - pinning only rewrites ShardOf, not which worker
+                    // updates the member, and made later guards call a member still owned by another shard "safe".
                     if (dismiss)
                         memberUnit->GetMotionMaster()->Remove(FORMATION_MOTION_TYPE, MOTION_SLOT_DEFAULT);
                     else
@@ -409,8 +420,7 @@ void CreatureGroup::LeaderStartedMoving()
                 if (!member)
                     return;
 
-                map->ResolveCrossPartitionPair(leaderUnit, memberUnit);
-
+                // MP-030: deliberately not pinned to the leader's shard, see FormationReset.
                 if (member->GetMotionMaster()->GetCurrentMovementGeneratorType(MOTION_SLOT_DEFAULT) != FORMATION_MOTION_TYPE)
                     member->GetMotionMaster()->MoveFormation(leaderUnit, dist, angle, wp1, wp2);
             });
