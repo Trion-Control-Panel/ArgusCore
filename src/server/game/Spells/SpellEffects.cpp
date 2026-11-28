@@ -4897,7 +4897,10 @@ void Spell::EffectKillCreditPersonal()
     if (!unitTarget || unitTarget->GetTypeId() != TYPEID_PLAYER)
         return;
 
-    unitTarget->ToPlayer()->KilledMonsterCredit(effectInfo->MiscValue);
+    // A spell credit is not a proxy credit (QUEST_FLAGS_EX_NO_CREDIT_FOR_PROXY): give it the target as source. Never the
+    // caster: KilledMonsterCredit would then credit the caster's entry for achievements instead of the spell's.
+    ObjectGuid source = unitTarget->GetGUID();
+    unitTarget->ToPlayer()->KilledMonsterCredit(effectInfo->MiscValue, source);
 }
 
 void Spell::EffectKillCredit()
@@ -4908,8 +4911,10 @@ void Spell::EffectKillCredit()
     if (!unitTarget || unitTarget->GetTypeId() != TYPEID_PLAYER)
         return;
 
+    // A spell credit is not a proxy credit: give it the target as source so that quests with
+    // QUEST_FLAGS_EX_NO_CREDIT_FOR_PROXY, which drop sourceless MONSTER credit (the KillCredit proxies), still count it
     if (int32 creatureEntry = effectInfo->MiscValue)
-        unitTarget->ToPlayer()->RewardPlayerAndGroupAtEvent(creatureEntry, unitTarget);
+        unitTarget->ToPlayer()->RewardPlayerAndGroupAtEvent(creatureEntry, unitTarget, unitTarget->GetGUID());
 }
 
 void Spell::EffectQuestFail()
