@@ -41,6 +41,13 @@ void AddSC_boss_serpentrix();
 void AddSC_boss_wrath_of_azshara();
 void AddSC_eye_of_azshara_trash();
 
+// Emerald Nightmare
+void AddSC_instance_emerald_nightmare();
+void AddSC_boss_nythendra();
+void AddSC_boss_ilgynoth();
+void AddSC_areatrigger_emerald_nightmare();
+void AddSC_boss_elerethe_renferal();
+
 // Orderhalls
 void AddSC_orderhall_warrior();
 void AddSC_orderhall_rogue();
@@ -72,6 +79,13 @@ void AddBrokenIslesScripts()
     AddSC_boss_serpentrix();
     AddSC_boss_wrath_of_azshara();
     AddSC_eye_of_azshara_trash();
+
+    // Emerald Nightmare
+    AddSC_instance_emerald_nightmare();
+    AddSC_boss_nythendra();
+    AddSC_boss_ilgynoth();
+    AddSC_areatrigger_emerald_nightmare();
+    AddSC_boss_elerethe_renferal();
 
     // Orderhalls
     AddSC_orderhall_warrior();
