@@ -2674,7 +2674,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 }
 
 template <std::invocable<TempSummonData const&> SummonCreature>
-static void SummonCreatureGroup(uint32 summonerId, SummonerType summonerType, uint8 group, std::list<TempSummon*>* summoned, SummonCreature summonCreature)
+static void SummonCreatureGroup(uint32 summonerId, SummonerType summonerType, uint8 group, std::list<TempSummon*>* summoned, GuidVector* deferredSummoned,
+    SummonCreature summonCreature)
 {
     std::vector<TempSummonData> const* data = sObjectMgr->GetSummonGroup(summonerId, summonerType, group);
     if (!data)
@@ -2698,9 +2699,13 @@ static void SummonCreatureGroup(uint32 summonerId, SummonerType summonerType, ui
         {
             // MP-071: on a fan-out worker Map::AddToMap may have deferred this summon to the barrier; it is not
             // despawned, so let it join the group once it is in world. It is not reported in `summoned`: it has
-            // no AI yet and callers use the list right away.
+            // no AI yet and callers use the list right away. Callers that act on it later get its GUID.
             if (!summon->IsDestroyedObject() && summon->GetMap()->CurrentFanOutShardForThisMap())
+            {
                 deferredSummons.push_back(summon->GetGUID());
+                if (deferredSummoned)
+                    deferredSummoned->push_back(summon->GetGUID());
+            }
 
             continue;   // evil script might despawn a summon
         }
@@ -2756,7 +2761,7 @@ static void SummonCreatureGroup(uint32 summonerId, SummonerType summonerType, ui
 
 void Map::SummonCreatureGroup(uint8 group, std::list<TempSummon*>* list /*= nullptr*/)
 {
-    ::SummonCreatureGroup(GetId(), SUMMONER_TYPE_MAP, group, list, [&](TempSummonData const& tempSummonData)
+    ::SummonCreatureGroup(GetId(), SUMMONER_TYPE_MAP, group, list, nullptr, [&](TempSummonData const& tempSummonData)
     {
         return SummonCreature(tempSummonData.entry, tempSummonData.pos, nullptr, tempSummonData.time);
     });
@@ -2904,11 +2909,12 @@ Creature* WorldObject::SummonTrigger(float x, float y, float z, float ang, Milli
 * @param group Id of group to summon.
 * @param list  List to store pointers to summoned creatures.
 */
-void WorldObject::SummonCreatureGroup(uint8 group, std::list<TempSummon*>* list /*= nullptr*/)
+void WorldObject::SummonCreatureGroup(uint8 group, std::list<TempSummon*>* list /*= nullptr*/, GuidVector* deferredList /*= nullptr*/)
 {
     ASSERT((GetTypeId() == TYPEID_GAMEOBJECT || GetTypeId() == TYPEID_UNIT) && "Only GOs and creatures can summon npc groups!");
 
-    ::SummonCreatureGroup(GetEntry(), GetTypeId() == TYPEID_GAMEOBJECT ? SUMMONER_TYPE_GAMEOBJECT : SUMMONER_TYPE_CREATURE, group, list, [&](TempSummonData const& tempSummonData)
+    SummonerType summonerType = GetTypeId() == TYPEID_GAMEOBJECT ? SUMMONER_TYPE_GAMEOBJECT : SUMMONER_TYPE_CREATURE;
+    ::SummonCreatureGroup(GetEntry(), summonerType, group, list, deferredList, [&](TempSummonData const& tempSummonData)
     {
         return SummonCreature(tempSummonData.entry, tempSummonData.pos, tempSummonData.type, tempSummonData.time);
     });
@@ -3664,6 +3670,96 @@ bool WorldObject::IsNeutralToAll() const
     return my_faction->IsNeutralToAll();
 }
 
+namespace
+{
+    // MP-070: queues WorldObject::CastSpell for a caster that another fan-out worker owns. The whole call is replayed at
+    // the serial barrier of the same tick, FIFO with every other deferred operation of this thread, and the replay
+    // cannot defer again (no fan-out runs there). The caller's pointers are not kept:
+    //  - caster, explicit object target and item targets are re-resolved by GUID (SpellCastTargets::Update, plus the
+    //    item owner for a non-player caster); a target that left the world is simply missing, as for a delayed spell;
+    //  - CastItem (and the RETAIN_ITEM_CAST item of TriggeringSpell, the only thing CastSpell reads from it - its cast
+    //    id and item level were already copied into the args) is re-resolved through its owner;
+    //  - TriggeringAura is kept as the aura's weak pointer plus effect index.
+    // When the caster, the cast item or the triggering aura is gone by the barrier the cast is dropped rather than run
+    // without it (a spell from a vanished item or an expired aura has nothing honest to run on), and a waiting script
+    // gets that failure through ScriptResult. CustomArg is copied as is; it is the script's own value.
+    // The return is SPELL_CAST_OK: the cast was accepted, with the same meaning prepare() already gives it for a spell
+    // with a cast time - the effects and the final CheckCast come later. The real outcome reaches ScriptResult. Callers
+    // that branch on the result (SmartScript SMART_ACTION_CAST, GameObject use, spell click) cast with an object the
+    // calling thread owns, so they never get here.
+    SpellCastResult DeferCastSpellToBarrier(WorldObject* caster, SpellCastTargets const& targets, uint32 spellId, SpellInfo const* info,
+        CastSpellExtraArgs const& args)
+    {
+        Item* castItem = args.CastItem;
+        if (!castItem && args.TriggeringSpell && info->HasAttribute(SPELL_ATTR2_RETAIN_ITEM_CAST))
+            castItem = args.TriggeringSpell->m_CastItem;
+
+        ObjectGuid castItemGuid = castItem ? castItem->GetGUID() : ObjectGuid::Empty;
+        ObjectGuid castItemOwnerGuid = castItem ? castItem->GetOwnerGUID() : ObjectGuid::Empty;
+
+        Trinity::unique_weak_ptr<Aura> triggeringAura;
+        uint8 triggeringEffIndex = 0;
+        bool hasTriggeringAura = args.TriggeringAura != nullptr;
+        if (hasTriggeringAura)
+        {
+            triggeringAura = args.TriggeringAura->GetBase()->GetWeakPtr();
+            triggeringEffIndex = args.TriggeringAura->GetEffIndex();
+        }
+
+        ObjectGuid itemTargetOwnerGuid;
+        if (Item const* itemTarget = targets.GetItemTarget())
+            itemTargetOwnerGuid = itemTarget->GetOwnerGUID();
+
+        CastSpellExtraArgs deferredArgs(args);
+        deferredArgs.CastItem = nullptr;
+        deferredArgs.TriggeringSpell = nullptr;
+        deferredArgs.TriggeringAura = nullptr;
+
+        TC_LOG_DEBUG("entities.unit", "CastSpell: spell {} by {} deferred to the barrier (caster owned by another fan-out worker)",
+            spellId, caster->GetGUID().ToString());
+
+        caster->GetMap()->AddFarSpellCallback([casterGuid = caster->GetGUID(), targets = SpellCastTargets(targets), spellId, args = std::move(deferredArgs),
+            castItemGuid, castItemOwnerGuid, triggeringAura, triggeringEffIndex, hasTriggeringAura, itemTargetOwnerGuid](Map* map) mutable
+        {
+            auto drop = [&](SpellCastResult result, char const* reason)
+            {
+                TC_LOG_DEBUG("entities.unit", "CastSpell: deferred spell {} by {} dropped: {}", spellId, casterGuid.ToString(), reason);
+                if (args.ScriptResult)
+                    args.ScriptResult->SetResult(result);
+            };
+
+            WorldObject* replayCaster = ObjectAccessor::GetWorldObject(map, casterGuid);
+            if (!replayCaster || !replayCaster->IsInWorld())
+                return drop(SPELL_FAILED_DONT_REPORT, "caster left the world");
+
+            if (!castItemGuid.IsEmpty())
+            {
+                Player* itemOwner = ObjectAccessor::GetPlayer(map, castItemOwnerGuid);
+                args.CastItem = itemOwner ? itemOwner->GetItemByGuid(castItemGuid) : nullptr;
+                if (!args.CastItem)
+                    return drop(SPELL_FAILED_ITEM_GONE, "cast item gone");
+            }
+
+            Trinity::unique_strong_ref_ptr<Aura> aura = triggeringAura.lock(); // keeps the aura alive through the cast
+            if (hasTriggeringAura)
+            {
+                args.TriggeringAura = aura && !aura->IsRemoved() ? aura->GetEffect(triggeringEffIndex) : nullptr;
+                if (!args.TriggeringAura)
+                    return drop(SPELL_FAILED_DONT_REPORT, "triggering aura removed");
+            }
+
+            targets.Update(replayCaster);
+            if (!targets.GetItemTarget() && (targets.GetTargetMask() & TARGET_FLAG_ITEM) && !itemTargetOwnerGuid.IsEmpty())
+                if (Player* itemTargetOwner = ObjectAccessor::GetPlayer(map, itemTargetOwnerGuid))
+                    targets.SetItemTarget(itemTargetOwner->GetItemByGuid(targets.GetItemTargetGUID()));
+
+            replayCaster->CastSpell(std::move(targets), spellId, args);
+        });
+
+        return SPELL_CAST_OK;
+    }
+}
+
 SpellCastResult WorldObject::CastSpell(CastSpellTargetArg const& targets, uint32 spellId, CastSpellExtraArgs const& args /*= { }*/)
 {
     SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, args.CastDifficulty != DIFFICULTY_NONE ? args.CastDifficulty : GetMap()->GetDifficultyID());
@@ -3678,6 +3774,15 @@ SpellCastResult WorldObject::CastSpell(CastSpellTargetArg const& targets, uint32
         TC_LOG_ERROR("entities.unit", "CastSpell: Invalid target passed to spell cast {} by {}", spellId, GetGUID());
         return SPELL_FAILED_BAD_TARGETS;
     }
+
+    // MP-070: constructing and preparing a Spell writes to its caster (event queue, current spell, cooldowns), so a
+    // caster owned by another fan-out worker casts at the serial barrier instead (false outside a fan-out).
+    // A destination whose search area is not wholly owned by this worker (it could reach another slot's grids) is cast
+    // at the barrier too, before any Spell exists.
+    if (IsInWorld() && (GetMap()->IsUnsafeForCurrentThreadToTouch(this)
+        || (targets.Targets->HasDst()
+            && GetMap()->WouldDeferAddToMapAt(targets.Targets->GetDstPos()->GetPositionX(), targets.Targets->GetDstPos()->GetPositionY()))))
+        return DeferCastSpellToBarrier(this, *targets.Targets, spellId, info, args);
 
     Spell* spell = new Spell(this, info, args.TriggerFlags, args.OriginalCaster, args.OriginalCastId);
     for (CastSpellExtraArgsInit::SpellValueOverride const& value : args.SpellValueOverrides)
@@ -4034,7 +4139,9 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
             if (spellInfo->CheckExplicitTarget(this, magnet) == SPELL_CAST_OK && IsValidAttackTarget(magnet, spellInfo))
             {
                 /// @todo handle this charge drop by proc in cast phase on explicit target
-                if (spellInfo->HasHitDelay())
+                bool delayed = spellInfo->HasHitDelay();
+                uint32 delay = 0;
+                if (delayed)
                 {
                     // Set up missile speed based delay
                     float hitDelay = spellInfo->LaunchDelay;
@@ -4043,7 +4150,28 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
                     else if (spellInfo->Speed > 0.0f)
                         hitDelay += std::max(victim->GetDistance(this), 5.0f) / spellInfo->Speed;
 
-                    uint32 delay = uint32(std::floor(hitDelay * 1000.0f));
+                    delay = uint32(std::floor(hitDelay * 1000.0f));
+                }
+
+                // MP-070: the magnet aura sits on the victim and belongs to the magnet; when either is owned by another
+                // fan-out worker the charge drop runs at the barrier instead. The redirect itself is decided now.
+                Map* map = GetMap();
+                if (map->IsUnsafeForCurrentThreadToTouch(victim) || map->IsUnsafeForCurrentThreadToTouch(aurEff->GetBase()->GetOwner()))
+                {
+                    map->AddFarSpellCallback([auraWeak = aurEff->GetBase()->GetWeakPtr(), delayed, delay](Map* /*map*/)
+                    {
+                        Trinity::unique_strong_ref_ptr<Aura> aura = auraWeak.lock();
+                        if (!aura || aura->IsRemoved())
+                            return;
+
+                        if (delayed)
+                            aura->DropChargeDelayed(delay, AURA_REMOVE_BY_EXPIRE);
+                        else
+                            aura->DropCharge(AURA_REMOVE_BY_EXPIRE);
+                    });
+                }
+                else if (delayed)
+                {
                     // Schedule charge drop
                     aurEff->GetBase()->DropChargeDelayed(delay, AURA_REMOVE_BY_EXPIRE);
                 }
@@ -4444,19 +4572,33 @@ struct WorldObjectVisibleChangeVisitor
 struct WorldObjectClientDestroyWork
 {
     WorldObject* object;
+    GuidVector* deferredViewers = nullptr;
 
     void operator()(Player* player) const
     {
         if (player == object)
             return;
 
-        if (!player->HaveAtClient(object))
-            return;
-
         if (Unit const* unit = object->ToUnit(); unit && unit->GetCharmerGUID() == player->GetGUID()) /// @todo this is for puppet
             return;
 
+        // MP-014: a viewer owned by another fan-out worker (shared vision, far sight, boundary player) keeps its client
+        // list to itself - its HaveAtClient check and erase run at the barrier instead (see DestroyForNearbyPlayers)
+        if (deferredViewers && object->GetMap()->IsUnsafeForCurrentThreadToTouch(player))
+        {
+            deferredViewers->push_back(player->GetGUID());
+            return;
+        }
+
+        if (!player->HaveAtClient(object))
+            return;
+
         object->DestroyForPlayer(player);
+
+        std::unique_lock<std::shared_mutex> guard;
+        if (std::shared_mutex* lock = Trinity::GetClientGuidsLockForFanOut(player))
+            guard = std::unique_lock<std::shared_mutex>(*lock);
+
         player->m_clientGUIDs.erase(object->GetGUID());
     }
 };
@@ -4466,9 +4608,37 @@ void WorldObject::DestroyForNearbyPlayers()
     if (!IsInWorld())
         return;
 
-    WorldObjectClientDestroyWork destroyer{ .object = this };
+    // MP-014: only collected while this map fans out on this thread, so the serial path is unchanged
+    GuidVector deferredViewers;
+    WorldObjectClientDestroyWork destroyer{ .object = this, .deferredViewers = GetMap()->CurrentFanOutShardForThisMap() ? &deferredViewers : nullptr };
     WorldObjectVisibleChangeVisitor visitor(destroyer);
     Cell::VisitWorldObjects(this, visitor, GetVisibilityRange());
+
+    if (deferredViewers.empty())
+        return;
+
+    // The object is usually gone by the barrier (this runs from RemoveFromWorld), so the destroy is sent by GUID; the
+    // erase doubles as the HaveAtClient check, and a viewer reached twice (grid and shared vision) is handled once.
+    GetMap()->AddFarSpellCallback([objectGuid = GetGUID(), deferredViewers = std::move(deferredViewers)](Map* map)
+    {
+        for (ObjectGuid const& viewerGuid : deferredViewers)
+        {
+            Player* viewer = ObjectAccessor::GetPlayer(map, viewerGuid);
+            if (!viewer || !viewer->m_clientGUIDs.erase(objectGuid))
+                continue;
+
+            if (WorldObject* object = ObjectAccessor::GetWorldObject(map, objectGuid))
+                object->DestroyForPlayer(viewer);
+            else
+            {
+                UpdateData updateData(viewer->GetMapId());
+                updateData.AddDestroyObject(objectGuid);
+                WorldPacket packet;
+                updateData.BuildPacket(&packet);
+                viewer->SendDirectMessage(&packet);
+            }
+        }
+    });
 }
 
 void WorldObject::UpdateObjectVisibility(bool /*forced*/)

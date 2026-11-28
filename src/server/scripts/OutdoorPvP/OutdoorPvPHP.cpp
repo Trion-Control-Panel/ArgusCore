@@ -80,6 +80,10 @@ bool OutdoorPvPHP::SetupOutdoorPvP()
 
 void OutdoorPvPHP::OnGameObjectCreate(GameObject* go)
 {
+    // MP-078: the control zone bookkeeping is zone-wide - a GameObject added on a fan-out worker registers at the barrier
+    if (DeferGameObjectCreateToBarrier(go))
+        return;
+
     if (go->GetGoType() == GAMEOBJECT_TYPE_CONTROL_ZONE)
         _controlZoneGUIDs.insert(go->GetGUID());
 
@@ -103,6 +107,10 @@ void OutdoorPvPHP::OnGameObjectCreate(GameObject* go)
 
 void OutdoorPvPHP::HandlePlayerEnterZone(Player* player, uint32 zone)
 {
+    // MP-078: the whole override, not only the base part, runs at the barrier when reached from a fan-out worker
+    if (DeferPlayerEnterZoneToBarrier(player, zone))
+        return;
+
     // add buffs
     if (player->GetTeam() == ALLIANCE)
     {
@@ -119,6 +127,10 @@ void OutdoorPvPHP::HandlePlayerEnterZone(Player* player, uint32 zone)
 
 void OutdoorPvPHP::HandlePlayerLeaveZone(Player* player, uint32 zone)
 {
+    // MP-078: see HandlePlayerEnterZone
+    if (DeferPlayerLeaveZoneToBarrier(player, zone))
+        return;
+
     // remove buffs
     if (player->GetTeam() == ALLIANCE)
     {

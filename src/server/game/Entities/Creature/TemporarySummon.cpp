@@ -364,6 +364,23 @@ void TempSummon::SetTempSummonType(TempSummonType type)
 
 void TempSummon::UnSummon(uint32 msTime)
 {
+    // MP-017: the timed branch inserts into this summon's own EventProcessor and the rest tears it down and notifies its
+    // summoner's AI. When another worker owns this summon, redo the whole call (with the same delay) at the serial
+    // barrier before any of it starts; no fan-out is active there, so the replay cannot defer again.
+    if (IsInWorld())
+    {
+        if (Map* map = FindMap(); map && map->IsUnsafeForCurrentThreadToTouch(this))
+        {
+            map->AddFarSpellCallback([guid = GetGUID(), msTime](Map* map)
+            {
+                Creature* summon = guid.IsPet() ? map->GetPet(guid) : map->GetCreature(guid);
+                if (summon && summon->IsInWorld() && summon->IsSummon())
+                    summon->ToTempSummon()->UnSummon(msTime);
+            });
+            return;
+        }
+    }
+
     if (msTime)
     {
         m_Events.AddEventAtOffset(new ForcedDespawnDelayEvent(*this, 0s), Milliseconds(msTime));

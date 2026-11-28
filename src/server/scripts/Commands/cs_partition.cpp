@@ -55,7 +55,7 @@ public:
 
     // .partition disable #mapId
     // Kill-switch (Phase 7, ARGUSCORE_FIXES.md) - immediately forces Map::IsCrossPartition/
-    // IsNearPartitionBoundary/PublishHaloSnapshots/EnqueueCrossPartitionTransferIfNeeded to report
+    // EnqueueCrossPartitionTransferIfNeeded and the fan-out itself (from the next tick) to report
     // "not partitioned" for this mapId, on every already-running Map for that mapId, no restart or
     // .reload config needed. Console-usable (Console::Yes) - the scenario this exists for
     // ("something's wrong, need safe ground fast") may not have a GM character conveniently logged
@@ -132,10 +132,23 @@ public:
             bool fanningOut = shards > 1 && !forceDisabled && players >= minPopulation;
             handler->PSendSysMessage("  Instance %u, layer %u: %u shard(s) live, %u player(s), fanning out = %s",
                 map->GetInstanceId(), map->GetWorldLayer(), shards, players, fanningOut ? "YES" : "no");
+            // Round 10: last fan-out tick of this map. Read here, on the world thread, between map updates.
+            Map::FanOutTickStats const& stats = map->GetLastFanOutTickStats();
+            uint64 busy = 0;
+            for (uint64 slotMicros : stats.SlotMicros)
+                busy += slotMicros;
+            handler->PSendSysMessage("    last fan-out: %u anchor(s), %u component(s) (largest %u), %u slot(s), %u owned grid(s), %u spilled; "
+                "prepare %u us, parallel %u us (slot busy %u us), serial tail %u us; foreign cell visits %u, suppressed grid loads %u",
+                stats.Anchors, stats.Components, stats.LargestComponentAnchors, stats.SlotsUsed, stats.OwnedGrids, stats.SpilledAnchors,
+                uint32(stats.PrepareMicros), uint32(stats.ParallelMicros), uint32(busy), uint32(stats.SerialTailMicros),
+                stats.ForeignCellAccesses, stats.SuppressedGridLoads);
             any = true;
         });
         if (!any)
             handler->PSendSysMessage("  (no live instance currently running)");
+
+        handler->PSendSysMessage("Shared fan-out pool: %s, budget %u thread(s).", sMapPartitionMgr->HasWorkerPool() ? "running" : "not started",
+            MapPartitionMgr::GetWorkerThreadBudget());
 
         return true;
     }

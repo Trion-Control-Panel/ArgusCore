@@ -1983,7 +1983,6 @@ Creature.MovingStopTimeForPlayer = 180000
 #        Description: The maximum distance in yards that a "monster" creature can see
 #                     regardless of level difference (through CreatureAI::IsVisible).
 #                     Increases CONFIG_SIGHT_MONSTER to 50 yards. Used to be 20 yards.
-#                     Capped at 533.33 while Map.Partitioning.Enabled = 1.
 #        Default:     50.000000
 
 MonsterSight = 50.000000
@@ -4496,15 +4495,18 @@ Layer.MergeIntervalSecs = 300
 
 #
 #    Map.Partitioning.Enabled
-#        Description: Splits opted-in continent maps into multiple concurrently-updated
-#                      spatial partitions to reduce Map::Update() bottleneck on busy,
-#                      spread-out population. See ARGUSCORE_FIXES.md, "MAJOR FEATURE
-#                      PROPOSAL - Continent Map Spatial Partitioning" for the full design.
-#                      This is live, not a dry run: with this at 1, a map listed in
-#                      Map.Partitioning.MapIds updates its creatures and gameobjects on
-#                      several worker threads at once as soon as its population reaches
-#                      Map.Partitioning.MinPopulationForFanout. Experimental - read the known
-#                      limitations in ARGUSCORE_FIXES.md before enabling it on a live realm.
+#        Description: Updates the creatures, gameobjects and other objects of opted-in continent
+#                      maps on several threads at once. Every tick the map's anchors (players,
+#                      their viewpoints and catch-up targets, active objects) are grouped into
+#                      components: anchors closer than about two search radii, or linked by
+#                      charm, vehicle, ownership or combat, share one component. Different
+#                      components run concurrently; each one runs exactly as on an unpartitioned
+#                      map. Visibility, ranges, targeting and chasing are unchanged, also across
+#                      partition lines. Players far apart (roughly 3-4 km at default
+#                      visibility) run in parallel; a crowd in one place runs on one thread.
+#                      With a layered map, this works inside each layer independently.
+#                      Experimental - read ARGUSCORE_FIXES.md ("Map Partitioning round 10") for
+#                      the remaining limitations before enabling it on a live realm.
 #                      Leaving this at 0 is a true zero-behavior-change state, not just an
 #                      empty map list below.
 #                      None of the Map.Partitioning.* options can be changed with
@@ -4513,56 +4515,36 @@ Layer.MergeIntervalSecs = 300
 #                      reload logs an error and keeps the running values). To stop a running
 #                      map from fanning out without a restart use ".partition disable #mapId"
 #                      (".partition enable #mapId" reverts it, ".partition status #mapId"
-#                      shows the live state).
+#                      shows the live state and the last tick's fan-out statistics).
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 #
 #    Map.Partitioning.MapIds
 #        Description: Comma-separated "mapId:ColumnsxRows" entries, one per opted-in
-#                      continent (e.g. "0:2x2,1:2x2" splits Eastern Kingdoms and Kalimdor
-#                      into 4 partitions each, evenly). Columns and Rows are limited to 21
-#                      each and Columns * Rows to 64: every partition costs one worker
-#                      thread and one pathfinding query object per map instance (per layer),
-#                      and a partition narrower than 3 grids cannot run anything in
-#                      parallel. Entries above the limits are logged and skipped. Only an
-#                      even grid split is supported by this phase (widths differ by at most
-#                      one grid when 64 is not divisible) - before ever adding a map with an
-#                      embedded high-density open-world zone (Wintergrasp being the clearest
-#                      example), its footprint MUST be checked against the resulting
-#                      partition boundaries first (see ARGUSCORE_FIXES.md re-check (j)).
-#                      Raids, dungeons, arenas, battlegrounds, Garrisons, and Order Halls
-#                      should never be added here - see re-check (i)/(k) for why. Any mapId
-#                      with an active OutdoorPvPMgr/BattlefieldMgr script (Wintergrasp, Tol
-#                      Barad, Ashran, etc.) must also never be added here - ZoneScript/
-#                      OutdoorPvP/Battlefield state is accepted, documented, checklist-gated
-#                      residual risk of the Stage 5/6 concurrency redesign (see
-#                      ARGUSCORE_FIXES.md, Map Partitioning Stage 6), not yet made safe for
-#                      concurrent fan-out. Wintergrasp is already excluded above for the
-#                      embedded-high-density-zone reason, but this applies independently of
-#                      that one. Malformed entries are logged and skipped individually.
+#                      continent (e.g. "0:2x2,1:2x2"). Columns * Rows is the number of tasks a
+#                      map's fan-out can run at once (its components are packed onto that many
+#                      tasks) and the number of pathfinding query objects it keeps per layer.
+#                      It no longer decides where objects run: the grid split is only used for
+#                      bookkeeping (object and respawn storage). Columns and Rows are limited
+#                      to 21 each and Columns * Rows to 64; entries above the limits are logged
+#                      and skipped. Raids, dungeons, arenas, battlegrounds, Garrisons and Order
+#                      Halls are never partitioned even if listed. Any mapId with an active
+#                      OutdoorPvP/Battlefield script (Wintergrasp, Tol Barad, Ashran, ...)
+#                      must not be added: their zone handlers are deferred to the serial phase
+#                      when reached from a worker, but they are not designed for it.
+#                      Malformed entries are logged and skipped individually.
 #        Default:     "" - (None)
 #
 #    Map.Partitioning.MinPopulationForFanout
-#        Description: Minimum current player population on an opted-in map before its
-#                      partitions actually dispatch to separate worker threads. Below this,
-#                      all of a partitioned map's work runs inline, sequentially, on the
-#                      calling thread. A map's worker threads (one per partition) are
-#                      created the first time it reaches this population and are then kept,
-#                      idle, for the lifetime of the map, even if population drops again.
-#                      See ARGUSCORE_FIXES.md re-check (f).
+#        Description: Minimum current player population on an opted-in map before it fans out.
+#                      Below this, the map updates exactly as an unpartitioned map. All maps
+#                      share one process-wide pool of (hardware threads - 1) worker threads,
+#                      created at the first fan-out and released after 5 minutes without any.
 #        Default:     50
 #
 #    Map.Partitioning.HaloWidth
-#        Description: How close (in yards) an object needs to be to a partition boundary
-#                      before it gets a per-tick cross-partition-safe published position
-#                      snapshot (Phase 6 - see ARGUSCORE_FIXES.md, "Double-buffered halo
-#                      snapshots"). Defaults to the GIGANTIC visibility-override distance,
-#                      not the true absolute visibility ceiling (the rarer Infinite/FarVisible
-#                      override reaches further, up to a full grid width, but is excluded for
-#                      Players and used only for a handful of large/world-boss-style
-#                      NPCs/GOs) - raise this if a partitioned map uses that content near a
-#                      configured boundary. Nothing reads the published snapshot yet (that
-#                      is a future phase), so this value currently has no gameplay effect.
+#        Description: Unused since round 10 (the halo position snapshots it sized were never
+#                      read and are no longer published). Kept so existing configs still load.
 #        Default:     400
 
 Map.Partitioning.Enabled = 0

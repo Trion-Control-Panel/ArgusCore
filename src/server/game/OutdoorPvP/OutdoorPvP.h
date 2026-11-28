@@ -223,6 +223,17 @@ class TC_GAME_API OutdoorPvP : public ZoneScript
 
         void TeamCastSpell(TeamId team, int32 spellId);
 
+        // MP-078: m_players, tower counters, capture point state, world states and team buffs are zone-wide, so a handler
+        // reached from one of m_map's fan-out workers (control zone heartbeat, kill, aura removal, AddToWorld) must not
+        // run any of its body there. Each override calls the matching helper FIRST and returns when it gives true: the
+        // whole virtual call was queued for the serial barrier (GUIDs and values only) and is replayed there. All of them
+        // return false and do nothing while m_map is not fanning out.
+        bool DeferProcessEventToBarrier(WorldObject* target, uint32 eventId, WorldObject* invoker);
+        bool DeferPlayerEnterZoneToBarrier(Player* player, uint32 zone);
+        bool DeferPlayerLeaveZoneToBarrier(Player* player, uint32 zone);
+        bool DeferGameObjectCreateToBarrier(GameObject* go);
+        bool DeferDropFlagToBarrier(Player* player, uint32 spellId);
+
         template<class Worker>
         void BroadcastWorker(Worker& _worker, uint32 zoneId);
 

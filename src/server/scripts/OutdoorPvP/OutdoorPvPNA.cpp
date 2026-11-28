@@ -45,6 +45,10 @@ OutdoorPvPNA::OutdoorPvPNA(Map* map) : OutdoorPvP(map)
 
 void OutdoorPvPNA::OnGameObjectCreate(GameObject* go)
 {
+    // MP-078: the control zone bookkeeping is zone-wide - a GameObject added on a fan-out worker registers at the barrier
+    if (DeferGameObjectCreateToBarrier(go))
+        return;
+
     switch (go->GetEntry())
     {
         case 182210:
@@ -227,6 +231,10 @@ bool OutdoorPvPNA::SetupOutdoorPvP()
 
 void OutdoorPvPNA::HandlePlayerEnterZone(Player* player, uint32 zone)
 {
+    // MP-078: the whole override, not only the base part, runs at the barrier when reached from a fan-out worker
+    if (DeferPlayerEnterZoneToBarrier(player, zone))
+        return;
+
     // add buffs
     if (player->GetTeam() == m_obj->GetControllingFaction())
         player->CastSpell(player, NA_CAPTURE_BUFF, true);
@@ -235,6 +243,10 @@ void OutdoorPvPNA::HandlePlayerEnterZone(Player* player, uint32 zone)
 
 void OutdoorPvPNA::HandlePlayerLeaveZone(Player* player, uint32 zone)
 {
+    // MP-078: see HandlePlayerEnterZone
+    if (DeferPlayerLeaveZoneToBarrier(player, zone))
+        return;
+
     // remove buffs
     player->RemoveAurasDueToSpell(NA_CAPTURE_BUFF);
     OutdoorPvP::HandlePlayerLeaveZone(player, zone);

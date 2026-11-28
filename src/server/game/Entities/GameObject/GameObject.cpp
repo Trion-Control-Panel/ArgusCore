@@ -972,6 +972,7 @@ void GameObject::RemoveFromWorld()
             linkedTrap->DespawnOrUnsummon();
 
         WorldObject::RemoveFromWorld();
+        m_vignetteAddsQueued = 0; // MP-005: the barrier can no longer find us to count the replays down
 
         if (m_spawnId)
             GetMap()->RemoveGameObjectFromSpawnIdStore(m_spawnId, this);
@@ -1775,8 +1776,23 @@ void GameObject::AddUniqueUse(Player* player)
     m_unique_users.insert(player->GetGUID());
 }
 
-void GameObject::DespawnOrUnsummon(Milliseconds delay, Seconds forceRespawnTime)
+void GameObject::DespawnOrUnsummon(Milliseconds delay, Seconds forceRespawnTime, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-017: both branches write into this gameobject (despawn timer, respawn time, then Delete's teardown). When another
+    // worker owns it, redo the whole call with the same arguments at the serial barrier.
+    if (!bypassPartitionGuard && IsInWorld())
+    {
+        if (Map* map = GetMap(); map->IsUnsafeForCurrentThreadToTouch(this))
+        {
+            map->AddFarSpellCallback([guid = GetGUID(), delay, forceRespawnTime](Map* map)
+            {
+                if (GameObject* go = map->GetGameObject(guid); go && go->IsInWorld())
+                    go->DespawnOrUnsummon(delay, forceRespawnTime, true);
+            });
+            return;
+        }
+    }
+
     if (delay > 0ms)
     {
         if (!m_despawnDelay || m_despawnDelay > delay.count())
@@ -1792,7 +1808,7 @@ void GameObject::DespawnOrUnsummon(Milliseconds delay, Seconds forceRespawnTime)
             uint32 const respawnDelay = (forceRespawnTime > 0s) ? forceRespawnTime.count() : m_goData->spawntimesecs;
             SaveRespawnTime(respawnDelay);
         }
-        Delete();
+        Delete(bypassPartitionGuard);
     }
 }
 
@@ -1817,12 +1833,17 @@ void GameObject::Delete(bool bypassPartitionGuard /*= false*/)
 {
     // MP-038: RemoveFromOwner below writes into the owner (object slot, auras, cooldown, gameobject list);
     // when the owner belongs to another shard the whole despawn runs at the serial barrier instead.
-    if (!bypassPartitionGuard && !GetOwnerGUID().IsEmpty() && IsInWorld())
+    // MP-017: the same when this gameobject itself belongs to another shard (loot state, go state, flags, pool, teardown).
+    if (!bypassPartitionGuard && IsInWorld())
     {
         Map* map = GetMap();
         if (map->CurrentFanOutShardForThisMap())
         {
-            if (Unit const* owner = ObjectAccessor::GetUnit(*this, GetOwnerGUID()); owner && map->IsUnsafeForCurrentThreadToTouch(owner))
+            bool unsafe = map->IsUnsafeForCurrentThreadToTouch(this);
+            if (!unsafe && !GetOwnerGUID().IsEmpty())
+                if (Unit const* owner = ObjectAccessor::GetUnit(*this, GetOwnerGUID()))
+                    unsafe = map->IsUnsafeForCurrentThreadToTouch(owner);
+            if (unsafe)
             {
                 map->AddFarSpellCallback([guid = GetGUID()](Map* map)
                 {
@@ -2285,8 +2306,23 @@ time_t GameObject::GetRespawnTimeEx() const
         return now;
 }
 
-void GameObject::SetRespawnTime(int32 respawn)
+void GameObject::SetRespawnTime(int32 respawn, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-017: writes this gameobject's respawn state and may rebuild its visibility; callers such as
+    // Unit::RemoveGameObject pair it with Delete(), whose own defer then follows this one in FIFO order.
+    if (!bypassPartitionGuard && IsInWorld())
+    {
+        if (Map* map = GetMap(); map->IsUnsafeForCurrentThreadToTouch(this))
+        {
+            map->AddFarSpellCallback([guid = GetGUID(), respawn](Map* map)
+            {
+                if (GameObject* go = map->GetGameObject(guid); go && go->IsInWorld())
+                    go->SetRespawnTime(respawn, true);
+            });
+            return;
+        }
+    }
+
     m_respawnTime = respawn > 0 ? GameTime::GetGameTime() + respawn : 0;
     m_respawnDelayTime = respawn > 0 ? respawn : 0;
     if (respawn && !m_spawnedByDefault)
@@ -4392,23 +4428,19 @@ void GameObject::SetAnimKitId(uint16 animKitId, bool oneshot)
 
 void GameObject::SetVignette(uint32 vignetteId)
 {
-    // Phase 3 redesign, Stage 3 fix (ARGUSCORE_FIXES.md, review finding) - see
-    // Unit::SetVignette's own comment; same use-after-free, same fix. Trigger condition and
-    // missing !IsInWorld() check both corrected the same way (code-review deep-dive fix,
-    // ARGUSCORE_FIXES.md) - see Unit::SetVignette's own comment for the full reasoning.
-    if (Map* map = GetMap())
+    // Cross-partition guard - a gameobject owned by another shard has the whole reassignment deferred (mirrors
+    // Unit::SetVignette). MP-003: FindMap(), not the asserting GetMap(), so SetVignette(0) from CleanupsBeforeDelete of a
+    // gameobject that never got a map stays a no-op. A gameobject that is not in world yet (GameObject::Create) is
+    // private to this thread, and its replay would not find it.
+    Map* map = FindMap();
+    if (map && IsInWorld() && map->IsUnsafeForCurrentThreadToTouch(this))
     {
-        if (map->IsUnsafeForCurrentThreadToTouch(this))
+        map->AddFarSpellCallback([guid = GetGUID(), vignetteId](Map* map)
         {
-            ObjectGuid guid = GetGUID();
-            map->AddFarSpellCallback([guid, vignetteId](Map* map)
-            {
-                if (WorldObject* obj = ObjectAccessor::GetWorldObject(map, guid); obj && obj->IsInWorld())
-                    if (GameObject* go = obj->ToGameObject())
-                        go->SetVignette(vignetteId);
-            });
-            return;
-        }
+            if (GameObject* go = map->GetGameObject(guid); go && go->IsInWorld())
+                go->SetVignette(vignetteId);
+        });
+        return;
     }
 
     if (m_vignette)
@@ -4416,12 +4448,34 @@ void GameObject::SetVignette(uint32 vignetteId)
         if (m_vignette->Data->ID == vignetteId)
             return;
 
-        Vignettes::Remove(*m_vignette, this);
+        // MP-005: during a fan-out Map::Add/RemoveInfiniteAOIVignette only queue the raw pointer, so the
+        // data must outlive the barrier - hand ownership to a queued removal instead of freeing it here.
+        if (map && (m_vignetteAddsQueued || map->CurrentFanOutShardForThisMap()) && m_vignette->Data->IsInfiniteAOI())
+        {
+            std::shared_ptr<Vignettes::VignetteData> removed(std::move(m_vignette));
+            map->AddFarSpellCallback([removed](Map* map) { map->RemoveInfiniteAOIVignette(removed.get()); });
+        }
+        else
+            Vignettes::Remove(*m_vignette, this);
+
         m_vignette = nullptr;
     }
 
     if (VignetteEntry const* vignette = sVignetteStore.LookupEntry(vignetteId))
+    {
         m_vignette = Vignettes::Create(vignette, this);
+
+        // MP-005: Create only queued the map registration - remember it until the barrier has replayed it
+        if (map && map->CurrentFanOutShardForThisMap() && vignette->IsInfiniteAOI())
+        {
+            ++m_vignetteAddsQueued;
+            map->AddFarSpellCallback([guid = GetGUID()](Map* map)
+            {
+                if (GameObject* go = map->GetGameObject(guid); go && go->m_vignetteAddsQueued)
+                    --go->m_vignetteAddsQueued;
+            });
+        }
+    }
 }
 
 void GameObject::SetSpellVisualId(int32 spellVisualId, ObjectGuid activatorGuid)

@@ -143,6 +143,10 @@ void OutdoorPvPTF::Update(uint32 diff)
 
 void OutdoorPvPTF::HandlePlayerEnterZone(Player* player, uint32 zone)
 {
+    // MP-078: the whole override, not only the base part, runs at the barrier when reached from a fan-out worker
+    if (DeferPlayerEnterZoneToBarrier(player, zone))
+        return;
+
     if (player->GetTeam() == ALLIANCE)
     {
         if (m_AllianceTowersControlled >= TF_TOWER_NUM)
@@ -158,6 +162,10 @@ void OutdoorPvPTF::HandlePlayerEnterZone(Player* player, uint32 zone)
 
 void OutdoorPvPTF::HandlePlayerLeaveZone(Player* player, uint32 zone)
 {
+    // MP-078: see HandlePlayerEnterZone
+    if (DeferPlayerLeaveZoneToBarrier(player, zone))
+        return;
+
     // remove buffs
     player->RemoveAurasDueToSpell(TF_CAPTURE_BUFF);
     OutdoorPvP::HandlePlayerLeaveZone(player, zone);
@@ -190,6 +198,11 @@ bool OutdoorPvPTF::IsLocked() const
 
 void OutdoorPvPTF::ProcessEvent(WorldObject* obj, uint32 eventId, WorldObject* invoker)
 {
+    // MP-078: the tail below (tower counter world states, HandleCapture's ActivateObject on every tower, team buffs) is
+    // zone-wide too, so the whole override moves to the barrier - deferring only the base call would leave it on the worker
+    if (DeferProcessEventToBarrier(obj, eventId, invoker))
+        return;
+
     OutdoorPvP::ProcessEvent(obj, eventId, invoker);
 
     SetWorldState(TF_UI_TOWER_COUNT_A, m_AllianceTowersControlled);
@@ -243,6 +256,10 @@ bool OutdoorPvPTF::SetupOutdoorPvP()
 
 void OutdoorPvPTF::OnGameObjectCreate(GameObject* go)
 {
+    // MP-078: the control zone bookkeeping is zone-wide - a GameObject added on a fan-out worker registers at the barrier
+    if (DeferGameObjectCreateToBarrier(go))
+        return;
+
     switch (go->GetEntry())
     {
         case TF_ENTRY_TOWER_NW:

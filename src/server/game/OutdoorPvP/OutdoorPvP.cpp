@@ -61,13 +61,19 @@ OutdoorPvP::OutdoorPvP(Map* map) : m_TypeId(0), m_map(map) { }
 
 OutdoorPvP::~OutdoorPvP() = default;
 
-void OutdoorPvP::HandlePlayerEnterZone(Player* player, uint32 /*zone*/)
+void OutdoorPvP::HandlePlayerEnterZone(Player* player, uint32 zone)
 {
+    if (DeferPlayerEnterZoneToBarrier(player, zone))
+        return;
+
     m_players[player->GetTeamId()].insert(player->GetGUID());
 }
 
-void OutdoorPvP::HandlePlayerLeaveZone(Player* player, uint32 /*zone*/)
+void OutdoorPvP::HandlePlayerLeaveZone(Player* player, uint32 zone)
 {
+    if (DeferPlayerLeaveZoneToBarrier(player, zone))
+        return;
+
     // remove the world state information from the player (we can't keep everyone up to date, so leave out those who are not in the concerning zones)
     if (!player->GetSession()->PlayerLogout())
         SendRemoveWorldStates(player);
@@ -95,6 +101,26 @@ void OutdoorPvP::SetWorldState(int32 worldStateId, int32 value)
 
 void OutdoorPvP::HandleKill(Player* killer, Unit* killed)
 {
+    // MP-078: Unit::Kill runs on a fan-out worker whenever every object it touches is owned by that worker, but
+    // HandleKillImpl walks the killer's whole group and the scripts touch zone state - replay the kill at the barrier
+    if (m_map->CurrentFanOutShardForThisMap())
+    {
+        m_map->AddFarSpellCallback([this, killerGuid = killer->GetGUID(), killedGuid = killed->GetGUID()](Map* map)
+        {
+            Player* replayKiller = ObjectAccessor::GetPlayer(map, killerGuid);
+            Unit* replayKilled = ObjectAccessor::GetUnit(map, killedGuid);
+            if (!replayKiller || !replayKilled)
+            {
+                TC_LOG_DEBUG("outdoorpvp", "OutdoorPvP::HandleKill: killer {} or victim {} left the map before the deferred kill credit",
+                    killerGuid.ToString(), killedGuid.ToString());
+                return;
+            }
+
+            HandleKill(replayKiller, replayKilled);
+        });
+        return;
+    }
+
     if (Group* group = killer->GetGroup())
     {
         for (GroupReference const& itr : group->GetMembers())
@@ -146,6 +172,9 @@ bool OutdoorPvP::HandleOpenGo(Player* player, GameObject* go)
 
 bool OutdoorPvP::HandleDropFlag(Player* player, uint32 id)
 {
+    if (DeferDropFlagToBarrier(player, id))
+        return false; // queued - the only caller (OutdoorPvPMgr::HandleDropFlag) discards the result
+
     for (OPvPCapturePointMap::iterator itr = m_capturePoints.begin(); itr != m_capturePoints.end(); ++itr)
         if (itr->second->HandleDropFlag(player, id))
             return true;
@@ -235,26 +264,9 @@ void OutdoorPvP::ProcessEvent([[maybe_unused]] WorldObject * target, [[maybe_unu
                 if (!ControlZoneHandlers.contains(gameobject->GetEntry()))
                     return;
 
-                // MP-078: tower counters, ActivateObject and team buffs are zone-wide - a fan-out worker replays the whole
-                // event at the serial barrier. Second hop: run after anything an override still queued from the worker.
-                if (Map* map = gameobject->FindMap(); map && map->CurrentFanOutShardForThisMap())
-                {
-                    ObjectGuid targetGuid = target ? target->GetGUID() : ObjectGuid::Empty;
-                    map->AddFarSpellCallback([goGuid = gameobject->GetGUID(), targetGuid, eventId](Map* barrierMap)
-                    {
-                        barrierMap->AddFarSpellCallback([goGuid, targetGuid, eventId](Map* replayMap)
-                        {
-                            GameObject* replayGo = replayMap->GetGameObject(goGuid);
-                            ZoneScript* zoneScript = replayGo ? replayGo->GetZoneScript() : nullptr;
-                            if (!zoneScript)
-                                return;
-
-                            WorldObject* replayTarget = targetGuid.IsEmpty() ? nullptr : ObjectAccessor::GetWorldObject(*replayGo, targetGuid);
-                            zoneScript->ProcessEvent(replayTarget, eventId, replayGo);
-                        });
-                    });
+                // MP-078: tower counters, ActivateObject and team buffs are zone-wide - see DeferProcessEventToBarrier
+                if (DeferProcessEventToBarrier(target, eventId, invoker))
                     return;
-                }
 
                 auto controlzone = gameobject->GetGOInfo()->controlZone;
                 OutdoorPvPControlZoneHandler& handler = *ControlZoneHandlers[invoker->GetEntry()];
@@ -277,6 +289,101 @@ void OutdoorPvP::ProcessEvent([[maybe_unused]] WorldObject * target, [[maybe_unu
             }
         }
     }
+}
+
+bool OutdoorPvP::DeferProcessEventToBarrier(WorldObject* target, uint32 eventId, WorldObject* invoker)
+{
+    if (!m_map->CurrentFanOutShardForThisMap())
+        return false;
+
+    // "this" is safe to capture: an OutdoorPvP lives as long as its Map (OutdoorPvPMgr::DestroyOutdoorPvPForMap runs from
+    // MapManager::DestroyMap, never between a Map's Update and the DelayedUpdate that drains this queue).
+    ObjectGuid targetGuid = target ? target->GetGUID() : ObjectGuid::Empty;
+    ObjectGuid invokerGuid = invoker ? invoker->GetGUID() : ObjectGuid::Empty;
+    m_map->AddFarSpellCallback([this, targetGuid, eventId, invokerGuid](Map* map)
+    {
+        WorldObject* replayInvoker = invokerGuid.IsEmpty() ? nullptr : ObjectAccessor::GetWorldObject(map, invokerGuid);
+        if (!invokerGuid.IsEmpty() && !replayInvoker)
+        {
+            // every OutdoorPvP handler keys the event on its invoker (the control zone), nothing can run without it
+            TC_LOG_DEBUG("outdoorpvp", "OutdoorPvP::ProcessEvent: invoker {} of event {} left the map before the deferred replay",
+                invokerGuid.ToString(), eventId);
+            return;
+        }
+
+        // no OutdoorPvP handler reads the target, a vanished one is passed as none
+        WorldObject* replayTarget = targetGuid.IsEmpty() ? nullptr : ObjectAccessor::GetWorldObject(map, targetGuid);
+        ProcessEvent(replayTarget, eventId, replayInvoker);
+    });
+    return true;
+}
+
+bool OutdoorPvP::DeferPlayerEnterZoneToBarrier(Player* player, uint32 zone)
+{
+    if (!m_map->CurrentFanOutShardForThisMap())
+        return false;
+
+    m_map->AddFarSpellCallback([this, playerGuid = player->GetGUID(), zone](Map* map)
+    {
+        // OutdoorPvPMgr::HandlePlayerEnterZone's own HasPlayer gate, re-checked now that it decides
+        Player* replayPlayer = ObjectAccessor::GetPlayer(map, playerGuid);
+        if (!replayPlayer || HasPlayer(replayPlayer))
+            return;
+
+        HandlePlayerEnterZone(replayPlayer, zone);
+    });
+    return true;
+}
+
+bool OutdoorPvP::DeferPlayerLeaveZoneToBarrier(Player* player, uint32 zone)
+{
+    if (!m_map->CurrentFanOutShardForThisMap())
+        return false;
+
+    m_map->AddFarSpellCallback([this, playerGuid = player->GetGUID(), team = player->GetTeamId(), zone](Map* map)
+    {
+        Player* replayPlayer = ObjectAccessor::GetPlayer(map, playerGuid);
+        if (!replayPlayer)
+        {
+            // gone from the map: nothing is left to strip from the player, but the zone must not keep counting it
+            m_players[team].erase(playerGuid);
+            return;
+        }
+
+        // OutdoorPvPMgr::HandlePlayerLeaveZone's own HasPlayer gate (a serial leave may already have run)
+        if (!HasPlayer(replayPlayer))
+            return;
+
+        HandlePlayerLeaveZone(replayPlayer, zone);
+    });
+    return true;
+}
+
+bool OutdoorPvP::DeferGameObjectCreateToBarrier(GameObject* go)
+{
+    if (!m_map->CurrentFanOutShardForThisMap())
+        return false;
+
+    m_map->AddFarSpellCallback([this, goGuid = go->GetGUID()](Map* map)
+    {
+        // AddToWorld registers the object right after this hook, so it resolves unless it was already removed again
+        if (GameObject* replayGo = map->GetGameObject(goGuid))
+            OnGameObjectCreate(replayGo);
+    });
+    return true;
+}
+
+bool OutdoorPvP::DeferDropFlagToBarrier(Player* player, uint32 spellId)
+{
+    if (!m_map->CurrentFanOutShardForThisMap())
+        return false;
+
+    m_map->AddFarSpellCallback([this, playerGuid = player->GetGUID(), spellId](Map* map)
+    {
+        if (Player* replayPlayer = ObjectAccessor::GetPlayer(map, playerGuid))
+            HandleDropFlag(replayPlayer, spellId);
+    });
+    return true;
 }
 
 template<class Worker>

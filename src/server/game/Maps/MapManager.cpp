@@ -16,6 +16,7 @@
  */
 
 #include "MapManager.h"
+#include "MapPartitioning.h"
 #include "LayerManager.h"
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
@@ -368,6 +369,9 @@ void MapManager::Update(uint32 diff)
     // cleanup touch shared map state that can produce race conditions across maps.
     for (iter = i_maps.begin(); iter != i_maps.end(); ++iter)
         iter->second->DelayedUpdate(uint32(i_timer.GetCurrent()));
+
+    // MP-080: no map holds the shared fan-out pool between ticks, so an idle one can be released here.
+    sMapPartitionMgr->ReleaseIdleWorkerPool(uint32(i_timer.GetCurrent()));
 
     i_timer.SetCurrent(0);
 }

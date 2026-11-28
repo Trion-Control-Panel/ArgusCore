@@ -80,6 +80,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <array>
 
 NonDefaultConstructible<SpellEffectHandlerFn> SpellEffectHandlers[TOTAL_SPELL_EFFECTS] =
 {
@@ -1469,6 +1470,47 @@ void Spell::EffectCreateRandomItem()
     /// @todo ExecuteLogEffectCreateItem(i, m_spellInfo->Effects[i].ItemType);
 }
 
+namespace
+{
+    // MP-019: everything Spell::EffectPersistentAA does once the radius is known, shared by the direct path and the
+    // barrier replay below so both run the identical sequence. dynObjAura is written as soon as the aura exists,
+    // which for the direct path is Spell::_dynObjAura, exactly as before the split.
+    void CreatePersistentAreaAura(Unit* unitCaster, SpellInfo const* spellInfo, Position const& dest, float radius, SpellCastVisual spellVisual,
+        ObjectGuid const& castId, Difficulty castDifficulty, int32 const* basePoints, ObjectGuid const& castItemGuid, uint32 castItemEntry,
+        int32 castItemLevel, bool addChannelObject, DynObjAura*& dynObjAura)
+    {
+        DynamicObject* dynObj = new DynamicObject(false);
+        if (!dynObj->CreateDynamicObject(unitCaster->GetMap()->GenerateLowGuid<HighGuid::DynamicObject>(), unitCaster, spellInfo, dest, radius,
+            DYNAMIC_OBJECT_AREA_SPELL, spellVisual))
+        {
+            delete dynObj;
+            return;
+        }
+
+        AuraCreateInfo createInfo(castId, spellInfo, castDifficulty, MAX_EFFECT_MASK, dynObj);
+        createInfo
+            .SetCaster(unitCaster)
+            .SetBaseAmount(basePoints)
+            .SetCastItem(castItemGuid, castItemEntry, castItemLevel);
+
+        if (Aura* aura = Aura::TryCreate(createInfo))
+        {
+            dynObjAura = aura->ToDynObjAura();
+            dynObjAura->_RegisterForTargets();
+        }
+        else
+            return;
+
+        ASSERT(dynObjAura->GetDynobjOwner());
+        for (size_t i = 0; i < spellInfo->GetEffects().size(); ++i)
+            if (spellInfo->GetEffect(SpellEffIndex(i)).IsEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA))
+                dynObjAura->_ApplyEffectForTargets(i);
+
+        if (addChannelObject)
+            unitCaster->AddChannelObject(dynObj->GetGUID());
+    }
+}
+
 void Spell::EffectPersistentAA()
 {
     if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT)
@@ -1488,6 +1530,7 @@ void Spell::EffectPersistentAA()
             return;
 
     ASSERT(!_dynObjAura);
+    ASSERT(!_deferredDynObjAuraCancelled);
 
     float radius = 0.0f;
     for (size_t i = 0; i <= effectInfo->EffectIndex; ++i)
@@ -1497,34 +1540,48 @@ void Spell::EffectPersistentAA()
             radius = std::max(radius, spellEffectInfo.CalcRadius(unitCaster));
     }
 
-    DynamicObject* dynObj = new DynamicObject(false);
-    if (!dynObj->CreateDynamicObject(unitCaster->GetMap()->GenerateLowGuid<HighGuid::DynamicObject>(), unitCaster, m_spellInfo, *destTarget, radius, DYNAMIC_OBJECT_AREA_SPELL, m_SpellVisual))
+    // MP-019: on a fan-out worker the DynamicObject cannot be added to the map when the destination is in a grid this
+    // thread does not own or one that is not created yet (Map::AddToMap<DynamicObject> then fails), and the aura needs
+    // its owner in world. Run the whole creation at the serial barrier of this tick instead, from values captured now.
+    // The Spell itself is not touched by the replay: it may be finished and deleted by then. What the Spell would have
+    // done to the object between now and the barrier is reproduced: Spell::cancel removes the caster's dynobjects of
+    // this spell (Unit::RemoveDynObject), so a cancel marks the shared flag and the replay skips; a caster that left
+    // the world would have removed it in Unit::RemoveFromWorld (RemoveAllDynObjects), so the replay skips that too.
+    // Never true when the map is not fanning out, so the serial path below is unchanged.
+    if (unitCaster->GetMap()->WouldDeferAddToMapAt(destTarget->GetPositionX(), destTarget->GetPositionY()))
     {
-        delete dynObj;
+        _deferredDynObjAuraCancelled = std::make_shared<bool>(false);
+
+        std::array<int32, MAX_SPELL_EFFECTS> basePoints;
+        std::copy(std::begin(m_spellValue->EffectBasePoints), std::end(m_spellValue->EffectBasePoints), basePoints.begin());
+
+        unitCaster->GetMap()->AddFarSpellCallback([cancelled = _deferredDynObjAuraCancelled, casterGuid = unitCaster->GetGUID(), spellInfo = m_spellInfo,
+            dest = Position(*destTarget), radius, spellVisual = m_SpellVisual, castId = m_castId, castDifficulty = GetCastDifficulty(), basePoints,
+            castItemGuid = m_castItemGUID, castItemEntry = m_castItemEntry, castItemLevel = m_castItemLevel](Map* map)
+        {
+            if (*cancelled)
+                return;
+
+            Unit* caster = ObjectAccessor::GetUnit(map, casterGuid);
+            if (!caster || !caster->IsInWorld())
+                return;
+
+            // The channel may have ended without a cancel (SendChannelUpdate(0) clears the channel objects); the object then
+            // stays, as on the serial path, but must not be listed as a channel object of a channel that is over.
+            bool addChannelObject = false;
+            if (spellInfo->IsChanneled())
+                if (Spell const* channel = caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+                    addChannelObject = channel->m_castId == castId && channel->getState() != SPELL_STATE_FINISHED;
+
+            DynObjAura* dynObjAura = nullptr;
+            CreatePersistentAreaAura(caster, spellInfo, dest, radius, spellVisual, castId, castDifficulty, basePoints.data(), castItemGuid,
+                castItemEntry, castItemLevel, addChannelObject, dynObjAura);
+        });
         return;
     }
 
-    AuraCreateInfo createInfo(m_castId, m_spellInfo, GetCastDifficulty(), MAX_EFFECT_MASK, dynObj);
-    createInfo
-        .SetCaster(unitCaster)
-        .SetBaseAmount(m_spellValue->EffectBasePoints)
-        .SetCastItem(m_castItemGUID, m_castItemEntry, m_castItemLevel);
-
-    if (Aura* aura = Aura::TryCreate(createInfo))
-    {
-        _dynObjAura = aura->ToDynObjAura();
-        _dynObjAura->_RegisterForTargets();
-    }
-    else
-        return;
-
-    ASSERT(_dynObjAura->GetDynobjOwner());
-    for (size_t i = 0; i < m_spellInfo->GetEffects().size(); ++i)
-        if (m_spellInfo->GetEffect(SpellEffIndex(i)).IsEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA))
-            _dynObjAura->_ApplyEffectForTargets(i);
-
-    if (m_spellInfo->IsChanneled())
-        unitCaster->AddChannelObject(dynObj->GetGUID());
+    CreatePersistentAreaAura(unitCaster, m_spellInfo, *destTarget, radius, m_SpellVisual, m_castId, GetCastDifficulty(), m_spellValue->EffectBasePoints,
+        m_castItemGUID, m_castItemEntry, m_castItemLevel, m_spellInfo->IsChanneled(), _dynObjAura);
 }
 
 void Spell::EffectEnergize()
@@ -2761,6 +2818,25 @@ void Spell::EffectTaunt()
     if (!unitTarget->CanHaveThreatList())
     {
         SendCastResult(SPELL_FAILED_DONT_REPORT);
+        return;
+    }
+
+    // MP-064/MP-066: the decision reads the target's threat list and the match writes it; on a fan-out worker that does
+    // not own the target, the whole read-decide-write sequence runs at the barrier instead, in order, on fresh state.
+    // (SPELL_FAILED_DONT_REPORT is never shown to the client, so the replay does not need the Spell.)
+    if (Map* map = unitTarget->FindMap(); map && map->IsCrossPartition(unitCaster, unitTarget))
+    {
+        map->AddFarSpellCallback([casterGuid = unitCaster->GetGUID(), targetGuid = unitTarget->GetGUID()](Map* map)
+        {
+            Unit* caster = ObjectAccessor::GetUnit(map, casterGuid);
+            Unit* target = ObjectAccessor::GetUnit(map, targetGuid);
+            if (!caster || !target || !caster->IsInWorld() || !target->IsInWorld() || !target->CanHaveThreatList())
+                return;
+
+            ThreatManager& mgr = target->GetThreatManager();
+            if (mgr.GetCurrentVictim() != caster && !mgr.IsThreatListEmpty())
+                mgr.MatchUnitThreatToHighestThreat(caster);
+        });
         return;
     }
 

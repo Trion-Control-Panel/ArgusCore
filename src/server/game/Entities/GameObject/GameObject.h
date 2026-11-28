@@ -234,7 +234,7 @@ class TC_GAME_API GameObject : public WorldObject, public GridObject<GameObject>
         time_t GetRespawnTime() const { return m_respawnTime; }
         time_t GetRespawnTimeEx() const;
 
-        void SetRespawnTime(int32 respawn);
+        void SetRespawnTime(int32 respawn, bool bypassPartitionGuard = false);
         void Respawn();
         bool isSpawned() const
         {
@@ -246,7 +246,8 @@ class TC_GAME_API GameObject : public WorldObject, public GridObject<GameObject>
         void SetSpawnedByDefault(bool b) { m_spawnedByDefault = b; }
         uint32 GetRespawnDelay() const { return m_respawnDelayTime; }
         void Refresh();
-        void DespawnOrUnsummon(Milliseconds delay = 0ms, Seconds forceRespawnTime = 0s);
+        // MP-017: on a fan-out worker that does not own this gameobject the whole call is redone at the serial barrier
+        void DespawnOrUnsummon(Milliseconds delay = 0ms, Seconds forceRespawnTime = 0s, bool bypassPartitionGuard = false);
         void DespawnForPlayer(Player* seer, Seconds respawnTime);
         void Delete(bool bypassPartitionGuard = false);
         void SendGameObjectDespawn();
@@ -497,6 +498,7 @@ class TC_GAME_API GameObject : public WorldObject, public GridObject<GameObject>
         uint32 _worldEffectID;
 
         std::unique_ptr<Vignettes::VignetteData> m_vignette;
+        uint32 m_vignetteAddsQueued = 0;           // MP-003/MP-005: Map::AddInfiniteAOIVignette calls for m_vignette still queued for the barrier
 
         struct PerPlayerState
         {

@@ -1590,7 +1590,7 @@ class TC_GAME_API Unit : public WorldObject
         void _UnregisterDynObject(DynamicObject* dynObj);
         DynamicObject* GetDynObject(uint32 spellId) const;
         std::vector<DynamicObject*> GetDynObjects(uint32 spellId) const;
-        void RemoveDynObject(uint32 spellId);
+        void RemoveDynObject(uint32 spellId, bool bypassPartitionGuard = false);
         void RemoveAllDynObjects();
 
         GameObject* GetGameObject(uint32 spellId) const;
@@ -1612,7 +1612,7 @@ class TC_GAME_API Unit : public WorldObject
             UnitDespawn
         };
 
-        void RemoveAreaTrigger(uint32 spellId);
+        void RemoveAreaTrigger(uint32 spellId, bool bypassPartitionGuard = false);
         void RemoveAreaTrigger(AuraEffect const* aurEff);
         void RemoveAllAreaTriggers(AreaTriggerRemoveReason reason = AreaTriggerRemoveReason::Default);
 
@@ -1965,6 +1965,7 @@ class TC_GAME_API Unit : public WorldObject
         bool m_aiLocked;
 
         std::unordered_set<AbstractFollower*> m_followingMe;
+        bool m_followersReleased = false; // MP-027: RemoveAllFollowers ran since the last AddToWorld
 
         uint32 _lastExtraAttackSpell;
         std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
