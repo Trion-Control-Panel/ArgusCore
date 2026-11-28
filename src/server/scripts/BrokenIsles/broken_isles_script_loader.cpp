@@ -48,6 +48,12 @@ void AddSC_boss_ilgynoth();
 void AddSC_areatrigger_emerald_nightmare();
 void AddSC_boss_elerethe_renferal();
 
+// Broken Shore scenario
+void AddSC_broken_shore_alliance_forces();
+void AddSC_broken_shore_dread_commander();
+void AddSC_broken_shore_krosus();
+void AddSC_scenario_broken_shore();
+
 // Orderhalls
 void AddSC_orderhall_warrior();
 void AddSC_orderhall_rogue();
@@ -86,6 +92,12 @@ void AddBrokenIslesScripts()
     AddSC_boss_ilgynoth();
     AddSC_areatrigger_emerald_nightmare();
     AddSC_boss_elerethe_renferal();
+
+    // Broken Shore scenario
+    AddSC_broken_shore_alliance_forces();
+    AddSC_broken_shore_dread_commander();
+    AddSC_broken_shore_krosus();
+    AddSC_scenario_broken_shore();
 
     // Orderhalls
     AddSC_orderhall_warrior();
