@@ -908,8 +908,9 @@ class TC_GAME_API World
 
         std::mutex _guidAlertLock;
 
-        bool _guidWarn;
-        bool _guidAlert;
+        // Read without _guidAlertLock by every map thread generating a guid (CheckGuidTrigger).
+        std::atomic<bool> _guidWarn;
+        std::atomic<bool> _guidAlert;
         uint32 _warnDiff;
         time_t _warnShutdownTime;
 
