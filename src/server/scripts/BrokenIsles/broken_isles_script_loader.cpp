@@ -32,6 +32,15 @@ void AddSC_instance_trial_of_valor();
 void AddSC_boss_amalgam_of_souls();
 void AddSC_instance_black_rook_hold();
 
+// Eye of Azshara
+void AddSC_instance_eye_of_azshara();
+void AddSC_boss_warlord_parjesh();
+void AddSC_boss_lady_hatecoil();
+void AddSC_boss_king_deepbeard();
+void AddSC_boss_serpentrix();
+void AddSC_boss_wrath_of_azshara();
+void AddSC_eye_of_azshara_trash();
+
 // Orderhalls
 void AddSC_orderhall_warrior();
 void AddSC_orderhall_rogue();
@@ -54,6 +63,15 @@ void AddBrokenIslesScripts()
     // Black Rook Hold
     AddSC_boss_amalgam_of_souls();
     AddSC_instance_black_rook_hold();
+
+    // Eye of Azshara
+    AddSC_instance_eye_of_azshara();
+    AddSC_boss_warlord_parjesh();
+    AddSC_boss_lady_hatecoil();
+    AddSC_boss_king_deepbeard();
+    AddSC_boss_serpentrix();
+    AddSC_boss_wrath_of_azshara();
+    AddSC_eye_of_azshara_trash();
 
     // Orderhalls
     AddSC_orderhall_warrior();
