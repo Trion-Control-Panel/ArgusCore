@@ -346,7 +346,9 @@ inline void Map::_ScriptProcessDoor(Object* source, Object* target, ScriptInfo c
 
 inline GameObject* Map::_FindGameObject(WorldObject* searchObject, ObjectGuid::LowType guid) const
 {
-    return searchObject->GetMap()->GetGameObjectBySpawnId(guid);
+    // MP-074: first match, as before sharding - not Map::GetGameObjectBySpawnId, which prefers a spawned one
+    Map::GameObjectBySpawnIdResult gameObjects = searchObject->GetMap()->GetGameObjectsBySpawnId(guid);
+    return !gameObjects.empty() ? gameObjects.front() : nullptr;
 }
 
 /// Process queued scripts

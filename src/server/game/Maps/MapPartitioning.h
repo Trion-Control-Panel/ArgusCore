@@ -20,6 +20,8 @@
 
 #include "Define.h"
 #include "Optional.h"
+#include <memory>
+#include <mutex>
 #include <shared_mutex>
 #include <string>
 #include <string_view>
@@ -92,6 +94,8 @@ private:
 // Mirrors LayerManager's existing "small, Map-agnostic manager singleton configured from
 // World::LoadConfigSettings" idiom (World.cpp already does sLayerMgr->Configure(...) the same
 // way) rather than inventing a new configuration-loading pattern.
+class PartitionWorkerPool;
+
 class TC_GAME_API MapPartitionMgr
 {
 public:
@@ -141,6 +145,18 @@ public:
     void SetForceDisabled(uint32 mapId, bool disabled);
     bool IsForceDisabled(uint32 mapId) const;
 
+    // MP-080: the one process-wide fan-out pool, created on first use with GetWorkerThreadBudget() threads. A map keeps
+    // the returned reference only for the duration of one fan-out tick. Thread-safe.
+    std::shared_ptr<PartitionWorkerPool> AcquireWorkerPool();
+    // Called once per world tick from MapManager::Update after every map update has joined: drops the pool after
+    // WORKER_POOL_IDLE_RELEASE_MS without any fan-out, so an idle server returns to zero fan-out threads.
+    void ReleaseIdleWorkerPool(uint32 diff);
+    bool HasWorkerPool() const;
+    // Number of pool threads: hardware threads minus one (the waiting map thread helps), at least one.
+    static uint32 GetWorkerThreadBudget();
+
+    static constexpr uint32 WORKER_POOL_IDLE_RELEASE_MS = 5 * 60 * 1000;
+
 private:
     MapPartitionMgr() = default;
 
@@ -152,6 +168,11 @@ private:
 
     mutable std::shared_mutex _forceDisabledLock;
     std::unordered_set<uint32> _forceDisabledMapIds;
+
+    mutable std::mutex _workerPoolLock;
+    std::shared_ptr<PartitionWorkerPool> _workerPool;
+    bool _workerPoolUsed = false;
+    uint32 _workerPoolIdleMs = 0;
 };
 
 #define sMapPartitionMgr MapPartitionMgr::instance()

@@ -20,12 +20,13 @@
 
 void AbstractFollower::SetTarget(Unit* unit)
 {
-    if (unit == _target)
+    Unit* const target = GetTarget();
+    if (unit == target)
         return;
 
-    if (_target)
-        _target->FollowerRemoved(this);
-    _target = unit;
-    if (_target)
-        _target->FollowerAdded(this);
+    // MP-027: the target updates _target together with its follower set (see the member's comment)
+    if (target)
+        target->FollowerRemoved(this);
+    if (unit)
+        unit->FollowerAdded(this);
 }

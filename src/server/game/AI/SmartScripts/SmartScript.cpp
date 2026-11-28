@@ -258,6 +258,38 @@ void SmartScript::ProcessEventsFor(SMART_EVENT e, Unit* unit, uint32 var0, uint3
 
 namespace
 {
+// MP-071: a summon whose Map::AddToMap was deferred to the barrier (fan-out worker, foreign or not yet created grid) is
+// not in world and has no AI yet. Its attack is queued behind the deferred AddToMap, InitSummon and group join of the
+// same summon (same thread, FIFO), so it runs once, after the summon is fully set up. The target is re-resolved there.
+void QueueSummonAttackStart(Map* map, ObjectGuid const& summonGuid, Unit* target)
+{
+    map->AddFarSpellCallback([summonGuid, targetGuid = target ? target->GetGUID() : ObjectGuid::Empty](Map* replayMap)
+    {
+        Creature* summon = replayMap->GetCreature(summonGuid);
+        if (!summon || !summon->IsInWorld() || !summon->AI())
+            return;
+
+        Unit* replayTarget = nullptr;
+        if (!targetGuid.IsEmpty())
+        {
+            replayTarget = ObjectAccessor::GetUnit(*summon, targetGuid);
+            if (!replayTarget || !replayTarget->IsInWorld())
+                return;
+        }
+
+        summon->AI()->AttackStart(replayTarget);
+    });
+}
+
+// The serial path (and any summon that is in world or was despawned) attacks right away, exactly as before.
+void SummonAttackStart(Creature* summon, Unit* target)
+{
+    if (!summon->IsInWorld() && !summon->IsDestroyedObject() && summon->GetMap()->CurrentFanOutShardForThisMap())
+        QueueSummonAttackStart(summon->GetMap(), summon->GetGUID(), target);
+    else
+        summon->AI()->AttackStart(target);
+}
+
 template <typename Result, typename ConcreteActionImpl = Scripting::v2::ActionResult<Result>, typename... Args>
 static std::shared_ptr<ConcreteActionImpl> CreateTimedActionListWaitEventFor(SmartScriptHolder const& e, Args&&... args)
 {
@@ -1251,7 +1283,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     if (Creature* summon = summoner->SummonCreature(e.action.summonCreature.creature, x, y, z, o, (TempSummonType)e.action.summonCreature.type, Milliseconds(e.action.summonCreature.duration), privateObjectOwner))
                         if (e.action.summonCreature.attackInvoker)
-                            summon->AI()->AttackStart(target->ToUnit());
+                            SummonAttackStart(summon, target->ToUnit());
                 }
             }
 
@@ -1262,7 +1294,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (Creature* summon = summoner->SummonCreature(e.action.summonCreature.creature, e.target.x, e.target.y, e.target.z, e.target.o, (TempSummonType)e.action.summonCreature.type, Milliseconds(e.action.summonCreature.duration), privateObjectOwner))
                     if (unit && e.action.summonCreature.attackInvoker)
-                        summon->AI()->AttackStart(unit);
+                        SummonAttackStart(summon, unit);
             }
             break;
         }
@@ -2015,11 +2047,17 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_SUMMON_CREATURE_GROUP:
         {
             std::list<TempSummon*> summonList;
-            GetBaseObject()->SummonCreatureGroup(e.action.creatureGroup.group, &summonList);
+            GuidVector deferredSummons; // MP-071: members whose AddToMap was deferred to the barrier
+            GetBaseObject()->SummonCreatureGroup(e.action.creatureGroup.group, &summonList, &deferredSummons);
 
             for (TempSummon* summon : summonList)
                 if (unit && e.action.creatureGroup.attackInvoker)
                     summon->AI()->AttackStart(unit);
+
+            // queued after SummonCreatureGroup's own group join, so these attack as grouped members
+            if (unit && e.action.creatureGroup.attackInvoker)
+                for (ObjectGuid const& summonGuid : deferredSummons)
+                    QueueSummonAttackStart(GetBaseObject()->GetMap(), summonGuid, unit);
             break;
         }
         case SMART_ACTION_SET_POWER:

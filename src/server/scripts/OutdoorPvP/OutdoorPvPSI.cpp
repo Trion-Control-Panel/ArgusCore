@@ -72,6 +72,10 @@ void OutdoorPvPSI::Update(uint32 /*diff*/)
 
 void OutdoorPvPSI::HandlePlayerEnterZone(Player* player, uint32 zone)
 {
+    // MP-078: the whole override, not only the base part, runs at the barrier when reached from a fan-out worker
+    if (DeferPlayerEnterZoneToBarrier(player, zone))
+        return;
+
     if (player->GetTeam() == m_LastController)
         player->CastSpell(player, SI_CENARION_FAVOR, true);
     OutdoorPvP::HandlePlayerEnterZone(player, zone);
@@ -79,6 +83,10 @@ void OutdoorPvPSI::HandlePlayerEnterZone(Player* player, uint32 zone)
 
 void OutdoorPvPSI::HandlePlayerLeaveZone(Player* player, uint32 zone)
 {
+    // MP-078: see HandlePlayerEnterZone
+    if (DeferPlayerLeaveZoneToBarrier(player, zone))
+        return;
+
     // remove buffs
     player->RemoveAurasDueToSpell(SI_CENARION_FAVOR);
     OutdoorPvP::HandlePlayerLeaveZone(player, zone);
@@ -146,6 +154,10 @@ bool OutdoorPvPSI::HandleAreaTrigger(Player* player, uint32 trigger, bool /*ente
 
 bool OutdoorPvPSI::HandleDropFlag(Player* player, uint32 spellId)
 {
+    // MP-078: a flag aura removed on a fan-out worker is handled at the barrier
+    if (DeferDropFlagToBarrier(player, spellId))
+        return false; // queued - the only caller (OutdoorPvPMgr::HandleDropFlag) discards the result
+
     if (spellId == SI_SILITHYST_FLAG)
     {
         // if it was dropped away from the player's turn-in point, then create a silithyst mound, if it was dropped near the areatrigger, then it was dispelled by the outdoorpvp, so do nothing

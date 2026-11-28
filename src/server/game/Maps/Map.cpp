@@ -66,6 +66,8 @@
 #include "WorldStatePackets.h"
 #include <boost/heap/fibonacci_heap.hpp>
 #include <algorithm>
+#include <chrono>
+#include <limits>
 #include <thread>
 #include <mutex>
 #include <shared_mutex>
@@ -117,7 +119,7 @@ Map::~Map()
     if (!m_scriptSchedule.empty())
         sMapMgr->DecreaseScheduledScriptCount(m_scriptSchedule.size());
 
-    m_terrain->UnloadMMapInstance(GetId(), GetInstanceId(), GetShardCount());
+    m_terrain->UnloadMMapInstance(GetId(), GetInstanceId(), GetShardCount(), GetWorldLayer());
 }
 
 void Map::LoadAllCells()
@@ -129,11 +131,42 @@ void Map::LoadAllCells()
 
 namespace
 {
-    // Largest cell-area radius an anchor is visited with on a partitioned map, and the minimum boundary probe width.
-    constexpr float PARTITION_VISIT_RADIUS_CLAMP = MAX_VISIBILITY_DISTANCE + 1.0f;
+    // MP-076: cells beyond an anchor's visited cells that its component owns (rounded out to whole grids). Cell::Visit
+    // clamps every search to SIZE_OF_GRIDS = MAX_NUMBER_OF_CELLS cells, so a search from an object updated in a visited
+    // cell stays inside; one more cell is slack for an object that moved during its own update.
+    constexpr uint32 FANOUT_REACH_CELLS = MAX_NUMBER_OF_CELLS + 1;
+    // Unowned grids kept between two components' owned grids. 3 grids = 24 cells >= 2 * (FANOUT_REACH_CELLS + 1): a
+    // second search hop from either side (plus one cell of rounding) reaches only unowned grids, and the two sides'
+    // second hops never reach the same cell, so an unguarded write to an object found that way has a single writer.
+    constexpr uint32 FANOUT_GAP_GRIDS = 3;
+}
 
-    // MP-080: how long a Map keeps its fan-out worker threads after its last fan-out tick.
-    constexpr uint32 PARTITION_POOL_IDLE_RELEASE_MS = 5 * MINUTE * IN_MILLISECONDS;
+// Cell a grid object is registered in (changed only by the serial move lists), or null for types without one
+// (players, corpses) and objects not in a grid.
+Cell const* Map::FanOutRegisteredCell(WorldObject const* object)
+{
+    switch (object->GetTypeId())
+    {
+        case TYPEID_UNIT:
+            if (Creature const* creature = object->ToCreature(); creature->IsInGrid())
+                return &creature->GetCurrentCell();
+            break;
+        case TYPEID_GAMEOBJECT:
+            if (GameObject const* go = object->ToGameObject(); go->IsInGrid())
+                return &go->GetCurrentCell();
+            break;
+        case TYPEID_DYNAMICOBJECT:
+            if (DynamicObject const* dynObj = static_cast<DynamicObject const*>(object); dynObj->IsInGrid())
+                return &dynObj->GetCurrentCell();
+            break;
+        case TYPEID_AREATRIGGER:
+            if (AreaTrigger const* at = object->ToAreaTrigger(); at->IsInGrid())
+                return &at->GetCurrentCell();
+            break;
+        default:
+            break;
+    }
+    return nullptr;
 }
 
 void Map::InitStateMachine()
@@ -189,11 +222,6 @@ i_scriptLock(false), _respawnCheckTimer(0), _vignetteUpdateTimer(5200, 5200)
     // _cachedHaloWidth's own comment (Map.h).
     _cachedHaloWidth = sMapPartitionMgr->GetHaloWidth();
 
-    // Phase 3 redesign (ARGUSCORE_FIXES.md) - see _cachedClassificationProbeWidth's own comment
-    // (Map.h) for why this is MAX_VISIBILITY_DISTANCE plus a margin, not GetGridActivationRange().
-    // MP-045: Map::InitVisibilityDistance() below widens it when the visibility range requires.
-    _cachedClassificationProbeWidth = PARTITION_VISIT_RADIUS_CLAMP;
-
     // Phase 3 redesign (ARGUSCORE_FIXES.md) - see _cachedMinPopulationForFanout's own comment (Map.h).
     _cachedMinPopulationForFanout = sMapPartitionMgr->GetMinPopulationForFanout();
 
@@ -211,7 +239,10 @@ i_scriptLock(false), _respawnCheckTimer(0), _vignetteUpdateTimer(5200, 5200)
     // (index shardCount itself) for the serial boundary pass - see _markedCellsByShard's own
     // comment (Map.h).
     _markedCellsByShard.resize(shardCount > 1 ? shardCount + 1 : 1); // MP-082: no boundary slot on a single-shard map
+    _markedCellsDirty.assign(_markedCellsByShard.size(), 0);
     _tickSpilledAnchors.resize(shardCount); // MP-057
+    if (shardCount > 1)
+        _fanOutSlotDone = std::make_unique<std::atomic<bool>[]>(shardCount);
 
     // Phase 3 redesign, Stage 2 (ARGUSCORE_FIXES.md) - sized to shardCount (not shardCount+1 -
     // these buffers are only ever pushed to from an interior fan-out task, which always passes
@@ -248,7 +279,7 @@ i_scriptLock(false), _respawnCheckTimer(0), _vignetteUpdateTimer(5200, 5200)
 
     sTransportMgr->CreateTransportsForMap(this);
 
-    m_terrain->LoadMMapInstance(GetId(), GetInstanceId(), GetShardCount());
+    m_terrain->LoadMMapInstance(GetId(), GetInstanceId(), GetShardCount(), GetWorldLayer());
 
     _worldStateValues = sWorldStateMgr->GetInitialWorldStatesForMap(this);
 }
@@ -258,34 +289,6 @@ void Map::InitVisibilityDistance()
     //init visibility for continents
     m_VisibleDistance = sWorld->getFloatConfig(CONFIG_MAX_VISIBILITY_DISTANCE_CONTINENT);
     m_VisibilityNotifyPeriod = sWorld->getIntConfig(CONFIG_VISIBILITY_NOTIFY_PERIOD_CONTINENT);
-    UpdateClassificationProbeWidth();
-}
-
-void Map::UpdateClassificationProbeWidth()
-{
-    _cachedClassificationProbeWidth = PARTITION_VISIT_RADIUS_CLAMP;
-    _cachedAnchorVisitRadiusClamp = PARTITION_VISIT_RADIUS_CLAMP;
-    if (GetShardCount() <= 1)
-        return;
-
-    // MP-045: a worker updates objects up to R plus one cell away from its anchor (R = the anchor's activation
-    // range: visibility range, cinematic range or a creature's sight), and each of them searches out to V again.
-    // Two shards' workers can only be kept off the same object if that whole reach stays inside the anchor's own
-    // shard, so the boundary strip has to grow with both ranges.
-    float const anchorRadius = std::min(PARTITION_VISIT_RADIUS_CLAMP,
-        std::max({ m_VisibleDistance, sWorld->getFloatConfig(CONFIG_SIGHT_MONSTER), DEFAULT_VISIBILITY_INSTANCE }));
-    float const reachBeyondAnchor = SIZE_OF_GRID_CELL + m_VisibleDistance + 1.0f;
-    float const required = anchorRadius + reachBeyondAnchor;
-    if (required > _cachedClassificationProbeWidth)
-    {
-        _cachedClassificationProbeWidth = required;
-        TC_LOG_WARN("maps", "Map {} is partitioned with a visibility range of {} yd and an anchor activation range of {} yd: the serially "
-            "updated strip along shard boundaries is widened to {} yd on each side. No widening happens while their sum stays at or below {} yd.",
-            GetId(), m_VisibleDistance, anchorRadius, required, PARTITION_VISIT_RADIUS_CLAMP - SIZE_OF_GRID_CELL - 1.0f);
-    }
-
-    // A script-set Creature::m_SightDistance can exceed anchorRadius; cap the visited radius so the strip always covers it.
-    _cachedAnchorVisitRadiusClamp = std::min(PARTITION_VISIT_RADIUS_CLAMP, _cachedClassificationProbeWidth - reachBeyondAnchor);
 }
 
 // Template specialization of utility methods
@@ -680,21 +683,44 @@ void Map::InitializeObject(GameObject* obj)
     obj->_moveState = MAP_OBJECT_CELL_MOVE_NONE;
 }
 
+bool Map::ConsumePendingDeferredAdd(WorldObject* obj)
+{
+    if (GetShardCount() <= 1)
+        return false;
+
+    std::lock_guard<std::mutex> lock(_pendingDeferredAddsLock);
+    return _pendingDeferredAdds.erase(obj) != 0;
+}
+
 bool Map::WouldDeferAddToMapAt(float x, float y) const
 {
     if (GetShardCount() <= 1)
         return false;
 
-    Optional<uint32> currentShard = CurrentFanOutShardForThisMap();
-    if (!currentShard)
+    if (!CurrentFanOutShardForThisMap())
         return false;
 
     CellCoord cellCoord = Trinity::ComputeCellCoord(x, y);
     if (!cellCoord.IsCoordValid())
         return false;
 
+    // MP-076: the add itself writes the destination cell and its create notifier searches up to SIZE_OF_GRIDS around
+    // it; both are only safe inside grids this slot owns. Grid creation/loading is map-wide and never done on a worker.
     Cell cell(cellCoord);
-    return GetPartitionIndexForGrid(cell.GridX(), cell.GridY()) != *currentShard || !getNGrid(cell.GridX(), cell.GridY());
+    if (!IsGridLoaded(GridCoord(cell.GridX(), cell.GridY())))
+        return true;
+
+    CellArea area = Cell::CalculateCellArea(x, y, SIZE_OF_GRIDS);
+    for (uint32 gridX = area.low_bound.x_coord / MAX_NUMBER_OF_CELLS; gridX <= area.high_bound.x_coord / MAX_NUMBER_OF_CELLS; ++gridX)
+    {
+        for (uint32 gridY = area.low_bound.y_coord / MAX_NUMBER_OF_CELLS; gridY <= area.high_bound.y_coord / MAX_NUMBER_OF_CELLS; ++gridY)
+        {
+            Optional<uint32> owner = GetFanOutGridOwner(gridX, gridY);
+            if (!owner || *owner != *CurrentFanOutShardForThisMap())
+                return true;
+        }
+    }
+    return false;
 }
 
 template<class T>
@@ -767,10 +793,23 @@ bool Map::AddToMap(T* obj)
             // review found this window is real, even though the ordering already prevents a
             // literal use-after-free (the _farSpellCallbacks drain runs strictly before
             // RemoveAllObjectsInRemoveList's actual deletes).
+            // MP-083: recorded so RemoveFromMap can tell "despawned before its deferred add replayed" from a bug.
+            {
+                std::lock_guard<std::mutex> lock(_pendingDeferredAddsLock);
+                _pendingDeferredAdds.insert(obj);
+            }
             AddFarSpellCallback([obj](Map* map)
             {
-                if (obj->IsDestroyedObject())
-                    return;
+                {
+                    // An entry already consumed by RemoveFromMap means obj may be deleted: do not touch it.
+                    std::lock_guard<std::mutex> lock(map->_pendingDeferredAddsLock);
+                    auto itr = map->_pendingDeferredAdds.find(obj);
+                    if (itr == map->_pendingDeferredAdds.end())
+                        return;
+                    if (obj->IsDestroyedObject())
+                        return; // RemoveFromMap consumes the pending entry when the removal list deletes it
+                    map->_pendingDeferredAdds.erase(itr);
+                }
                 map->AddToMap(obj);
             });
             // Deliberately NOT symmetric with the Transport* overload below, which returns
@@ -886,51 +925,20 @@ void Map::VisitNearbyCellsOf(WorldObject* obj, TypeContainerVisitor<Trinity::Obj
         return;
 
     // Update mobs/objects in ALL visible cells around object!
-    // Stage 7 recheck fix (ARGUSCORE_FIXES.md) - clamped to _cachedClassificationProbeWidth, not
-    // obj->GetGridActivationRange() unclamped. ClassifyForFanOut's "interior" classification (see
-    // its own comment, this file) proves an interior object's CellArea can't reach outside its own
-    // shard's grid range ONLY if that CellArea's radius never exceeds the same
-    // _cachedClassificationProbeWidth the classification probe used - the two calls used to use two
-    // DIFFERENT radii (this one used the object's own, unbounded GetGridActivationRange()). For a
-    // non-active creature, that range is Creature::m_SightDistance, sourced from the
-    // Creature.MonsterSight config (which historically had no declared Max) or set directly by
-    // scripts - if it ever exceeded the fixed probe width, an interior-classified creature's real
-    // visited-cell radius could reach past where classification assumed it would stop, letting two
-    // shards concurrently Visit() the same cells and Update() the same object.
-    //
-    // CORRECTED in a Stage 9 independent review: the clamp below is gated on GetShardCount() > 1,
-    // NOT unconditional as this comment previously (wrongly) claimed. The classification proof
-    // this clamp exists to preserve is meaningless on an unpartitioned map (GetShardCount() == 1 -
-    // there's only one shard, no other shard's territory to reach into), and "harmless on any
-    // sanely-configured map" was disproven by a real counter-example: Creature::m_SightDistance
-    // can be set directly by scripts to a value with no such ceiling (e.g.
-    // src/server/game/AI/CoreAI/CombatAI.cpp's CasterAI::UpdateAI sets it to
-    // spellInfo->GetMaxRange(false), a spell's max range - normally well under
-    // MAX_VISIBILITY_DISTANCE, but not provably bounded by it). Clamping unconditionally would
-    // have silently shrunk that creature's real visited-cell radius on EVERY map, including
-    // completely unpartitioned ones where this whole feature should have zero observable effect -
-    // a real behavior regression outside this redesign's intended scope, not just a partitioning
-    // correctness nicety.
-    // MP-045: the clamp is _cachedAnchorVisitRadiusClamp, the largest radius the boundary strip is sized for.
-    CellArea area = Cell::CalculateCellArea(obj->GetPositionX(), obj->GetPositionY(),
-        GetShardCount() > 1 ? std::min(obj->GetGridActivationRange(), _cachedAnchorVisitRadiusClamp) : obj->GetGridActivationRange());
+    // MP-045/MP-083: the anchor's real activation range on every map; ownership (BuildFanOutPlan) is sized from it.
+    CellArea area = Cell::CalculateCellArea(obj->GetPositionX(), obj->GetPositionY(), obj->GetGridActivationRange());
 
-    // Phase 3 (ARGUSCORE_FIXES.md) - shard==GetShardCount() is the sentinel boundary-pass slot:
-    // that pass runs strictly after every interior fan-out task has joined (Map::Update), so
-    // reading every shard's bits here is safe (no concurrent writers left) and is what makes the
-    // boundary pass correctly skip a cell an interior task already covered. Any other shard value
-    // only ever reads/writes its own slot - interior classification guarantees it can never
-    // legitimately need to see another shard's bits, and during the parallel phase reading another
-    // shard's bitset while it may still be being written would itself be a race.
+    // shard == GetShardCount() is the serial spill pass: it runs after every slot task has joined, so it may read all
+    // slots' marks and skips a cell any slot already visited. A slot task only reads and writes its own bits.
     bool boundaryPass = (shard == GetShardCount());
 
-    // MP-057: the anchor may have moved since it was classified interior, so a fan-out worker never trusts the
-    // classification alone: it skips every cell outside its own shard's grids and hands the anchor to the serial pass.
+    // MP-057: a slot task never visits a cell in a grid it does not own (the anchor moved after ownership was computed);
+    // the anchor is handed to the serial spill pass, which visits the remaining cells.
     bool const confineToShard = !boundaryPass && GetShardCount() > 1 && CurrentFanOutShardForThisMap().has_value();
     bool spilled = false;
     uint32 cachedGridX = MAX_NUMBER_OF_GRIDS;
     uint32 cachedGridY = MAX_NUMBER_OF_GRIDS;
-    uint32 cachedGridShard = shard;
+    bool cachedGridOwned = true;
 
     for (uint32 x = area.low_bound.x_coord; x <= area.high_bound.x_coord; ++x)
     {
@@ -950,10 +958,11 @@ void Map::VisitNearbyCellsOf(WorldObject* obj, TypeContainerVisitor<Trinity::Obj
                 {
                     cachedGridX = gridX;
                     cachedGridY = gridY;
-                    cachedGridShard = GetPartitionIndexForGrid(gridX, gridY);
+                    Optional<uint32> owner = GetFanOutGridOwner(gridX, gridY);
+                    cachedGridOwned = owner && *owner == shard;
                 }
 
-                if (cachedGridShard != shard)
+                if (!cachedGridOwned)
                 {
                     spilled = true;
                     continue;
@@ -973,79 +982,453 @@ void Map::VisitNearbyCellsOf(WorldObject* obj, TypeContainerVisitor<Trinity::Obj
         _tickSpilledAnchors[shard].push_back(obj);
 }
 
-void Map::ClassifyForFanOut(WorldObject* obj, std::vector<std::vector<WorldObject*>>& interiorBuckets, std::vector<WorldObject*>& boundaryBucket)
+// ---- Fan-out (MP-030, MP-045, MP-076, MP-080; ARGUSCORE_FIXES.md "Map Partitioning round 10") ----
+
+void Map::UpdateFanOut(uint32 t_diff, TypeContainerVisitor<Trinity::ObjectUpdater, GridTypeMapContainer>& gridVisitor,
+    TypeContainerVisitor<Trinity::ObjectUpdater, WorldTypeMapContainer>& worldVisitor)
 {
-    if (!obj || !obj->IsInWorld())
-        return;
+    using Clock = std::chrono::steady_clock;
+    auto micros = [](Clock::time_point from, Clock::time_point to)
+    {
+        return uint64(std::chrono::duration_cast<std::chrono::microseconds>(to - from).count());
+    };
 
-    // Phase 3 redesign (ARGUSCORE_FIXES.md) - if a prior combat/threat/damage/aura pin left this
-    // object's bookkeeping shard (ShardOf, only refreshed when a deferred transfer drains at the
-    // barrier) disagreeing with its live position's shard, its dispatch can't be trusted to agree
-    // with whatever partner it was pinned against - force it through the serial boundary pass
-    // rather than trusting either shard's classification alone. Rare (only objects mid-pin or
-    // freshly transferred); O(1) (ShardOf is a hash lookup already computed elsewhere this same
-    // tick by the guard checks this exists to keep sound). NOTE, corrected in a Stage 7 recheck:
-    // this check alone does NOT establish that CombatReference::Refresh (or any other unguarded
-    // already-pinned-pair fast path) is safe - it only forces a bookkeeping-mismatched object's
-    // OWN cell-area visit into the serial pass, which doesn't prevent some OTHER already-interior
-    // anchor from having covered the same cell in parallel first (VisitNearbyCellsOf's boundary
-    // pass skips cells an interior shard already marked). See CombatReference::Refresh's own
-    // comment (CombatManager.cpp) for what actually protects it - a separate visibility-range
-    // margin, not this check.
-    if (ShardOf(obj) != GetPartitionIndexForObject(obj))
+    char const* const mapTypeName = GetMapTypeName();
+    Clock::time_point const prepareStart = Clock::now();
+
+    // Same anchors, in the same order, as the serial branch of Map::Update. Players are updated here, serially, as
+    // before; only the cell visits (every creature/gameobject/... Update) run on the slot tasks.
+    std::vector<FanOutAnchor> anchors;
+    anchors.reserve(m_mapRefManager.size() * 2 + m_activeNonPlayers.size());
+    uint32 group = 0;
     {
-        boundaryBucket.push_back(obj);
-        _tickDispatchShard[obj] = GetShardCount(); // Stage 8 follow-up fix - see its own comment, Map.h
-        return;
+        TC_METRIC_TIMER("map_update_player_classify_ms",
+            TC_METRIC_TAG("map_id", std::to_string(GetId())),
+            TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())),
+            TC_METRIC_TAG("map_type", mapTypeName));
+        for (m_mapRefIter = m_mapRefManager.begin(); m_mapRefIter != m_mapRefManager.end(); ++m_mapRefIter)
+        {
+            Player* player = m_mapRefIter->GetSource();
+
+            if (!player || !player->IsInWorld())
+                continue;
+
+            player->Update(t_diff);
+
+            if (!player->IsInWorld())
+                continue;
+
+            anchors.push_back({ player, group });
+
+            if (WorldObject* viewPoint = player->GetViewpoint())
+                anchors.push_back({ viewPoint, group });
+
+            if (player->IsInCombat())
+            {
+                for (auto const& pair : player->GetCombatManager().GetPvECombatRefs())
+                    if (Creature* unit = pair.second->GetOther(player)->ToCreature())
+                        if (unit->GetMapId() == player->GetMapId() && !unit->IsWithinDistInMap(player, GetVisibilityRange(), false))
+                            anchors.push_back({ unit, group });
+            }
+
+            {
+                std::unordered_set<Unit*> toVisit;
+                for (std::pair<uint32, AuraApplication*> pair : player->GetAppliedAuras())
+                {
+                    if (Unit* caster = pair.second->GetBase()->GetCaster())
+                        if (caster->GetTypeId() != TYPEID_PLAYER && !caster->IsWithinDistInMap(player, GetVisibilityRange(), false))
+                            toVisit.insert(caster);
+                }
+                for (Unit* unit : toVisit)
+                    anchors.push_back({ unit, group });
+            }
+
+            for (ObjectGuid const& summonGuid : player->m_SummonSlot)
+                if (!summonGuid.IsEmpty())
+                    if (Creature* unit = GetCreature(summonGuid))
+                        if (unit->GetMapId() == player->GetMapId() && !unit->IsWithinDistInMap(player, GetVisibilityRange(), false))
+                            anchors.push_back({ unit, group });
+
+            ++group;
+        }
     }
 
-    // Deliberately _cachedClassificationProbeWidth (MAX_VISIBILITY_DISTANCE + margin), not
-    // obj->GetGridActivationRange() - see that member's own comment (Map.h) for why the smaller,
-    // original probe was unsound, and for the precise (not over-broad) statement of what this
-    // proves: an "interior"-classified object's own CellArea can never reach outside its own
-    // shard's grid range, so it's never Update()-dispatched by two shards at once. It does NOT by
-    // itself bound every read reachable from that object's Update() - see Map.h for the full
-    // reasoning and why Phase 5's guards/Phase 6's halo snapshots still carry the residual
-    // cross-shard read exposure, not this probe.
-    //
-    // Stage 7 recheck fix, CORRECTED in a Stage 8 independent review (ARGUSCORE_FIXES.md) - the
-    // classification decision below must use the SAME _tickForceDisabled snapshot shouldFanOut
-    // already used to decide whether to dispatch at all this tick, not IsNearPartitionBoundary's
-    // own live sMapPartitionMgr->IsForceDisabled() read. The Stage 7 version of this fix added a
-    // `!_tickForceDisabled &&` short-circuit in FRONT of an unchanged IsNearPartitionBoundary(...)
-    // call, reasoning (in its own now-corrected comment) that because ClassifyForFanOut is only
-    // ever reached with _tickForceDisabled already false, the short-circuit was "defense in depth"
-    // - which is exactly backwards: since IsNearPartitionBoundary() ITSELF re-reads the live
-    // switch internally, that inner read - not the outer, always-true `!_tickForceDisabled` guard
-    // - was the one actually deciding the outcome, so the "fix" changed nothing. If the kill-switch
-    // flips mid-tick, AFTER shouldFanOut already latched "fan out" as this tick's decision but
-    // WHILE this classification loop is still iterating, IsNearPartitionBoundary's inner live read
-    // starts unconditionally returning false for the remaining objects - silently reclassifying
-    // genuinely boundary-straddling objects as "interior" and parallel-dispatching them, defeating
-    // the one check that guarantees two shards never visit overlapping cells. Actually fixed this
-    // time by bypassing IsNearPartitionBoundary's own internal kill-switch read entirely and
-    // calling `_cachedPartitionLayout->IsNearBoundary(...)` directly - the frozen `_tickForceDisabled`
-    // check above is now the ONLY kill-switch read this decision depends on, for real.
-    // `_cachedPartitionLayout` is guaranteed non-null here (GetShardCount()>1, required for this
-    // method to ever be reached, only holds if the constructor's layout branch already ran, which
-    // always populates it in the same block - see IsNearPartitionBoundary's own comment, Map.h,
-    // for the identical invariant), but still re-checked rather than trusted, matching this
-    // codebase's established defensive style for every other _cachedPartitionLayout consumer.
-    // IsNearPartitionBoundary's OWN live read stays completely correct and unchanged for its other
-    // callers (PublishHaloSnapshots, EnqueueCrossPartitionTransferIfNeeded, etc. - see
-    // _tickForceDisabled's own comment, Map.h, for why those want maximum responsiveness to a live
-    // toggle); only this one call site needed to stop going through it.
-    if (!_tickForceDisabled && _cachedPartitionLayout && _cachedPartitionLayout->IsNearBoundary(obj->GetPositionX(), obj->GetPositionY(), _cachedClassificationProbeWidth))
+    for (m_activeNonPlayersIter = m_activeNonPlayers.begin(); m_activeNonPlayersIter != m_activeNonPlayers.end();)
     {
-        boundaryBucket.push_back(obj);
-        _tickDispatchShard[obj] = GetShardCount(); // Stage 8 follow-up fix - see its own comment, Map.h
+        WorldObject* obj = *m_activeNonPlayersIter;
+        ++m_activeNonPlayersIter;
+        if (obj && obj->IsInWorld())
+            anchors.push_back({ obj, group++, true });
     }
-    else
+
+    FanOutPlan plan;
+    BuildFanOutPlan(anchors, plan);
+    _lastFanOutStats.PrepareMicros = micros(prepareStart, Clock::now());
+
+    Clock::time_point const parallelStart = Clock::now();
+    _fanOutParallelStart = parallelStart;
     {
-        uint32 shard = GetPartitionIndexForObject(obj);
-        interiorBuckets[shard].push_back(obj);
-        _tickDispatchShard[obj] = shard; // Stage 8 follow-up fix - see its own comment, Map.h
+        TC_METRIC_TIMER("map_update_fanout_dispatch_ms",
+            TC_METRIC_TAG("map_id", std::to_string(GetId())),
+            TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())),
+            TC_METRIC_TAG("map_type", mapTypeName));
+
+        std::shared_ptr<PartitionWorkerPool> pool = sMapPartitionMgr->AcquireWorkerPool();
+        PartitionWorkerPool::TaskGroup taskGroup;
+        // Joins already submitted tasks before taskGroup and the visitors leave scope, also if a Submit throws.
+        struct JoinGuard
+        {
+            PartitionWorkerPool& Pool;
+            PartitionWorkerPool::TaskGroup& Group;
+            ~JoinGuard() { Pool.Wait(Group); }
+        } joinGuard{ *pool, taskGroup };
+        for (uint32 slot = 0; slot < plan.SlotAnchors.size(); ++slot)
+        {
+            if (plan.SlotAnchors[slot].empty())
+                continue;
+
+            pool->Submit(taskGroup, [this, slot, objects = std::move(plan.SlotAnchors[slot]), &gridVisitor, &worldVisitor]()
+            {
+                Clock::time_point const start = Clock::now();
+                try
+                {
+                    FanOutShardScope fanOutShardScope(this, slot);
+                    // An active object can leave the world inside an update run by an earlier anchor of its component (it
+                    // removed itself, AddObjectToRemoveList -> CleanupsBeforeDelete); the serial loop skips it at its
+                    // turn, so the cells only it covers stay unvisited this tick. Every anchor whose cell visit can update
+                    // it shares its component, and a slot keeps the serial order, so skipping it here gives the same
+                    // updates. (A teardown requested by another slot is deferred to the barrier, MP-017.)
+                    for (FanOutSlotAnchor const& anchor : objects)
+                        if (!anchor.SkipIfLeftWorld || anchor.Object->IsInWorld())
+                            VisitNearbyCellsOf(anchor.Object, gridVisitor, worldVisitor, slot);
+                }
+                catch (std::exception const& e)
+                {
+                    TC_LOG_ERROR("misc", "Map {} instance {} fan-out slot {} threw: {}", GetId(), GetInstanceId(), slot, e.what());
+                }
+                catch (...)
+                {
+                    TC_LOG_ERROR("misc", "Map {} instance {} fan-out slot {} threw a non-standard exception", GetId(), GetInstanceId(), slot);
+                }
+                _lastFanOutStats.SlotMicros[slot] = uint64(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count());
+                // release: a later reader of this slot's grids (IsCurrentWorkerAllowedToRead) sees every write above
+                _fanOutSlotDone[slot].store(true, std::memory_order_release);
+            });
+        }
     }
+    _lastFanOutStats.ParallelMicros = micros(parallelStart, Clock::now());
+
+    Clock::time_point const tailStart = Clock::now();
+    EndFanOutOwnership();
+
+    // Merges every PerShardDeferredBuffer filled during the parallel phase into its real container before the spill
+    // pass, which runs with no fan-out context and writes the containers directly.
+    DrainDeferredBuffers();
+
+    // MP-057: cells an anchor could not visit from its slot (it had moved into a grid the slot did not own).
+    uint32 spilled = 0;
+    for (std::vector<WorldObject*>& spilledAnchors : _tickSpilledAnchors)
+    {
+        for (WorldObject* obj : spilledAnchors)
+            if (obj->IsInWorld())
+                VisitNearbyCellsOf(obj, gridVisitor, worldVisitor, GetShardCount());
+        spilled += uint32(spilledAnchors.size());
+        spilledAnchors.clear();
+    }
+
+    _lastFanOutStats.SpilledAnchors = spilled;
+    _lastFanOutStats.ForeignCellAccesses = _fanOutForeignCellAccesses.exchange(0);
+    _lastFanOutStats.SuppressedGridLoads = _fanOutSuppressedGridLoads.exchange(0);
+    _lastFanOutStats.SerialTailMicros = micros(tailStart, Clock::now());
+
+    uint64 busy = 0;
+    for (uint64 slotMicros : _lastFanOutStats.SlotMicros)
+        busy += slotMicros;
+
+    TC_METRIC_VALUE("map_fanout_components", uint64(_lastFanOutStats.Components),
+        TC_METRIC_TAG("map_id", std::to_string(GetId())), TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
+    TC_METRIC_VALUE("map_fanout_slots_used", uint64(_lastFanOutStats.SlotsUsed),
+        TC_METRIC_TAG("map_id", std::to_string(GetId())), TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
+    TC_METRIC_VALUE("map_fanout_largest_component", uint64(_lastFanOutStats.LargestComponentAnchors),
+        TC_METRIC_TAG("map_id", std::to_string(GetId())), TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
+    TC_METRIC_VALUE("map_fanout_prepare_us", _lastFanOutStats.PrepareMicros,
+        TC_METRIC_TAG("map_id", std::to_string(GetId())), TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
+    TC_METRIC_VALUE("map_fanout_parallel_us", _lastFanOutStats.ParallelMicros,
+        TC_METRIC_TAG("map_id", std::to_string(GetId())), TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
+    TC_METRIC_VALUE("map_fanout_slot_busy_us", busy,
+        TC_METRIC_TAG("map_id", std::to_string(GetId())), TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
+    TC_METRIC_VALUE("map_fanout_serial_tail_us", _lastFanOutStats.SerialTailMicros,
+        TC_METRIC_TAG("map_id", std::to_string(GetId())), TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
+    TC_METRIC_VALUE("map_fanout_spilled_anchors", uint64(spilled),
+        TC_METRIC_TAG("map_id", std::to_string(GetId())), TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
+    if (_lastFanOutStats.ForeignCellAccesses || _lastFanOutStats.SuppressedGridLoads)
+    {
+        TC_METRIC_VALUE("map_fanout_foreign_cell_accesses", uint64(_lastFanOutStats.ForeignCellAccesses),
+            TC_METRIC_TAG("map_id", std::to_string(GetId())), TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
+        TC_LOG_ERROR("maps", "Map {} instance {}: fan-out tick had {} cell visit(s) into a grid owned by another running slot and {} suppressed "
+            "grid load(s) on a worker (see ARGUSCORE_FIXES.md, MP-076 residuals).", GetId(), GetInstanceId(),
+            _lastFanOutStats.ForeignCellAccesses, _lastFanOutStats.SuppressedGridLoads);
+    }
+}
+
+void Map::BuildFanOutPlan(std::vector<FanOutAnchor> const& anchors, FanOutPlan& plan)
+{
+    uint32 const slotCount = std::min<uint32>(GetShardCount(), FANOUT_MAX_SLOTS);
+    constexpr uint32 gridCount = MAX_NUMBER_OF_GRIDS * MAX_NUMBER_OF_GRIDS;
+    constexpr uint32 none = std::numeric_limits<uint32>::max();
+
+    if (_fanOutGridOwner.empty())
+        _fanOutGridOwner.assign(gridCount, 0);
+
+    // 24-bit epoch; 0 means "no epoch", so an all-zero array is unowned. Wrap: clear once every 16M fan-out ticks.
+    if (++_fanOutEpoch > 0xFFFFFF)
+    {
+        std::fill(_fanOutGridOwner.begin(), _fanOutGridOwner.end(), 0u);
+        _fanOutEpoch = 1;
+    }
+
+    struct GridRect
+    {
+        uint32 LowX, LowY, HighX, HighY;
+    };
+    struct Footprint
+    {
+        GridRect Owned;
+        uint32 Anchor;
+    };
+
+    std::vector<uint32> parent(anchors.size());
+    for (uint32 i = 0; i < parent.size(); ++i)
+        parent[i] = i;
+    auto find = [&parent](uint32 i)
+    {
+        while (parent[i] != i)
+        {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
+    };
+    auto unite = [&](uint32 a, uint32 b)
+    {
+        a = find(a);
+        b = find(b);
+        if (a != b)
+            parent[std::max(a, b)] = std::min(a, b);
+    };
+
+    auto gridOf = [](float x, float y, GridRect& out)
+    {
+        CellCoord cell = Trinity::ComputeCellCoord(x, y);
+        if (!cell.IsCoordValid())
+            return false;
+        out.LowX = out.HighX = cell.x_coord / MAX_NUMBER_OF_CELLS;
+        out.LowY = out.HighY = cell.y_coord / MAX_NUMBER_OF_CELLS;
+        return true;
+    };
+
+    std::vector<Footprint> footprints;
+    footprints.reserve(anchors.size() * 2);
+    std::vector<bool> valid(anchors.size(), false);
+    std::unordered_map<uint32, uint32> firstOfGroup;
+    std::unordered_map<WorldObject const*, uint32> firstOfObject;
+
+    for (uint32 i = 0; i < anchors.size(); ++i)
+    {
+        WorldObject* obj = anchors[i].Object;
+        if (!obj->IsInWorld() || !obj->IsPositionValid())
+            continue;
+        valid[i] = true;
+
+        auto [groupIt, newGroup] = firstOfGroup.try_emplace(anchors[i].Group, i);
+        if (!newGroup)
+            unite(i, groupIt->second);
+        auto [objIt, newObject] = firstOfObject.try_emplace(obj, i);
+        if (!newObject)
+            unite(i, objIt->second);
+
+        // Exactly the cell area VisitNearbyCellsOf will use, widened by one search radius plus slack, as grids.
+        CellArea area = Cell::CalculateCellArea(obj->GetPositionX(), obj->GetPositionY(), obj->GetGridActivationRange());
+        uint32 const lowX = area.low_bound.x_coord > FANOUT_REACH_CELLS ? area.low_bound.x_coord - FANOUT_REACH_CELLS : 0;
+        uint32 const lowY = area.low_bound.y_coord > FANOUT_REACH_CELLS ? area.low_bound.y_coord - FANOUT_REACH_CELLS : 0;
+        uint32 const highX = std::min<uint32>(area.high_bound.x_coord + FANOUT_REACH_CELLS, TOTAL_NUMBER_OF_CELLS_PER_MAP - 1);
+        uint32 const highY = std::min<uint32>(area.high_bound.y_coord + FANOUT_REACH_CELLS, TOTAL_NUMBER_OF_CELLS_PER_MAP - 1);
+        footprints.push_back({ { lowX / MAX_NUMBER_OF_CELLS, lowY / MAX_NUMBER_OF_CELLS, highX / MAX_NUMBER_OF_CELLS, highY / MAX_NUMBER_OF_CELLS }, i });
+
+        // Objects this anchor is linked to by pointer (charm, vehicle, owner, current victim) are owned by its component
+        // too, wherever they stand, so the links an anchor's update follows stay inside one execution context.
+        // MP-066: the same for every unit it is in combat with (threat implies combat), and for the units it controls
+        // and theirs, so that an existing threat/combat pair is never split across two contexts: AddThreat -> GetThreat
+        // -> target selection on such a pair always runs synchronously, in order, on one thread.
+        // Both the position grid and the registered-cell grid: they differ for an object moved serially this tick before
+        // the move lists ran, and the registered cell is what decides which slot updates it (and IsUnsafe).
+        auto addRegisteredCell = [&](WorldObject const* linked)
+        {
+            if (Cell const* cell = FanOutRegisteredCell(linked))
+                footprints.push_back({ { cell->GridX(), cell->GridY(), cell->GridX(), cell->GridY() }, i });
+        };
+        auto addLink = [&](WorldObject const* linked)
+        {
+            GridRect rect;
+            if (linked && linked != obj && linked->IsInWorld() && linked->GetMap() == this && gridOf(linked->GetPositionX(), linked->GetPositionY(), rect))
+            {
+                footprints.push_back({ rect, i });
+                addRegisteredCell(linked);
+            }
+        };
+        addRegisteredCell(obj);
+        auto addUnitLinks = [&](Unit const* unit)
+        {
+            addLink(unit->GetCharmerOrOwner());
+            addLink(unit->GetCharmed());
+            addLink(unit->GetVehicleBase());
+            addLink(unit->GetVictim());
+            CombatManager const& combat = unit->GetCombatManager();
+            for (auto const& [guid, ref] : combat.GetPvECombatRefs())
+                addLink(ref->GetOther(unit));
+            for (auto const& [guid, ref] : combat.GetPvPCombatRefs())
+                addLink(ref->GetOther(unit));
+        };
+        if (Unit const* unit = obj->ToUnit())
+        {
+            addLink(unit);
+            addUnitLinks(unit);
+            for (Unit const* controlled : unit->m_Controlled)
+            {
+                addLink(controlled);
+                addUnitLinks(controlled);
+            }
+        }
+    }
+
+    // Spatial union: every footprint is rasterised widened by half the gap; two footprints that touch after widening
+    // are less than FANOUT_GAP_GRIDS apart, so their anchors must share a component.
+    std::vector<uint32> raster(gridCount, none);
+    // Low side widened by gap/2, high side by gap - gap/2: two rectangles overlap after widening exactly when fewer than
+    // FANOUT_GAP_GRIDS grids lie between them (also for an odd gap).
+    uint32 const lowWiden = FANOUT_GAP_GRIDS / 2;
+    uint32 const highWiden = FANOUT_GAP_GRIDS - lowWiden;
+    for (Footprint const& footprint : footprints)
+    {
+        uint32 const lowX = footprint.Owned.LowX > lowWiden ? footprint.Owned.LowX - lowWiden : 0;
+        uint32 const lowY = footprint.Owned.LowY > lowWiden ? footprint.Owned.LowY - lowWiden : 0;
+        uint32 const highX = std::min<uint32>(footprint.Owned.HighX + highWiden, MAX_NUMBER_OF_GRIDS - 1);
+        uint32 const highY = std::min<uint32>(footprint.Owned.HighY + highWiden, MAX_NUMBER_OF_GRIDS - 1);
+        for (uint32 x = lowX; x <= highX; ++x)
+        {
+            for (uint32 y = lowY; y <= highY; ++y)
+            {
+                uint32& cell = raster[x * MAX_NUMBER_OF_GRIDS + y];
+                if (cell == none)
+                    cell = footprint.Anchor;
+                else
+                    unite(footprint.Anchor, cell);
+            }
+        }
+    }
+
+    // Components, heaviest first, onto the least loaded slot (longest-processing-time-first).
+    std::unordered_map<uint32, uint32> componentWeight;
+    for (uint32 i = 0; i < anchors.size(); ++i)
+        if (valid[i])
+            ++componentWeight[find(i)];
+
+    std::vector<std::pair<uint32, uint32>> components(componentWeight.begin(), componentWeight.end());
+    std::sort(components.begin(), components.end(), [](auto const& l, auto const& r)
+    {
+        return l.second != r.second ? l.second > r.second : l.first < r.first;
+    });
+
+    std::vector<uint32> slotLoad(slotCount, 0);
+    std::unordered_map<uint32, uint32> componentSlot;
+    for (auto const& [root, weight] : components)
+    {
+        uint32 const slot = uint32(std::min_element(slotLoad.begin(), slotLoad.end()) - slotLoad.begin());
+        slotLoad[slot] += weight;
+        componentSlot[root] = slot;
+    }
+
+    uint32 const epochTag = _fanOutEpoch << 8;
+    uint32 ownedGrids = 0;
+    for (Footprint const& footprint : footprints)
+    {
+        uint32 const tag = epochTag | componentSlot[find(footprint.Anchor)];
+        for (uint32 x = footprint.Owned.LowX; x <= footprint.Owned.HighX; ++x)
+        {
+            for (uint32 y = footprint.Owned.LowY; y <= footprint.Owned.HighY; ++y)
+            {
+                uint32& owner = _fanOutGridOwner[x * MAX_NUMBER_OF_GRIDS + y];
+                ASSERT((owner >> 8) != _fanOutEpoch || owner == tag, "Map::BuildFanOutPlan: grid [%u, %u] claimed by two slots", x, y);
+                if (owner != tag)
+                {
+                    owner = tag;
+                    ++ownedGrids;
+                }
+            }
+        }
+    }
+
+    plan.SlotAnchors.assign(slotCount, {});
+    for (uint32 i = 0; i < anchors.size(); ++i)
+        if (valid[i])
+            plan.SlotAnchors[componentSlot[find(i)]].push_back({ anchors[i].Object, anchors[i].SkipIfLeftWorld });
+
+    uint32 slotsUsed = 0;
+    for (uint32 slot = 0; slot < slotCount; ++slot)
+    {
+        _fanOutSlotDone[slot].store(plan.SlotAnchors[slot].empty(), std::memory_order_relaxed);
+        if (!plan.SlotAnchors[slot].empty())
+            ++slotsUsed;
+    }
+
+    _lastFanOutStats.Anchors = uint32(anchors.size());
+    _lastFanOutStats.Components = uint32(components.size());
+    _lastFanOutStats.LargestComponentAnchors = components.empty() ? 0 : components.front().second;
+    _lastFanOutStats.SlotsUsed = slotsUsed;
+    _lastFanOutStats.OwnedGrids = ownedGrids;
+    _lastFanOutStats.SlotMicros.assign(slotCount, 0);
+
+    // Published to the workers by PartitionWorkerPool::Submit's queue lock.
+    _fanOutOwnershipLive = true;
+}
+
+void Map::EndFanOutOwnership()
+{
+    _fanOutOwnershipLive = false;
+}
+
+Optional<uint32> Map::GetFanOutGridOwner(uint32 gridX, uint32 gridY) const
+{
+    if (!_fanOutOwnershipLive || gridX >= MAX_NUMBER_OF_GRIDS || gridY >= MAX_NUMBER_OF_GRIDS)
+        return {};
+
+    uint32 const tag = _fanOutGridOwner[gridX * MAX_NUMBER_OF_GRIDS + gridY];
+    if ((tag >> 8) != _fanOutEpoch)
+        return {};
+    return tag & FANOUT_OWNER_SLOT_MASK;
+}
+
+bool Map::IsCurrentWorkerAllowedToRead(uint32 gridX, uint32 gridY) const
+{
+    Optional<uint32> current = CurrentFanOutShardForThisMap();
+    if (!current)
+        return true;
+
+    // Unowned grids are read-only for everyone during the parallel phase; a finished slot writes nothing any more.
+    Optional<uint32> owner = GetFanOutGridOwner(gridX, gridY);
+    return !owner || *owner == *current || _fanOutSlotDone[*owner].load(std::memory_order_acquire);
+}
+
+void Map::NoteForeignCellAccess(uint32 gridX, uint32 gridY) const
+{
+    if (!_fanOutForeignCellAccesses.fetch_add(1, std::memory_order_relaxed))
+        TC_LOG_ERROR("maps", "Map {} instance {}: fan-out slot {} visited grid [{}, {}] owned by slot {} while it was still running.",
+            GetId(), GetInstanceId(), CurrentFanOutShardForThisMap().value_or(0), gridX, gridY, GetFanOutGridOwner(gridX, gridY).value_or(0));
+}
+
+void Map::NoteSuppressedGridLoad() const
+{
+    _fanOutSuppressedGridLoads.fetch_add(1, std::memory_order_relaxed);
 }
 
 // Phase 3 redesign, Stage 2 (ARGUSCORE_FIXES.md) - merges every PerShardDeferredBuffer filled
@@ -1114,11 +1497,6 @@ void Map::Update(uint32 t_diff)
     if (wasForceDisabled && !_tickForceDisabled && GetShardCount() > 1)
         ResyncPartitionBookkeeping();
 
-    // Stage 8 follow-up fix (ARGUSCORE_FIXES.md) - see _tickDispatchShard's own comment (Map.h).
-    // Cleared unconditionally (not just on the fan-out branch) so a map that fans out on one tick
-    // and doesn't on the next never leaves stale entries an unrelated later IsCrossPartition read
-    // could misinterpret.
-    _tickDispatchShard.clear();
 
     {
         TC_METRIC_TIMER("map_update_dynamic_tree_ms",
@@ -1179,8 +1557,7 @@ void Map::Update(uint32 t_diff)
     // once per tick rather than woven into the hot common-case loop below, so an unpartitioned or
     // below-threshold map takes the exact byte-identical path it always has (zero added cost, not
     // just a cheap one - matches every other guard this feature has added). _tickForceDisabled is
-    // re-latched every tick (just above) independent of whether _partitionWorkerPool was already
-    // constructed - the Phase 7 kill-switch stays live even after fan-out has started for a map,
+    // re-latched every tick (just above) - the Phase 7 kill-switch stays live even after fan-out has started for a map,
     // it just can no longer flip mid-tick underneath already-dispatched work (see that member's
     // own comment). _cachedMinPopulationForFanout is frozen at construction (Phase 3 redesign,
     // ARGUSCORE_FIXES.md) rather than read live here, matching _cachedHaloWidth's precedent - see
@@ -1191,14 +1568,6 @@ void Map::Update(uint32 t_diff)
 
     if (!shouldFanOut)
     {
-        // MP-080: an emptied layer or a map that went quiet gives its worker threads back.
-        if (_partitionWorkerPool)
-        {
-            _partitionWorkerPoolIdleMs += t_diff;
-            if (_partitionWorkerPoolIdleMs >= PARTITION_POOL_IDLE_RELEASE_MS)
-                _partitionWorkerPool.reset();
-        }
-
         // the player iterator is stored in the map object
         // to make sure calls to Map::Remove don't invalidate it
         {
@@ -1281,170 +1650,7 @@ void Map::Update(uint32 t_diff)
         }
     }
     else
-    {
-        // Phase 3 fan-out. See ARGUSCORE_FIXES.md for the full design rationale, in particular
-        // why dispatch is based on cell/grid ownership (ClassifyForFanOut, Map.cpp) rather than
-        // merely grouping players by their own shard - the latter was an earlier draft that an
-        // independent review caught as a real data race (two players near a boundary can have
-        // overlapping CellAreas, which would let two threads call Update() on the same physical
-        // creature concurrently).
-        std::vector<std::vector<WorldObject*>> interiorBuckets(GetShardCount());
-        std::vector<WorldObject*> boundaryBucket;
-
-        {
-            // Phase 3 (ARGUSCORE_FIXES.md) - deliberately NOT "map_update_player_grid_ms" (the
-            // non-fan-out branch's name for this timer): on this branch the real cell-visiting
-            // cost moves into map_update_fanout_dispatch_ms below, so reusing the old name here
-            // would make an operator watching that metric across the fan-out threshold see a
-            // misleading drop that's just relabeled work, not less work done - an independent
-            // review flagged this as worth a distinct name so dashboards/alerting aren't misled.
-            TC_METRIC_TIMER("map_update_player_classify_ms",
-                TC_METRIC_TAG("map_id", std::to_string(GetId())),
-                TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())),
-                TC_METRIC_TAG("map_type", mapTypeName));
-            for (m_mapRefIter = m_mapRefManager.begin(); m_mapRefIter != m_mapRefManager.end(); ++m_mapRefIter)
-            {
-                Player* player = m_mapRefIter->GetSource();
-
-                if (!player || !player->IsInWorld())
-                    continue;
-
-                // update players at tick - stays serial, main thread, m_mapRefManager order,
-                // exactly as on the non-fan-out path (Decision 4 - players themselves are never
-                // partitioned). Only the nearby-object visit/update work below is fanned out.
-                player->Update(t_diff);
-
-                ClassifyForFanOut(player, interiorBuckets, boundaryBucket);
-
-                // If player is using far sight or mind vision, visit that object too
-                if (WorldObject* viewPoint = player->GetViewpoint())
-                    ClassifyForFanOut(viewPoint, interiorBuckets, boundaryBucket);
-
-                // Handle updates for creatures in combat with player and are more than 60 yards away
-                if (player->IsInCombat())
-                {
-                    for (auto const& pair : player->GetCombatManager().GetPvECombatRefs())
-                        if (Creature* unit = pair.second->GetOther(player)->ToCreature())
-                            if (unit->GetMapId() == player->GetMapId() && !unit->IsWithinDistInMap(player, GetVisibilityRange(), false))
-                                ClassifyForFanOut(unit, interiorBuckets, boundaryBucket);
-                }
-
-                { // Update any creatures that own auras the player has applications of
-                    std::unordered_set<Unit*> toVisit;
-                    for (std::pair<uint32, AuraApplication*> pair : player->GetAppliedAuras())
-                    {
-                        if (Unit* caster = pair.second->GetBase()->GetCaster())
-                            if (caster->GetTypeId() != TYPEID_PLAYER && !caster->IsWithinDistInMap(player, GetVisibilityRange(), false))
-                                toVisit.insert(caster);
-                    }
-                    for (Unit* unit : toVisit)
-                        ClassifyForFanOut(unit, interiorBuckets, boundaryBucket);
-                }
-
-                { // Update player's summons
-                    // Totems
-                    for (ObjectGuid const& summonGuid : player->m_SummonSlot)
-                        if (!summonGuid.IsEmpty())
-                            if (Creature* unit = GetCreature(summonGuid))
-                                if (unit->GetMapId() == player->GetMapId() && !unit->IsWithinDistInMap(player, GetVisibilityRange(), false))
-                                    ClassifyForFanOut(unit, interiorBuckets, boundaryBucket);
-                }
-            }
-        }
-
-        // non-player active objects - classified individually right alongside player-driven
-        // candidates (real parallelism benefit for the interior-classified ones), while
-        // m_activeNonPlayers itself deliberately stays the flat, unsharded container it is today
-        // (see ARGUSCORE_FIXES.md - ActiveObjectsNearGrid's separate grid-unload-eligibility use
-        // of this same set isn't part of this phase's scope).
-        {
-            // See the map_update_player_classify_ms comment above - same reasoning, distinct name
-            // from the non-fan-out branch's "map_update_active_objects_ms" since the real visiting
-            // cost for these objects also moves into map_update_fanout_dispatch_ms below.
-            TC_METRIC_TIMER("map_update_active_objects_classify_ms",
-                TC_METRIC_TAG("map_id", std::to_string(GetId())),
-                TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())),
-                TC_METRIC_TAG("map_type", mapTypeName));
-            for (m_activeNonPlayersIter = m_activeNonPlayers.begin(); m_activeNonPlayersIter != m_activeNonPlayers.end();)
-            {
-                WorldObject* obj = *m_activeNonPlayersIter;
-                ++m_activeNonPlayersIter;
-                ClassifyForFanOut(obj, interiorBuckets, boundaryBucket);
-            }
-        }
-
-        {
-            TC_METRIC_TIMER("map_update_fanout_dispatch_ms",
-                TC_METRIC_TAG("map_id", std::to_string(GetId())),
-                TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())),
-                TC_METRIC_TAG("map_type", mapTypeName));
-
-            if (!_partitionWorkerPool)
-            {
-                // MP-080: a task carries its own shard (FanOutShardScope), so any thread can run any shard's task
-                // and more threads than the machine has cores only add scheduling cost.
-                uint32 threads = GetShardCount();
-                if (uint32 const hardwareThreads = std::thread::hardware_concurrency())
-                    threads = std::min(threads, hardwareThreads);
-                _partitionWorkerPool = std::make_unique<PartitionWorkerPool>(threads);
-            }
-            _partitionWorkerPoolIdleMs = 0;
-
-            for (uint32 shard = 0; shard < GetShardCount(); ++shard)
-            {
-                if (interiorBuckets[shard].empty())
-                    continue;
-
-                _partitionWorkerPool->Submit([this, shard, objects = std::move(interiorBuckets[shard]), &grid_object_update, &world_object_update]()
-                {
-                    // Phase 3 redesign (ARGUSCORE_FIXES.md) - establishes t_currentFanOutShard for
-                    // the duration of this task, so Map::AddToMap<T> (and anything else that reads
-                    // it) knows which shard's work is executing on this thread - see
-                    // t_currentFanOutShard's own comment (Map.h). RAII, inside the try, so it's
-                    // cleared even if the task throws.
-                    try
-                    {
-                        FanOutShardScope fanOutShardScope(this, shard);
-                        for (WorldObject* obj : objects)
-                            VisitNearbyCellsOf(obj, grid_object_update, world_object_update, shard);
-                    }
-                    catch (std::exception const& e)
-                    {
-                        TC_LOG_ERROR("misc", "Map {} instance {} shard {} fan-out task threw: {}", GetId(), GetInstanceId(), shard, e.what());
-                    }
-                    catch (...)
-                    {
-                        TC_LOG_ERROR("misc", "Map {} instance {} shard {} fan-out task threw a non-standard exception", GetId(), GetInstanceId(), shard);
-                    }
-                });
-            }
-            _partitionWorkerPool->WaitAll();
-
-            // Phase 3 redesign, Stage 2 (ARGUSCORE_FIXES.md) - merges every PerShardDeferredBuffer
-            // filled during the parallel phase into its real container, strictly after every
-            // interior task has joined and strictly BEFORE the boundary pass below, so the
-            // boundary pass (which runs with no fan-out context set, hence writes its own
-            // containers directly) sees a fully-consistent Map rather than racing these merges.
-            DrainDeferredBuffers();
-
-            // Boundary-classified objects (near a partition edge - their CellArea legitimately
-            // reaches into more than one shard's grid range) are processed serially here, strictly
-            // after every interior task has joined - never concurrently with the parallel phase.
-            // VisitNearbyCellsOf's sentinel shard (GetShardCount()) dedups against every interior
-            // shard's bits too, so a cell an interior task already covered is correctly skipped.
-            for (WorldObject* obj : boundaryBucket)
-                VisitNearbyCellsOf(obj, grid_object_update, world_object_update, GetShardCount());
-
-            // MP-057: finish the cells an interior anchor could not visit from its own worker.
-            for (std::vector<WorldObject*>& spilledAnchors : _tickSpilledAnchors)
-            {
-                for (WorldObject* obj : spilledAnchors)
-                    if (obj->IsInWorld())
-                        VisitNearbyCellsOf(obj, grid_object_update, world_object_update, GetShardCount());
-                spilledAnchors.clear();
-            }
-        }
-    }
+        UpdateFanOut(t_diff, grid_object_update, world_object_update);
 
     {
         TC_METRIC_TIMER("map_update_transports_ms",
@@ -1680,31 +1886,11 @@ void Map::RemoveFromMap(T *obj, bool remove)
     if (!inWorld) // if was in world, RemoveFromWorld() called DestroyForNearbyPlayers()
         obj->UpdateObjectVisibilityOnDestroy();
 
-    // Phase 3 redesign (ARGUSCORE_FIXES.md) - IsInGrid() guard, not unconditional. An independent
-    // review found a real path to this being false: Map::AddToMap can defer an object's creation
-    // to the barrier (see AddToMap's own comment) and return before ever calling AddToGrid; if
-    // that same object is despawned by AI/script before the barrier replay runs, the replay's own
-    // IsDestroyedObject() guard correctly skips replaying AddToMap (so the object is never added
-    // to a grid at all), but RemoveAllObjectsInRemoveList still processes the pending removal and
-    // reaches here - RemoveFromGrid()'s own ASSERT(IsInGrid()) would abort a release build (the
-    // assert is live outside PERFORMANCE_PROFILING) on an invariant this new deferred-creation
-    // path can legitimately violate.
-    // Stage 9 follow-up note (ARGUSCORE_FIXES.md, independent review finding) - this guard is
-    // necessarily broader than the one specific scenario documented above (deferred AddToMap
-    // replay skipped via IsDestroyedObject): it silently no-ops for ANY object that reaches here
-    // without being in a grid, not just that one case, so it also masks a genuine double-removal
-    // bug (calling RemoveFromMap twice on the same object) that used to hard-abort via
-    // RemoveFromGrid()'s own ASSERT(IsInGrid()) even in release builds. No cheap way to
-    // distinguish "never entered a grid due to deferred creation" from "already removed" without
-    // new state tracking dedicated to this one diagnostic - not worth adding given the guard
-    // itself is still correct and necessary. Debug-only log instead, so an investigation at least
-    // has a trace of every skip, legitimate or not.
-    if (obj->IsInGrid())
+    // MP-083: the only legitimate way to get here without a grid is an object whose AddToMap was deferred to the
+    // barrier and which was removed before that replay; it is consumed from _pendingDeferredAdds. Anything else
+    // (a double removal) still hits RemoveFromGrid's ASSERT(IsInGrid()), exactly as without partitioning.
+    if (obj->IsInGrid() || !ConsumePendingDeferredAdd(obj))
         obj->RemoveFromGrid();
-#ifdef TRINITY_DEBUG
-    else
-        TC_LOG_DEBUG("maps", "Map::RemoveFromMap: object {} was not in a grid - skipped RemoveFromGrid (see this call site's own comment for why this is not necessarily a bug).", obj->GetGUID().ToString());
-#endif
 
     obj->ResetMap();
 
@@ -3573,31 +3759,56 @@ ObjectGuidGenerator& Map::GetGuidSequenceGenerator(HighGuid high)
 
 void Map::AddFarSpellCallback(FarSpellCallback&& callback)
 {
+    if (CurrentFanOutShardForThisMap())
+        _fanOutDeferredOps.fetch_add(1, std::memory_order_relaxed);
     _farSpellCallbacks.Enqueue(new FarSpellCallback(std::move(callback)));
 }
 
 void Map::DelayedUpdate(uint32 t_diff)
 {
     {
+        // Round 10 measurements: how many operations the parallel phase handed to this serial drain, how old the
+        // oldest of them can be (they were queued at the earliest when the parallel phase started) and the drain time.
+        std::chrono::steady_clock::time_point const drainStart = std::chrono::steady_clock::now();
+        uint32 drained = 0;
         FarSpellCallback* callback;
         while (_farSpellCallbacks.Dequeue(callback))
         {
             (*callback)(this);
             delete callback;
+            ++drained;
+        }
+
+        if (GetShardCount() > 1)
+        {
+            _lastFanOutStats.DeferredFromWorkers = _fanOutDeferredOps.exchange(0, std::memory_order_relaxed);
+            _lastFanOutStats.DrainedCallbacks = drained;
+            _lastFanOutStats.DrainMicros = uint64(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - drainStart).count());
+            _lastFanOutStats.DeferredMaxAgeMicros = _lastFanOutStats.DeferredFromWorkers && _fanOutParallelStart != std::chrono::steady_clock::time_point()
+                ? uint64(std::chrono::duration_cast<std::chrono::microseconds>(drainStart - _fanOutParallelStart).count()) : 0;
+            _fanOutParallelStart = {};
+            if (_lastFanOutStats.DeferredFromWorkers)
+                TC_METRIC_VALUE("map_fanout_deferred_ops", uint64(_lastFanOutStats.DeferredFromWorkers),
+                    TC_METRIC_TAG("map_id", std::to_string(GetId())), TC_METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
         }
     }
 
-    // Phase 6 (ARGUSCORE_FIXES.md, "Double-buffered halo snapshots") - deliberately placed here,
-    // not at the top of DelayedUpdate like Phase 4/5's own barrier-phase hooks: this needs to run
-    // AFTER everything in this tick that could still write an object's position, and the
-    // _farSpellCallbacks drain just above is itself one such writer (real producers already exist
-    // - Phase 4/5's own cross-partition transfer/combat-pin callbacks, deferred spell/aura effects
-    // - confirmed nothing after this point in DelayedUpdate touches position:
-    // RemoveAllObjectsInRemoveList destroys objects queued for removal, and the grid-state loop
-    // below is load/unload bookkeeping only).
-    PublishHaloSnapshots();
+    // MP-060: halo snapshots are no longer published; no code ever read them, and the round-10 ownership model makes
+    // a worker's reads of foreign objects safe without a position copy (ARGUSCORE_FIXES.md).
 
     RemoveAllObjectsInRemoveList();
+
+    // MP-083: every deferred add queued this tick was either replayed or consumed by its removal by now.
+    if (GetShardCount() > 1)
+    {
+        std::lock_guard<std::mutex> lock(_pendingDeferredAddsLock);
+        if (!_pendingDeferredAdds.empty())
+        {
+            TC_LOG_ERROR("maps", "Map {} instance {}: {} deferred AddToMap entries were neither replayed nor removed this tick.",
+                GetId(), GetInstanceId(), _pendingDeferredAdds.size());
+            _pendingDeferredAdds.clear();
+        }
+    }
 
     // Don't unload grids if it's battleground, since we may have manually added GOs, creatures, those doesn't load from DB at grid re-load !
     // This isn't really bother us, since as soon as we have instanced BG-s, the whole map unloads as the BG gets ended
@@ -3621,7 +3832,9 @@ void Map::AddObjectToRemoveList(WorldObject* obj)
     // MP-017: a creature/gameobject teardown must not run on a worker that does not own it (another shard may be
     // inside its Update()). Pets stay synchronous: TempSummon::UnSummon asserts the pet left the world.
     bool const isCreature = obj->GetTypeId() == TYPEID_UNIT && !obj->ToUnit()->IsPet();
-    if ((isCreature || obj->GetTypeId() == TYPEID_GAMEOBJECT) && obj->IsInWorld() && IsUnsafeForCurrentThreadToTouch(obj))
+    // In world, or already removed from it this tick by its owner but still in its grid until the barrier.
+    if ((isCreature || obj->GetTypeId() == TYPEID_GAMEOBJECT) && (obj->IsInWorld() || FanOutRegisteredCell(obj))
+        && IsUnsafeForCurrentThreadToTouch(obj))
     {
         AddFarSpellCallback([guid = obj->GetGUID(), isCreature](Map* map)
         {
@@ -3919,14 +4132,20 @@ void Map::AddToActive(WorldObject* obj)
     {
         // MP-059: replayed even for a destroyed object. RemoveFromMap calls RemoveFromActive for anything flagged
         // active, so skipping the add would release a spawn-grid unload lock that another active object holds.
+        // A serial or later-queued setActive(false) wins: replay only while the object still is active (the matching
+        // removal then finds it in the set).
         AddFarSpellCallback([obj](Map* map)
         {
-            map->AddToActive(obj);
+            if (obj->isActiveObject())
+                map->AddToActive(obj);
         });
         return;
     }
 
-    m_activeNonPlayers.insert(obj);
+    // The spawn-grid unload lock follows set membership, so a deferred add/remove pair that crossed a serial toggle
+    // cannot unbalance it. Serial callers always alternate (setActive ignores no-op toggles), so this changes nothing there.
+    if (!m_activeNonPlayers.insert(obj).second)
+        return;
 
     Optional<Position> respawnLocation;
     switch (obj->GetTypeId())
@@ -3983,26 +4202,22 @@ void Map::RemoveFromActive(WorldObject* obj)
     // deleted anyway) - only the remove side must always run.
     if (CurrentFanOutShardForThisMap())
     {
+        // A serial setActive(true) in between wins (mirror of AddToActive). RemoveFromMap's own call is serial.
         AddFarSpellCallback([obj](Map* map)
         {
-            map->RemoveFromActive(obj);
+            if (!obj->isActiveObject())
+                map->RemoveFromActive(obj);
         });
         return;
     }
 
     // Map::Update for active object in proccess
-    if (m_activeNonPlayersIter != m_activeNonPlayers.end())
-    {
-        ActiveNonPlayers::iterator itr = m_activeNonPlayers.find(obj);
-        if (itr != m_activeNonPlayers.end())
-        {
-            if (itr == m_activeNonPlayersIter)
-                ++m_activeNonPlayersIter;
-            m_activeNonPlayers.erase(itr);
-        }
-    }
-    else
-        m_activeNonPlayers.erase(obj);
+    ActiveNonPlayers::iterator itr = m_activeNonPlayers.find(obj);
+    if (itr == m_activeNonPlayers.end())
+        return; // not in the set: its unload lock was never taken (see AddToActive)
+    if (itr == m_activeNonPlayersIter)
+        ++m_activeNonPlayersIter;
+    m_activeNonPlayers.erase(itr);
 
     Optional<Position> respawnLocation;
     switch (obj->GetTypeId())
@@ -4839,126 +5054,41 @@ uint32 Map::ShardOf(WorldObject const* obj) const
 
 bool Map::IsCrossPartition(WorldObject const* a, WorldObject const* b) const
 {
-    // Phase 7 kill-switch (ARGUSCORE_FIXES.md) - additive to the GetShardCount() fast path below,
-    // not a replacement for it: GetShardCount() itself is deliberately left alone (it drives real
-    // container sizing/iteration elsewhere - see MapPartitionMgr::SetForceDisabled's own comment
-    // for why redefining it would be far worse than what this switch prevents).
-    //
-    // Phase 3 redesign (ARGUSCORE_FIXES.md) - reads _tickForceDisabled (latched once at the top
-    // of Map::Update(), see that member's own comment), NOT a live sMapPartitionMgr->IsForceDisabled
-    // call. This function is reachable from every PartitionWorkerPool worker thread during the
-    // parallel phase (via the combat/threat/damage/aura guards) - a live read here meant toggling
-    // the kill-switch mid-tick, while a fan-out was already in flight, made every guard on every
-    // worker thread immediately go inert for the rest of that tick's already-running work (an
-    // independent review's finding: the emergency switch made the tick it was pressed on LESS
-    // safe, not safer). Latching means a mid-tick toggle can't affect the tick already in flight -
-    // it still takes effect starting the very next tick, via shouldFanOut's own live read, which
-    // is unchanged and correct as-is.
-    if (GetShardCount() == 1 || _tickForceDisabled)
-        return false;
     if (a == b)
-        return false;
-
-    // Phase 3 (ARGUSCORE_FIXES.md, "real concurrent fan-out") - ShardOf() alone is not a sound
-    // proxy for "are these two objects being processed by different worker threads THIS tick"
-    // now that a fan-out dispatch actually exists. ShardOf's bookkeeping (_objectShardIndex, for
-    // the 8 _objectsStore-tracked types) is only refreshed when a deferred cross-partition
-    // transfer drains in DelayedUpdate, so it can briefly lag an object's real position, while
-    // Map::ClassifyForFanOut computes THIS tick's actual dispatch shard fresh, every tick, from
-    // live position (Map::GetPartitionIndexForObject). If those two ever disagree, a
-    // ShardOf-only check could let a cross-thread combat/threat/damage/aura interaction proceed
-    // synchronously while the two sides are concurrently being ticked on different
-    // PartitionWorkerPool threads - a real data race, not a bookkeeping nicety (an independent
-    // review caught this gap between the two existing shard concepts). Checking both - either
-    // mismatching forces a defer - can only make this function MORE conservative than before,
-    // never less, so it cannot regress a previously-safe synchronous path.
-    //
-    // FIXED in a Stage 8 follow-up (was: "Known, NOT-yet-fixed gap", Stage 7 recheck finding,
-    // ARGUSCORE_FIXES.md, left unfixed after an attempted fix broke the build and was reverted
-    // rather than rushed). Neither ShardOf() nor GetPartitionIndexForObject() alone actually
-    // answers "which worker thread is CURRENTLY processing each side THIS tick" - that's fixed
-    // once per tick by ClassifyForFanOut's dispatch decision, made from each object's GRID CELL
-    // membership (stable throughout the parallel phase), not raw position (which a unit's own
-    // movement simulation can update mid-Update() on its own thread). A pin
-    // (Map::ResolveCrossPartitionPair/HandleCrossPartitionTransfer) updates ShardOf (bookkeeping)
-    // immediately; if the pinned object's raw position ALSO happens to already agree with the new
-    // bookkeeping, ShardOf()/GetPartitionIndexForObject() alone could agree "same partition" while
-    // the object is STILL being ticked by its OLD shard's worker thread for the rest of this tick
-    // - dispatch was already fixed at classification time, before the pin happened. The originally
-    // proposed fix (compare each side's actual grid cell partition via
-    // WorldObject::GetCurrentCell()) didn't work as a drop-in addition - GetCurrentCell() is
-    // declared on MapObject, which Player doesn't inherit, and this function is routinely called
-    // with Player. Fixed instead by consulting Map::_tickDispatchShard (see its own comment, Map.h)
-    // - THIS tick's actual ClassifyForFanOut verdict for each object, recorded once at
-    // classification time and frozen for the rest of the tick, exactly answering "which worker
-    // thread is this object's Update() actually running on right now" without needing any
-    // per-type dispatch machinery at all (it's populated for every WorldObject type
-    // ClassifyForFanOut is ever called with, Player included). A GetShardCount() sentinel entry
-    // (boundary-classified - processed serially, strictly after every interior worker task has
-    // joined via WaitAll(), so provably not concurrent with anything right now) always answers
-    // "cross-partition" against anything, including another boundary object - matching this
-    // function's own "checking both - either mismatching forces a defer - can only make this
-    // function MORE conservative than before, never less" principle rather than assuming two
-    // not-yet-processed boundary objects are safe to touch from a worker thread that isn't
-    // provably either one's own anchor. Falls through to the pre-existing ShardOf/live-position
-    // checks only when one or both sides weren't classified this tick (e.g. an object spawned
-    // after this tick's classification loop already ran) - a rare edge case with no better answer
-    // available, but strictly no worse than before this fix.
-    if (auto itA = _tickDispatchShard.find(a), itB = _tickDispatchShard.find(b);
-        itA != _tickDispatchShard.end() && itB != _tickDispatchShard.end())
-    {
-        if (itA->second == GetShardCount() || itB->second == GetShardCount())
-            return true;
-        return itA->second != itB->second;
-    }
-
-    if (ShardOf(a) != ShardOf(b))
-        return true;
-    return GetPartitionIndexForObject(a) != GetPartitionIndexForObject(b);
+        return IsUnsafeForCurrentThreadToTouch(a);
+    return IsUnsafeForCurrentThreadToTouch(a) || IsUnsafeForCurrentThreadToTouch(b);
 }
 
 bool Map::IsUnsafeForCurrentThreadToTouch(WorldObject const* obj) const
 {
-    // See this function's own declaration comment (Map.h) for the general shape/reasoning -
-    // this is IsCrossPartition's sibling for guards with no clean second "anchor" object to
-    // compare against.
     if (GetShardCount() == 1 || _tickForceDisabled)
         return false;
 
-    Optional<uint32> currentShard = CurrentFanOutShardForThisMap();
-    if (!currentShard)
-        return false; // nothing fanning out on this thread right now - single-threaded, safe regardless of obj
+    Optional<uint32> currentSlot = CurrentFanOutShardForThisMap();
+    if (!currentSlot)
+        return false; // serial code: nothing else runs on this map right now
 
-    if (auto it = _tickDispatchShard.find(obj); it != _tickDispatchShard.end())
-        return it->second != *currentShard || it->second == GetShardCount();
+    // The registered cell of a grid object is only changed by the serial move lists, so it is stable for the whole
+    // parallel phase even while the owning worker moves the object. Positions are used only for types without one.
+    auto registeredCell = &Map::FanOutRegisteredCell;
 
-    // MP-020/MP-026/MP-035/MP-058: an unclassified object is only ever Update()d by the worker whose shard owns its
-    // grid (VisitNearbyCellsOf never leaves that shard), so that shard decides - not ShardOf(), which a pin or a
-    // partner's transfer rewrites without moving the object. Its grid cannot change during the parallel phase.
-    return GetPartitionIndexForObject(obj) != *currentShard;
-}
-
-namespace
-{
-    // Phase 6 (ARGUSCORE_FIXES.md, "Double-buffered halo snapshots") - a single templated Visit
-    // handles all 8 _objectsStore-tracked types identically (publish if near a boundary), unlike
-    // e.g. cs_debug.cpp's CreatureCountWorker which needs a Creature-specific overload plus a
-    // no-op catch-all - there's nothing type-specific to do here.
-    struct HaloSnapshotPublishWorker
+    uint32 gridX, gridY;
+    if (Cell const* cell = registeredCell(obj))
     {
-        // MP-084: the layout is queried directly; Map::IsNearPartitionBoundary re-reads the kill switch (a
-        // process-wide lock) on every call, which PublishHaloSnapshots already checked once.
-        MapPartitionLayout const& Layout;
-        float HaloWidth;
+        gridX = cell->GridX();
+        gridY = cell->GridY();
+    }
+    else
+    {
+        CellCoord coord = Trinity::ComputeCellCoord(obj->GetPositionX(), obj->GetPositionY());
+        if (!coord.IsCoordValid())
+            return true;
+        gridX = coord.x_coord / MAX_NUMBER_OF_CELLS;
+        gridY = coord.y_coord / MAX_NUMBER_OF_CELLS;
+    }
 
-        template <typename ObjectType>
-        void Visit(std::unordered_map<ObjectGuid, ObjectType*> const& objects)
-        {
-            for (auto const& [guid, obj] : objects)
-                if (Layout.IsNearBoundary(obj->GetPositionX(), obj->GetPositionY(), HaloWidth))
-                    obj->PublishHaloSnapshot();
-        }
-    };
+    Optional<uint32> owner = GetFanOutGridOwner(gridX, gridY);
+    return !owner || *owner != *currentSlot;
 }
 
 namespace
@@ -4989,37 +5119,6 @@ void Map::ResyncPartitionBookkeeping()
     TypeContainerVisitor<PartitionBookkeepingResyncWorker, MapStoredObjectTypesContainer> visitor(worker);
     for (uint32 shard = 0; shard < GetObjectsStoreShardCount(); ++shard)
         visitor.Visit(GetObjectsStoreShard(shard));
-}
-
-void Map::PublishHaloSnapshots()
-{
-    // Phase 7 kill-switch (ARGUSCORE_FIXES.md) - see Map::IsCrossPartition's own comment for why
-    // GetShardCount() itself stays untouched.
-    if (GetShardCount() <= 1 || !_cachedPartitionLayout || sMapPartitionMgr->IsForceDisabled(GetId()))
-        return;
-
-    // MP-084: snapshots only matter to a parallel phase. A map below the fan-out threshold runs everything
-    // serially, so it does not walk its whole object store for them every tick.
-    if (m_mapRefManager.size() < _cachedMinPopulationForFanout)
-        return;
-
-    float haloWidth = _cachedHaloWidth;
-    MapPartitionLayout const& layout = *_cachedPartitionLayout;
-
-    HaloSnapshotPublishWorker worker{ layout, haloWidth };
-    TypeContainerVisitor<HaloSnapshotPublishWorker, MapStoredObjectTypesContainer> visitor(worker);
-    for (uint32 shard = 0; shard < GetObjectsStoreShardCount(); ++shard)
-        visitor.Visit(GetObjectsStoreShard(shard));
-
-    // Player is not tracked in _objectsStore (see ShardOf's own comment) but is exactly the kind
-    // of object a geometrically-neighboring partition's future AI/visibility logic would need a
-    // safe read of near a boundary - reached separately via the existing DoOnPlayers, matching
-    // Decision 4's "Players stay unpartitioned/main-thread-only" treatment.
-    DoOnPlayers([&layout, haloWidth](Player* player)
-    {
-        if (layout.IsNearBoundary(player->GetPositionX(), player->GetPositionY(), haloWidth))
-            player->PublishHaloSnapshot();
-    });
 }
 
 uint32 Map::GetPartitionIndexForSpawnId(SpawnObjectType type, ObjectGuid::LowType spawnId) const

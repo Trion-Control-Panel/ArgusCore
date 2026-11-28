@@ -383,7 +383,9 @@ GameObject* ChatHandler::GetObjectFromPlayerMapByDbGuid(ObjectGuid::LowType lowg
 {
     if (!m_session)
         return nullptr;
-    return m_session->GetPlayer()->GetMap()->GetGameObjectBySpawnId(lowguid);
+    // MP-074: first match, as before sharding - not Map::GetGameObjectBySpawnId, which prefers a spawned one
+    Map::GameObjectBySpawnIdResult gameObjects = m_session->GetPlayer()->GetMap()->GetGameObjectsBySpawnId(lowguid);
+    return !gameObjects.empty() ? gameObjects.front() : nullptr;
 }
 
 Creature* ChatHandler::GetCreatureFromPlayerMapByDbGuid(ObjectGuid::LowType lowguid)
@@ -391,7 +393,15 @@ Creature* ChatHandler::GetCreatureFromPlayerMapByDbGuid(ObjectGuid::LowType lowg
     if (!m_session)
         return nullptr;
     // Select the first alive creature or a dead one if not found
-    return m_session->GetPlayer()->GetMap()->GetCreatureBySpawnId(lowguid);
+    // MP-074: as before sharding the dead fallback is the LAST match, not Map::GetCreatureBySpawnId's first one
+    Creature* creature = nullptr;
+    for (Creature* candidate : m_session->GetPlayer()->GetMap()->GetCreaturesBySpawnId(lowguid))
+    {
+        creature = candidate;
+        if (candidate->IsAlive())
+            break;
+    }
+    return creature;
 }
 
 enum GuidLinkType

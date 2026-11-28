@@ -72,15 +72,12 @@ namespace
         });
     }
 
-    // MP-064: true when the executing worker may neither touch owner nor be the one ticking it. A worker only
-    // ticks units positioned in its own shard, whatever their pinned shard or boundary classification says.
+    // MP-064: true when owner belongs to another execution context. Exact since round 10: the slot that owns the
+    // grid of owner's registered cell is the only thread that updates or writes it this tick.
     bool IsOwnerForeignToCurrentThread(Unit const* owner)
     {
         Map* map = owner->FindMap();
-        if (!map || !map->IsUnsafeForCurrentThreadToTouch(owner))
-            return false;
-        Optional<uint32> shard = map->CurrentFanOutShardForThisMap();
-        return !shard || *shard != map->GetPartitionIndexForObject(owner);
+        return map && map->IsUnsafeForCurrentThreadToTouch(owner);
     }
 }
 

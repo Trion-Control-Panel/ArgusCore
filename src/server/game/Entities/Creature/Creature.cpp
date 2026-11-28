@@ -42,6 +42,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Pet.h"
 #include "PhasingHandler.h"
 #include "Player.h"
 #include "PoolMgr.h"
@@ -2376,8 +2377,23 @@ void Creature::Respawn(bool force)
 
 }
 
-void Creature::ForcedDespawn(uint32 timeMSToDespawn, Seconds forceRespawnTimer)
+void Creature::ForcedDespawn(uint32 timeMSToDespawn, Seconds forceRespawnTimer, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-017: everything below writes into this creature (its EventProcessor for a timed despawn, death state, corpse,
+    // respawn time, then the full teardown). When another worker owns it, redo the whole call at the serial barrier.
+    if (!bypassPartitionGuard && IsInWorld())
+    {
+        if (Map* map = FindMap(); map && map->IsUnsafeForCurrentThreadToTouch(this))
+        {
+            map->AddFarSpellCallback([guid = GetGUID(), timeMSToDespawn, forceRespawnTimer](Map* map)
+            {
+                if (Creature* creature = map->GetCreature(guid); creature && creature->IsInWorld())
+                    creature->ForcedDespawn(timeMSToDespawn, forceRespawnTimer, true);
+            });
+            return;
+        }
+    }
+
     if (timeMSToDespawn)
     {
         m_Events.AddEvent(new ForcedDespawnDelayEvent(*this, forceRespawnTimer), m_Events.CalculateTime(Milliseconds(timeMSToDespawn)));
@@ -2428,12 +2444,28 @@ void Creature::ForcedDespawn(uint32 timeMSToDespawn, Seconds forceRespawnTimer)
     }
 }
 
-void Creature::DespawnOrUnsummon(Milliseconds timeToDespawn /*= 0s*/, Seconds forceRespawnTimer /*= 0s*/)
+void Creature::DespawnOrUnsummon(Milliseconds timeToDespawn /*= 0s*/, Seconds forceRespawnTimer /*= 0s*/, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-017: checked here as well as in ForcedDespawn/TempSummon::UnSummon so that UnSummon overrides with their own
+    // timed branch (Totem) are covered too. The replay runs at the serial barrier, where no fan-out is active.
+    if (!bypassPartitionGuard && IsInWorld())
+    {
+        if (Map* map = FindMap(); map && map->IsUnsafeForCurrentThreadToTouch(this))
+        {
+            map->AddFarSpellCallback([guid = GetGUID(), timeToDespawn, forceRespawnTimer](Map* map)
+            {
+                Creature* creature = guid.IsPet() ? map->GetPet(guid) : map->GetCreature(guid);
+                if (creature && creature->IsInWorld())
+                    creature->DespawnOrUnsummon(timeToDespawn, forceRespawnTimer, true);
+            });
+            return;
+        }
+    }
+
     if (TempSummon* summon = ToTempSummon())
         summon->UnSummon(timeToDespawn.count());
     else
-        ForcedDespawn(timeToDespawn.count(), forceRespawnTimer);
+        ForcedDespawn(timeToDespawn.count(), forceRespawnTimer, bypassPartitionGuard);
 }
 
 void Creature::LoadTemplateImmunities(int32 creatureImmunitiesId)

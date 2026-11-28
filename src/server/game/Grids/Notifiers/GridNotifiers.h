@@ -30,9 +30,18 @@
 #include "SpellInfo.h"
 #include "UnitAI.h"
 #include "UpdateData.h"
+#include <shared_mutex>
 
 namespace Trinity
 {
+    // MP-014: on a partitioned map a fan-out worker can read a player's m_clientGUIDs (HaveAtClient in the packet
+    // deliverers below, shared vision, far sight) while the worker that owns the player inserts or erases in it.
+    // Returns the lock that every m_clientGUIDs access made on a fan-out worker takes (shared to read, exclusive to
+    // write), or nullptr when no fan-out runs on this thread - serial phases and unpartitioned maps lock nothing.
+    // It only keeps the container consistent: a write to a player the worker does not own is still deferred to the
+    // barrier by its caller. Hold it around the container operation only, never across a call that may take it again.
+    TC_GAME_API std::shared_mutex* GetClientGuidsLockForFanOut(Player const* player);
+
     template<typename ObjectType>
     struct GridMapTypeMaskForType : std::integral_constant<GridMapTypeMask, GridMapTypeMask(0)> { };
 

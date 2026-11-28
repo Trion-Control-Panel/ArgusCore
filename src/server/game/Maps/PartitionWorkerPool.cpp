@@ -58,6 +58,80 @@ void PartitionWorkerPool::WaitAll()
         _condition.wait(lock);
 }
 
+void PartitionWorkerPool::Submit(TaskGroup& group, std::function<void()> task)
+{
+    {
+        std::lock_guard<std::mutex> groupLock(group._lock);
+        ++group._pending;
+    }
+
+    Submit([&group, task = std::move(task)]()
+    {
+        try
+        {
+            task();
+        }
+        catch (std::exception const& e)
+        {
+            TC_LOG_ERROR("misc", "PartitionWorkerPool task threw std::exception: {}", e.what());
+        }
+        catch (...)
+        {
+            TC_LOG_ERROR("misc", "PartitionWorkerPool task threw a non-standard exception");
+        }
+
+        std::lock_guard<std::mutex> groupLock(group._lock);
+        if (!--group._pending)
+            group._condition.notify_all();
+    });
+}
+
+void PartitionWorkerPool::Wait(TaskGroup& group)
+{
+    while (true)
+    {
+        {
+            std::lock_guard<std::mutex> groupLock(group._lock);
+            if (!group._pending)
+                return;
+        }
+
+        std::function<void()> task;
+        if (_queue.Pop(task) && task)
+        {
+            RunTask(task);
+            std::lock_guard<std::mutex> lock(_lock);
+            --_pendingTasks;
+            _condition.notify_all();
+            continue;
+        }
+
+        // Nothing left to help with: the group's remaining tasks are running on other threads.
+        std::unique_lock<std::mutex> groupLock(group._lock);
+        group._condition.wait(groupLock, [&group] { return group._pending == 0; });
+        return;
+    }
+}
+
+void PartitionWorkerPool::RunTask(std::function<void()>& task)
+{
+    if (_cancelationToken)
+        return;
+
+    try
+    {
+        task();
+    }
+    catch (std::exception const& e)
+    {
+        TC_LOG_ERROR("misc", "PartitionWorkerPool task threw std::exception: {}", e.what());
+    }
+    catch (...)
+    {
+        TC_LOG_ERROR("misc", "PartitionWorkerPool task threw a non-standard exception");
+    }
+}
+
 void PartitionWorkerPool::WorkerThread()
 {
     LoginDatabase.WarnAboutSyncQueries(true);
@@ -95,21 +169,7 @@ void PartitionWorkerPool::WorkerThread()
         // a backstop - Map::Update()'s own per-task lambda (Map.cpp) catches first in practice and
         // has real map/shard context to log; this one is deliberately generic (the pool itself is
         // map-agnostic) and exists so nothing can slip past both layers.
-        if (!_cancelationToken)
-        {
-            try
-            {
-                task();
-            }
-            catch (std::exception const& e)
-            {
-                TC_LOG_ERROR("misc", "PartitionWorkerPool task threw std::exception: {}", e.what());
-            }
-            catch (...)
-            {
-                TC_LOG_ERROR("misc", "PartitionWorkerPool task threw a non-standard exception");
-            }
-        }
+        RunTask(task);
 
         std::lock_guard<std::mutex> lock(_lock);
         --_pendingTasks;

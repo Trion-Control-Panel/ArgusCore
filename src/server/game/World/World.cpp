@@ -954,8 +954,7 @@ void World::LoadConfigSettings(bool reload)
     { {
         { .Name = "MaxGroupXPDistance"sv, .DefaultValue = 74.0f, .Index = CONFIG_GROUP_XP_DISTANCE },
         { .Name = "MaxRecruitAFriendBonusDistance"sv, .DefaultValue = 100.0f, .Index = CONFIG_MAX_RECRUIT_A_FRIEND_DISTANCE },
-        // MP-083: no Min/Max here (unbounded, as before Map Partitioning); the ceiling is applied
-        // after this table is loaded, and only when Map.Partitioning.Enabled is on.
+        // MP-083: no Min/Max here (unbounded, as before Map Partitioning, also with partitioning on).
         { .Name = "MonsterSight"sv, .DefaultValue = 50.0f, .Index = CONFIG_SIGHT_MONSTER },
         { .Name = "CreatureFamilyFleeAssistanceRadius"sv, .DefaultValue = 30.0f, .Index = CONFIG_CREATURE_FAMILY_FLEE_ASSISTANCE_RADIUS },
         { .Name = "CreatureFamilyAssistanceRadius"sv, .DefaultValue = 10.0f, .Index = CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS },
@@ -1112,15 +1111,6 @@ void World::LoadConfigSettings(bool reload)
     else if (mapPartitioningMapIds != sMapPartitionMgr->GetMapIdsConfig())
         TC_LOG_ERROR("server.loading", "Map.Partitioning.MapIds option can't be changed at worldserver.conf reload, using current value ({}). "
             "Use .partition disable #mapId to stop a running map from fanning out.", sMapPartitionMgr->GetMapIdsConfig());
-
-    // MP-083: the cell-visit radius ceiling a partitioned map relies on (second layer behind the
-    // clamp in Map::VisitNearbyCellsOf). Left untouched when partitioning is off.
-    if (m_bool_configs[CONFIG_MAP_PARTITIONING_ENABLED] && m_float_configs[CONFIG_SIGHT_MONSTER] > MAX_VISIBILITY_DISTANCE)
-    {
-        TC_LOG_ERROR("server.loading", "MonsterSight {} must be <= {} while Map.Partitioning.Enabled = 1. Using {} instead.",
-            m_float_configs[CONFIG_SIGHT_MONSTER], MAX_VISIBILITY_DISTANCE, MAX_VISIBILITY_DISTANCE);
-        m_float_configs[CONFIG_SIGHT_MONSTER] = MAX_VISIBILITY_DISTANCE;
-    }
 
     for (ConfigOptionLoadDefinition<float, Rates> const& definition : rates)
         StoreConfigValue(rate_values[definition.Index], sConfigMgr->GetFloatDefault(definition.Name, definition.DefaultValue), definition, reload);

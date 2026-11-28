@@ -757,7 +757,10 @@ class TC_GAME_API WorldObject : public Object, public WorldLocation
         GameObject* SummonGameObject(uint32 entry, Position const& pos, QuaternionData const& rot, Seconds respawnTime, GOSummonType summonType = GO_SUMMON_TIMED_OR_CORPSE_DESPAWN);
         GameObject* SummonGameObject(uint32 entry, float x, float y, float z, float ang, QuaternionData const& rot, Seconds respawnTime, GOSummonType summonType = GO_SUMMON_TIMED_OR_CORPSE_DESPAWN);
         Creature*   SummonTrigger(float x, float y, float z, float ang, Milliseconds despawnTime, CreatureAI* (*GetAI)(Creature*) = nullptr);
-        void SummonCreatureGroup(uint8 group, std::list<TempSummon*>* list = nullptr);
+        // MP-071: on a partitioned map a member whose AddToMap was deferred to the barrier is not in `list` (it has no AI
+        // yet); its GUID goes to `deferredList` instead. Work queued with Map::AddFarSpellCallback after this call runs once
+        // it is in world and grouped.
+        void SummonCreatureGroup(uint8 group, std::list<TempSummon*>* list = nullptr, GuidVector* deferredList = nullptr);
 
         Creature*   FindNearestCreature(uint32 entry, float range, bool alive = true) const;
         Creature*   FindNearestCreatureWithOptions(float range, FindCreatureOptions const& options) const;

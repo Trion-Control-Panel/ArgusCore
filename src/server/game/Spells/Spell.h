@@ -771,6 +771,9 @@ class TC_GAME_API Spell
         Unit* GetUnitCasterForEffectHandlers() const;
         UnitAura* _spellAura;
         DynObjAura* _dynObjAura;
+        // MP-019: set when EffectPersistentAA handed the dynobject creation to the map barrier; cancel() sets the flag so the
+        // replay skips a creation the cancel would otherwise have undone. Null on every non-deferred cast.
+        std::shared_ptr<bool> _deferredDynObjAuraCancelled;
 
         // -------------------------------------------
         GameObject* focusObject;

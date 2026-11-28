@@ -100,6 +100,22 @@ void Totem::InitSummon(WorldObject* /*summoner*/)
 
 void Totem::UnSummon(uint32 msTime)
 {
+    // MP-017: the timed branch inserts into this totem's own EventProcessor. When another worker owns this totem, redo
+    // the whole call (with the same delay) at the serial barrier; no fan-out is active there, so it cannot defer again.
+    if (msTime && IsInWorld())
+    {
+        if (Map* map = FindMap(); map && map->IsUnsafeForCurrentThreadToTouch(this))
+        {
+            map->AddFarSpellCallback([guid = GetGUID(), msTime](Map* map)
+            {
+                Creature* totem = map->GetCreature(guid);
+                if (totem && totem->IsInWorld() && totem->IsTotem())
+                    totem->ToTotem()->UnSummon(msTime);
+            });
+            return;
+        }
+    }
+
     if (msTime)
     {
         m_Events.AddEventAtOffset(new ForcedDespawnDelayEvent(*this, 0s), Milliseconds(msTime));

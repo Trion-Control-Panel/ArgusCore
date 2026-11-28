@@ -421,6 +421,18 @@ Unit::~Unit()
     m_heldRemovedAuras.clear(); // MP-002: nothing may outlive us, the pending replay only compares addresses
     _DeleteRemovedAuras();
 
+    // MP-005: normally SetVignette(0) in CleanupBeforeRemoveFromMap already unregistered it and the map is reset. A unit
+    // deleted straight from its map during a fan-out (a summon whose AddToMap failed after Creature::Create on a worker)
+    // must not leave a still queued Map::AddInfiniteAOIVignette holding our freed data: the queued removal owns it.
+    if (m_vignette && m_vignette->Data->IsInfiniteAOI())
+    {
+        if (Map* map = FindMap(); map && (m_vignetteAddsQueued || map->CurrentFanOutShardForThisMap()))
+        {
+            std::shared_ptr<Vignettes::VignetteData> removed(std::move(m_vignette));
+            map->AddFarSpellCallback([removed](Map* map) { map->RemoveInfiniteAOIVignette(removed.get()); });
+        }
+    }
+
     ASSERT(!m_duringRemoveFromWorld);
     ASSERT(!m_attacking);
     ASSERT(m_attackers.empty());
@@ -5443,14 +5455,34 @@ std::vector<DynamicObject*> Unit::GetDynObjects(uint32 spellId) const
     return dynamicobjects;
 }
 
-void Unit::RemoveDynObject(uint32 spellId)
+void Unit::RemoveDynObject(uint32 spellId, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-039: m_dynObj belongs to the thread that owns us; a caller on another partition thread (a script reaching into
+    // another unit) has the whole call replayed at the barrier instead of walking it
+    if (!bypassPartitionGuard && IsInWorld())
+    {
+        if (Map* map = GetMap(); map->IsUnsafeForCurrentThreadToTouch(this))
+        {
+            map->AddFarSpellCallback([guid = GetGUID(), spellId](Map* map)
+            {
+                // a unit that left the world has removed all of them in RemoveFromWorld
+                if (Unit* unit = ObjectAccessor::GetUnit(map, guid))
+                    unit->RemoveDynObject(spellId, /*bypassPartitionGuard=*/true);
+            });
+            return;
+        }
+    }
+
+    // MP-039: an object whose removal only got queued for the barrier stays listed until then - skip it, never spin
+    std::vector<DynamicObject*> queued;
     for (DynObjectList::iterator i = m_dynObj.begin(); i != m_dynObj.end();)
     {
         DynamicObject* dynObj = *i;
-        if (dynObj->GetSpellId() == spellId)
+        if (dynObj->GetSpellId() == spellId && !advstd::ranges::contains(queued, dynObj))
         {
             dynObj->Remove();
+            if (advstd::ranges::contains(m_dynObj, dynObj))
+                queued.push_back(dynObj);
             i = m_dynObj.begin();
         }
         else
@@ -5460,8 +5492,21 @@ void Unit::RemoveDynObject(uint32 spellId)
 
 void Unit::RemoveAllDynObjects()
 {
-    while (!m_dynObj.empty())
-        m_dynObj.back()->Remove();
+    // Runs from our own teardown (RemoveFromWorld) and serial code only, so it never defers as a whole.
+    // MP-039: an object whose removal only got queued for the barrier (DynamicObject::Remove with a caster this thread
+    // must not touch) stays listed until that replay unregisters it - skip it instead of spinning on it.
+    std::vector<DynamicObject*> queued;
+    while (true)
+    {
+        auto itr = std::find_if(m_dynObj.rbegin(), m_dynObj.rend(), [&](DynamicObject* dynObj) { return !advstd::ranges::contains(queued, dynObj); });
+        if (itr == m_dynObj.rend())
+            break;
+
+        DynamicObject* dynObj = *itr;
+        dynObj->Remove();
+        if (advstd::ranges::contains(m_dynObj, dynObj))
+            queued.push_back(dynObj);
+    }
 }
 
 GameObject* Unit::GetGameObject(uint32 spellId) const
@@ -5608,14 +5653,32 @@ std::vector<AreaTrigger*> Unit::GetAreaTriggers(uint32 spellId) const
     return areaTriggers;
 }
 
-void Unit::RemoveAreaTrigger(uint32 spellId)
+void Unit::RemoveAreaTrigger(uint32 spellId, bool bypassPartitionGuard /*= false*/)
 {
+    // MP-039: see RemoveDynObject(uint32)
+    if (!bypassPartitionGuard && IsInWorld())
+    {
+        if (Map* map = GetMap(); map->IsUnsafeForCurrentThreadToTouch(this))
+        {
+            map->AddFarSpellCallback([guid = GetGUID(), spellId](Map* map)
+            {
+                if (Unit* unit = ObjectAccessor::GetUnit(map, guid))
+                    unit->RemoveAreaTrigger(spellId, /*bypassPartitionGuard=*/true);
+            });
+            return;
+        }
+    }
+
+    // MP-039: a trigger that is still listed after Remove() was queued for the barrier - skip it, never spin
+    std::vector<AreaTrigger*> queued;
     for (AreaTriggerList::iterator i = m_areaTrigger.begin(); i != m_areaTrigger.end();)
     {
         AreaTrigger* areaTrigger = *i;
-        if (areaTrigger->GetSpellId() == spellId)
+        if (areaTrigger->GetSpellId() == spellId && !advstd::ranges::contains(queued, areaTrigger))
         {
             areaTrigger->Remove();
+            if (advstd::ranges::contains(m_areaTrigger, areaTrigger))
+                queued.push_back(areaTrigger);
             i = m_areaTrigger.begin();
         }
         else
@@ -5625,6 +5688,51 @@ void Unit::RemoveAreaTrigger(uint32 spellId)
 
 void Unit::RemoveAreaTrigger(AuraEffect const* aurEff)
 {
+    // MP-039: AuraEffect::HandleCreateAreaTrigger removes the trigger from the aura target's thread, which may not be
+    // ours. The barrier then finds the trigger by the effect's address (never dereferenced): the aura is held allocated
+    // by its owner until then, so the address cannot be reused meanwhile. If the owner is not ours to hold it in, the
+    // spell id narrows the match instead.
+    if (IsInWorld())
+    {
+        if (Map* map = GetMap(); map->IsUnsafeForCurrentThreadToTouch(this))
+        {
+            Aura* aura = aurEff->GetBase();
+            Unit* auraOwner = aura->GetType() == UNIT_AURA_TYPE ? aura->GetUnitOwner() : nullptr;
+            if (auraOwner && map->IsUnsafeForCurrentThreadToTouch(auraOwner))
+                auraOwner = nullptr;
+            if (auraOwner)
+                auraOwner->m_heldRemovedAuras.push_back(aura);
+
+            map->AddFarSpellCallback([casterGuid = GetGUID(), aurEffKey = aurEff, spellId = aura->GetId(), auraKey = aura,
+                ownerGuid = auraOwner ? auraOwner->GetGUID() : ObjectGuid::Empty](Map* map)
+            {
+                if (Unit* caster = ObjectAccessor::GetUnit(map, casterGuid))
+                {
+                    for (AreaTrigger* areaTrigger : caster->m_areaTrigger)
+                    {
+                        if (areaTrigger->GetAuraEffect() == aurEffKey && areaTrigger->GetSpellId() == spellId)
+                        {
+                            areaTrigger->Remove();
+                            break;
+                        }
+                    }
+                }
+
+                // an owner that is gone has already deleted the aura in its destructor
+                if (!ownerGuid.IsEmpty())
+                {
+                    if (Unit* owner = ObjectAccessor::GetUnit(map, ownerGuid))
+                    {
+                        auto itr = std::find(owner->m_heldRemovedAuras.begin(), owner->m_heldRemovedAuras.end(), auraKey);
+                        if (itr != owner->m_heldRemovedAuras.end())
+                            owner->m_heldRemovedAuras.erase(itr);
+                    }
+                }
+            });
+            return;
+        }
+    }
+
     for (AreaTrigger* areaTrigger : m_areaTrigger)
     {
         if (areaTrigger->GetAuraEffect() == aurEff)
@@ -6287,9 +6395,13 @@ bool Unit::AttackStop(bool bypassPartitionGuard /*= false*/)
     // _removeAttacker call on an already-absent entry is a safe std::set::erase no-op).
     // CurrentFanOutShardForThisMap() gate (Stage 5a fix, ARGUSCORE_FIXES.md review finding) -
     // see Unit::Attack's own comment for why bare IsCrossPartition is insufficient here too.
+    Map* map = m_attacking->GetMap();
     if (!bypassPartitionGuard)
     {
-        if (Map* map = m_attacking->GetMap(); map->IsUnsafeForCurrentThreadToTouch(this) || map->IsUnsafeForCurrentThreadToTouch(m_attacking))
+        // MP-027: only an unsafe attacker defers the whole call. A victim on another thread only has its m_attackers
+        // entry dropped at the barrier (below), so our own side - and the teardown asserts on it - never waits on a
+        // replay that cannot find us once we left the world.
+        if (map->IsUnsafeForCurrentThreadToTouch(this))
         {
             ObjectGuid attackerGuid = GetGUID();
             map->AddFarSpellCallback([attackerGuid](Map* map)
@@ -6310,7 +6422,23 @@ bool Unit::AttackStop(bool bypassPartitionGuard /*= false*/)
 
     Unit* victim = m_attacking;
 
-    m_attacking->_removeAttacker(this);
+    if (!bypassPartitionGuard && map->IsUnsafeForCurrentThreadToTouch(victim))
+    {
+        // the captured attacker pointer is compared, never dereferenced; it is valid until the barrier has run
+        map->AddFarSpellCallback([attackerKey = this, attackerGuid = GetGUID(), victimGuid = victim->GetGUID()](Map* map)
+        {
+            Unit* victim = ObjectAccessor::GetUnit(map, victimGuid);
+            if (!victim)
+                return;
+
+            // unless we went back to attacking it in the meantime
+            Unit* attacker = ObjectAccessor::GetUnit(map, attackerGuid);
+            if (!attacker || attacker->m_attacking != victim)
+                victim->_removeAttacker(attackerKey);
+        });
+    }
+    else
+        m_attacking->_removeAttacker(this);
     m_attacking = nullptr;
 
     // Clear our target
@@ -7060,6 +7188,26 @@ void Unit::SetCharm(Unit* charm, bool apply, bool bypassPartitionGuard /*= false
             }
 
             charmer->SetCharm(charmTarget, apply, /*bypassPartitionGuard=*/true);
+        },
+        // MP-062: an uncharm whose other side left the world before the barrier still has to unlink the survivor, or it
+        // keeps raw pointers (m_charmed, m_Controlled, m_charmer) to a unit deleted right after the drain. The charm
+        // pointer is only an m_Controlled key, never dereferenced.
+        [apply, charmKey = charm, charmGuid = charm->GetGUID(), charmerGuid = GetGUID()](WorldObject* charmerObj, WorldObject* charmObj)
+        {
+            if (apply)
+                return; // nothing was linked yet
+
+            if (Unit* charmer = charmerObj ? charmerObj->ToUnit() : nullptr)
+            {
+                // the charm is gone: whatever kind of entry it had in our controlled list, it must not outlive it
+                charmer->FinishCharmRemovalCharmerSide(charmKey, charmGuid, /*eraseControlled=*/true);
+            }
+            else if (Unit* charmTarget = charmObj ? charmObj->ToUnit() : nullptr)
+            {
+                // the charmer is gone and its walk state with it, so the charm keeps walking as it is now
+                if (charmTarget->GetCharmerGUID() == charmerGuid)
+                    charmTarget->_ClearCharmedByState(charmerGuid, charmTarget->IsWalking());
+            }
         }))
     {
         return;
@@ -9638,8 +9786,9 @@ void Unit::SetSpeedRate(UnitMoveType mtype, float rate)
 
 namespace
 {
-// MP-027: followers register from their own shard's worker, so m_followingMe is written by foreign threads during a
-// fan-out. Striped (no per-unit mutex) and recursive (RemoveAllFollowers re-enters FollowerRemoved).
+// MP-027: followers register from their own shard's worker, so m_followingMe (and each follower's _target, which only
+// the target writes) is written by foreign threads during a fan-out. Striped (no per-unit mutex); a thread never holds
+// two stripes at once.
 std::recursive_mutex& FollowerLockFor(Unit const* target)
 {
     static std::array<std::recursive_mutex, 64> locks;
@@ -9659,21 +9808,38 @@ std::unique_lock<std::recursive_mutex> LockFollowersIfFanOut(Unit const* target)
 void Unit::FollowerAdded(AbstractFollower* f)
 {
     std::unique_lock<std::recursive_mutex> lock = LockFollowersIfFanOut(this);
+
+    // MP-027: our RemoveFromWorld already released its followers on another thread and would never release this one,
+    // which would then outlive us. Leave it without a target (every follow generator handles that) instead.
+    if (lock.owns_lock() && m_followersReleased)
+        return;
+
     m_followingMe.insert(f);
+    f->_target.store(this, std::memory_order_release);
 }
 
 void Unit::FollowerRemoved(AbstractFollower* f)
 {
     std::unique_lock<std::recursive_mutex> lock = LockFollowersIfFanOut(this);
     m_followingMe.erase(f);
+
+    Unit* expected = this; // RemoveAllFollowers may already have released it
+    f->_target.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
 }
 
 void Unit::RemoveAllFollowers()
 {
-    // MP-027: held for the whole loop, so a follower being destroyed on its own thread waits in FollowerRemoved
+    // MP-027: one critical section, so a follower being destroyed on its own thread either waits in FollowerRemoved
+    // until we are done with it or is already gone from the set
     std::unique_lock<std::recursive_mutex> lock = LockFollowersIfFanOut(this);
-    while (!m_followingMe.empty())
-        (*m_followingMe.begin())->SetTarget(nullptr);
+    for (AbstractFollower* f : m_followingMe)
+    {
+        Unit* expected = this;
+        f->_target.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
+    }
+
+    m_followingMe.clear();
+    m_followersReleased = true;
 }
 
 void Unit::setDeathState(DeathState s)
@@ -10705,6 +10871,11 @@ bool Unit::HasScheduledAIChange() const
 
 void Unit::AddToWorld()
 {
+    {
+        std::unique_lock<std::recursive_mutex> lock = LockFollowersIfFanOut(this);
+        m_followersReleased = false; // MP-027
+    }
+
     WorldObject::AddToWorld();
     i_motionMaster->AddToWorld();
 
@@ -14054,6 +14225,19 @@ void Unit::NearTeleportTo(Position const& pos, bool casting /*= false*/)
         ToPlayer()->TeleportTo(target, TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET | (casting ? TELE_TO_SPELL : TELE_TO_NONE));
     else
     {
+        // MP-076 (review): a teleport during a fan-out into grids this worker does not own would run visibility and AI
+        // relocation notifiers (and the rest of the update) in another slot's grids - move at the barrier instead.
+        if (IsInWorld() && GetMap()->WouldDeferAddToMapAt(pos.GetPositionX(), pos.GetPositionY())
+            && GetMap()->CurrentFanOutShardForThisMap())
+        {
+            GetMap()->AddFarSpellCallback([guid = GetGUID(), pos, casting](Map* map)
+            {
+                if (Unit* unit = ObjectAccessor::GetUnit(map, guid); unit && unit->IsInWorld())
+                    unit->NearTeleportTo(pos, casting);
+            });
+            return;
+        }
+
         SendTeleportPacket(target);
         UpdatePosition(pos, true);
         UpdateObjectVisibility();

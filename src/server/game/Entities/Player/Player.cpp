@@ -23266,7 +23266,39 @@ uint8 Player::GetStartLevel(uint8 race, uint8 playerClass, Optional<int32> chara
 
 bool Player::HaveAtClient(Object const* u) const
 {
-    return u == this || m_clientGUIDs.find(u->GetGUID()) != m_clientGUIDs.end();
+    if (u == this)
+        return true;
+
+    // MP-014: another fan-out worker may be writing this player's client list (see GetClientGuidsLockForFanOut)
+    if (Map::IsAnyFanOutInProgressOnThisThread())
+    {
+        std::shared_lock<std::shared_mutex> guard(*Trinity::GetClientGuidsLockForFanOut(this));
+        return m_clientGUIDs.find(u->GetGUID()) != m_clientGUIDs.end();
+    }
+
+    return m_clientGUIDs.find(u->GetGUID()) != m_clientGUIDs.end();
+}
+
+namespace
+{
+    // MP-014: m_clientGUIDs writes made by the visibility code, locked while a fan-out runs on this thread
+    void EraseClientGuid(Player* player, ObjectGuid const& guid)
+    {
+        std::unique_lock<std::shared_mutex> guard;
+        if (std::shared_mutex* lock = Trinity::GetClientGuidsLockForFanOut(player))
+            guard = std::unique_lock<std::shared_mutex>(*lock);
+
+        player->m_clientGUIDs.erase(guid);
+    }
+
+    void InsertClientGuid(Player* player, ObjectGuid const& guid)
+    {
+        std::unique_lock<std::shared_mutex> guard;
+        if (std::shared_mutex* lock = Trinity::GetClientGuidsLockForFanOut(player))
+            guard = std::unique_lock<std::shared_mutex>(*lock);
+
+        player->m_clientGUIDs.insert(guid);
+    }
 }
 
 bool Player::IsNeverVisibleFor(WorldObject const* seer, bool allowServersideObjects) const
@@ -23468,7 +23500,7 @@ void Player::UpdateVisibilityOf(WorldObject* target)
             else
                 target->DestroyForPlayer(this);
 
-            m_clientGUIDs.erase(target->GetGUID());
+            EraseClientGuid(this, target->GetGUID());
 
             #ifdef TRINITY_DEBUG
                 TC_LOG_DEBUG("maps", "Object {} out of range for player {}. Distance = {}", target->GetGUID().ToString(), GetGUID().ToString(), GetDistance(target));
@@ -23480,7 +23512,7 @@ void Player::UpdateVisibilityOf(WorldObject* target)
         if (CanSeeOrDetect(target, { .DistanceCheck = true }))
         {
             target->SendUpdateToPlayer(this);
-            m_clientGUIDs.insert(target->GetGUID());
+            InsertClientGuid(this, target->GetGUID());
 
             #ifdef TRINITY_DEBUG
                 TC_LOG_DEBUG("maps", "Object {} is visible now for player {}. Distance = {}", target->GetGUID().ToString(), GetGUID().ToString(), GetDistance(target));
@@ -23581,7 +23613,7 @@ void Player::UpdateVisibilityOf(T* target, UpdateData& data, std::set<WorldObjec
             else
                 target->BuildDestroyUpdateBlock(&data);
 
-            m_clientGUIDs.erase(target->GetGUID());
+            EraseClientGuid(this, target->GetGUID());
 
             #ifdef TRINITY_DEBUG
                 TC_LOG_DEBUG("maps", "Object {} is out of range for player {}. Distance = {}", target->GetGUID().ToString(), GetGUID().ToString(), GetDistance(target));
@@ -23593,7 +23625,7 @@ void Player::UpdateVisibilityOf(T* target, UpdateData& data, std::set<WorldObjec
         if (CanSeeOrDetect(target, { .DistanceCheck = true }))
         {
             target->BuildCreateUpdateBlockForPlayer(&data, this);
-            m_clientGUIDs.insert(target->GetGUID());
+            InsertClientGuid(this, target->GetGUID());
             visibleNow.insert(target);
 
             #ifdef TRINITY_DEBUG

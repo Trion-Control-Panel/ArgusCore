@@ -18,6 +18,8 @@
 #ifndef TRINITY_ABSTRACTFOLLOWER_H
 #define TRINITY_ABSTRACTFOLLOWER_H
 
+#include <atomic>
+
 class Unit;
 
 struct AbstractFollower
@@ -27,10 +29,15 @@ struct AbstractFollower
         ~AbstractFollower() { SetTarget(nullptr); }
 
         void SetTarget(Unit* unit);
-        Unit* GetTarget() const { return _target; }
+        Unit* GetTarget() const { return _target.load(std::memory_order_acquire); }
 
     private:
-        Unit* _target = nullptr;
+        // MP-027: written only by the target (Unit::FollowerAdded/FollowerRemoved/RemoveAllFollowers) together with its
+        // follower set, under that target's follower lock during a fan-out. A target that RemoveAllFollowers runs for on
+        // another thread nulls this while our own thread may be reading it; a pointer read here stays valid for the rest
+        // of the tick because units are only deleted in the serial phase after the fan-out.
+        friend class Unit;
+        std::atomic<Unit*> _target{ nullptr };
 };
 
 #endif

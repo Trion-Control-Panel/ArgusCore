@@ -114,6 +114,10 @@ void OutdoorPvPZM::Update(uint32 diff)
 
 void OutdoorPvPZM::HandlePlayerEnterZone(Player* player, uint32 zone)
 {
+    // MP-078: the whole override, not only the base part, runs at the barrier when reached from a fan-out worker
+    if (DeferPlayerEnterZoneToBarrier(player, zone))
+        return;
+
     if (player->GetTeam() == ALLIANCE)
     {
         if (m_Graveyard->GetGraveyardState() & ZM_GRAVEYARD_A)
@@ -129,6 +133,10 @@ void OutdoorPvPZM::HandlePlayerEnterZone(Player* player, uint32 zone)
 
 void OutdoorPvPZM::HandlePlayerLeaveZone(Player* player, uint32 zone)
 {
+    // MP-078: see HandlePlayerEnterZone
+    if (DeferPlayerLeaveZoneToBarrier(player, zone))
+        return;
+
     // remove buffs
     player->RemoveAurasDueToSpell(ZM_CAPTURE_BUFF);
     // remove flag

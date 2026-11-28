@@ -3682,6 +3682,10 @@ void Spell::cancel()
     // originalcaster handles gameobjects/dynobjects for gob caster
     if (m_originalCaster)
     {
+        // MP-019: a persistent area aura still waiting for the barrier would be one of the dynobjects removed below
+        if (_deferredDynObjAuraCancelled)
+            *_deferredDynObjAuraCancelled = true;
+
         // MP-037: the original caster can be a third party owned by another partition thread
         if (Map* map = m_originalCaster->FindMap(); map && map->IsUnsafeForCurrentThreadToTouch(m_originalCaster))
         {

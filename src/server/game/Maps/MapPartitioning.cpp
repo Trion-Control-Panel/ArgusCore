@@ -18,6 +18,7 @@
 #include "MapPartitioning.h"
 #include "GridDefines.h"
 #include "Log.h"
+#include "PartitionWorkerPool.h"
 #include "StringConvert.h"
 #include "Util.h"
 
@@ -179,4 +180,56 @@ bool MapPartitionMgr::IsForceDisabled(uint32 mapId) const
 {
     std::shared_lock lock(_forceDisabledLock);
     return _forceDisabledMapIds.find(mapId) != _forceDisabledMapIds.end();
+}
+
+std::shared_ptr<PartitionWorkerPool> MapPartitionMgr::AcquireWorkerPool()
+{
+    std::lock_guard<std::mutex> lock(_workerPoolLock);
+    if (!_workerPool)
+    {
+        _workerPool = std::make_shared<PartitionWorkerPool>(GetWorkerThreadBudget());
+        TC_LOG_INFO("maps", "Map Partitioning: started the shared fan-out pool with {} threads.", _workerPool->GetThreadCount());
+    }
+    _workerPoolUsed = true;
+    return _workerPool;
+}
+
+void MapPartitionMgr::ReleaseIdleWorkerPool(uint32 diff)
+{
+    std::shared_ptr<PartitionWorkerPool> released;
+    {
+        std::lock_guard<std::mutex> lock(_workerPoolLock);
+        if (!_workerPool)
+            return;
+
+        if (_workerPoolUsed)
+        {
+            _workerPoolUsed = false;
+            _workerPoolIdleMs = 0;
+            return;
+        }
+
+        _workerPoolIdleMs += diff;
+        if (_workerPoolIdleMs < WORKER_POOL_IDLE_RELEASE_MS)
+            return;
+
+        released = std::move(_workerPool);
+        _workerPoolIdleMs = 0;
+    }
+
+    // joined outside the lock; no map holds a reference between ticks, so this is the last one
+    TC_LOG_INFO("maps", "Map Partitioning: shared fan-out pool idle for {} s, released.", WORKER_POOL_IDLE_RELEASE_MS / 1000);
+    released.reset();
+}
+
+bool MapPartitionMgr::HasWorkerPool() const
+{
+    std::lock_guard<std::mutex> lock(_workerPoolLock);
+    return _workerPool != nullptr;
+}
+
+uint32 MapPartitionMgr::GetWorkerThreadBudget()
+{
+    uint32 const hardwareThreads = std::thread::hardware_concurrency();
+    return hardwareThreads > 1 ? hardwareThreads - 1 : 1;
 }

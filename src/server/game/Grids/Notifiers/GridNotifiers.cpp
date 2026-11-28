@@ -24,12 +24,41 @@
 #include "Transport.h"
 #include "UpdateData.h"
 #include "WorldPacket.h"
+#include <array>
+#include <functional>
+#include <mutex>
 #include <utility>
 #include <vector>
 
 using namespace Trinity;
 
-VisibleNotifier::VisibleNotifier(Player& player): i_player(player), i_data(player.GetMapId()), vis_guids(player.m_clientGUIDs)
+namespace
+{
+    // MP-014: striped so that unrelated players rarely share a lock; no lock is held across another acquisition
+    std::array<std::shared_mutex, 64> ClientGuidsFanOutLocks;
+
+    GuidUnorderedSet CopyClientGuids(Player const& player)
+    {
+        std::shared_lock<std::shared_mutex> guard;
+        if (std::shared_mutex* lock = GetClientGuidsLockForFanOut(&player))
+            guard = std::shared_lock<std::shared_mutex>(*lock);
+
+        return player.m_clientGUIDs;
+    }
+}
+
+std::shared_mutex* Trinity::GetClientGuidsLockForFanOut(Player const* player)
+{
+    if (!Map::IsAnyFanOutInProgressOnThisThread())
+        return nullptr;
+
+    uint64 hash = std::hash<Player const*>()(player);
+    hash ^= hash >> 29;
+    hash *= UI64LIT(0x9E3779B97F4A7C15);
+    return &ClientGuidsFanOutLocks[hash >> 58];
+}
+
+VisibleNotifier::VisibleNotifier(Player& player): i_player(player), i_data(player.GetMapId()), vis_guids(CopyClientGuids(player))
 {
 }
 
@@ -73,7 +102,13 @@ void VisibleNotifier::SendToSelf()
 
     for (ObjectGuid const& outOfRangeGuid : vis_guids)
     {
-        i_player.m_clientGUIDs.erase(outOfRangeGuid);
+        {
+            std::unique_lock<std::shared_mutex> guard;
+            if (std::shared_mutex* lock = GetClientGuidsLockForFanOut(&i_player))
+                guard = std::unique_lock<std::shared_mutex>(*lock);
+
+            i_player.m_clientGUIDs.erase(outOfRangeGuid);
+        }
         i_data.AddOutOfRangeGUID(outOfRangeGuid);
 
         if (outOfRangeGuid.IsPlayer())
