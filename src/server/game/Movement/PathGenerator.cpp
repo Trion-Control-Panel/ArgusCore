@@ -33,7 +33,7 @@ PathGenerator::PathGenerator(WorldObject const* owner) :
     _polyLength(0), _type(PATHFIND_BLANK), _useStraightPath(false),
     _forceDestination(false), _pointPathLimit(MAX_POINT_PATH_LENGTH), _useRaycast(false),
     _startPosition(PositionToVector3(owner)), _endPosition(G3D::Vector3::zero()), _source(owner), _navMesh(nullptr),
-    _navMeshQuery(nullptr), _navMeshMapId(0), _navMeshPartitionId(0), _navMeshLock(nullptr)
+    _navMeshQuery(nullptr), _navMeshMapId(0), _usesNavMesh(false), _navMeshLock(nullptr)
 {
     memset(_pathPolyRefs, 0, sizeof(_pathPolyRefs));
 
@@ -42,13 +42,11 @@ PathGenerator::PathGenerator(WorldObject const* owner) :
     uint32 mapId = PhasingHandler::GetTerrainMapId(_source->GetPhaseShift(), _source->GetMapId(), _source->GetMap()->GetTerrain(), _startPosition.x, _startPosition.y);
     if (DisableMgr::IsPathfindingEnabled(_source->GetMapId()))
     {
-        MMAP::MMapManager* mmap = MMAP::MMapFactory::createOrGetMMapManager();
         // Partition-scoped query (Map Partitioning design - see ARGUSCORE_FIXES.md, Phase 3) -
         // 0 on an unpartitioned map, identical to what this call always resolved to before.
         _navMeshMapId = mapId;
-        BindNavMeshQuery(GetExecutingPartitionId());
-        _navMesh = _navMeshQuery ? _navMeshQuery->getAttachedNavMesh() : mmap->GetNavMesh(mapId);
-        _navMeshLock = mmap->GetNavMeshLock(mapId);
+        _usesNavMesh = true;
+        ResolveNavMesh(GetExecutingPartitionId());
     }
 
     CreateFilter();
@@ -63,21 +61,21 @@ uint32 PathGenerator::GetExecutingPartitionId() const
 {
     Map const* map = _source->GetMap();
 
-    // A fan-out worker uses its own shard's query whatever the owner's position is: that is the only
-    // query no other worker can be inside. Serial phases have no concurrent worker, any query is safe.
-    if (Optional<uint32> shard = map->CurrentFanOutShardForThisMap())
-        return *shard;
-
-    // 0 on an unpartitioned map
-    return map->GetPartitionIndexForObject(_source);
+    // A fan-out task uses the query of its own slot, which is unique among the map's concurrently
+    // running tasks, whatever the owner's position or layout partition is (two tasks may update objects
+    // of the same partition). Off a worker everything on this map is serial, so slot 0's query is safe;
+    // 0 is also the only query of an unpartitioned map. Slots are in [0, GetShardCount()), the number
+    // of queries Map loads.
+    return map->CurrentFanOutShardForThisMap().value_or(0);
 }
 
-void PathGenerator::BindNavMeshQuery(uint32 partitionId)
+void PathGenerator::ResolveNavMesh(uint32 partitionId)
 {
+    MMAP::MMapManager* mmap = MMAP::MMapFactory::createOrGetMMapManager();
     // MP-015: layer copies of a map share mapId and instanceId, the layer id tells their queries apart
-    _navMeshQuery = MMAP::MMapFactory::createOrGetMMapManager()->GetNavMeshQuery(_navMeshMapId, _source->GetMapId(), _source->GetInstanceId(),
-        partitionId, _source->GetMap()->GetWorldLayer());
-    _navMeshPartitionId = partitionId;
+    _navMeshQuery = mmap->GetNavMeshQuery(_navMeshMapId, _source->GetMapId(), _source->GetInstanceId(), partitionId, _source->GetMap()->GetWorldLayer());
+    _navMesh = _navMeshQuery ? _navMeshQuery->getAttachedNavMesh() : mmap->GetNavMesh(_navMeshMapId);
+    _navMeshLock = mmap->GetNavMeshLock(_navMeshMapId);
 }
 
 bool PathGenerator::CalculatePath(float srcX, float srcY, float srcZ, float destX, float destY, float destZ, bool forceDest)
@@ -97,13 +95,13 @@ bool PathGenerator::CalculatePath(float srcX, float srcY, float srcZ, float dest
 
     TC_LOG_DEBUG("maps.mmaps", "++ PathGenerator::CalculatePath() for {}", _source->GetGUID().ToString());
 
-    // MP-041: generators cache this object across ticks; rebind if the query bound earlier now belongs to another shard's thread
-    if (_navMeshQuery)
-    {
-        uint32 partitionId = GetExecutingPartitionId();
-        if (partitionId != _navMeshPartitionId)
-            BindNavMeshQuery(partitionId);
-    }
+    // MP-041/MP-080: movement generators keep this object across ticks, during which the query bound
+    // earlier may belong to another fan-out slot now (other task, serial vs fan-out phase),
+    // another Map's (owner moved to another layer) or freed (that Map's unloadMapInstance), and the
+    // mesh/lock with it (TerrainInfo unload). Resolve all three again for the current thread and Map;
+    // nothing below keeps them past this call. Same pointers as before whenever none of that happened.
+    if (_usesNavMesh)
+        ResolveNavMesh(GetExecutingPartitionId());
 
     // make sure navMesh works - we can run on map w/o mmap
     // check if the start and end point have a .mmtile loaded (can we pass via not loaded tile on the way?)

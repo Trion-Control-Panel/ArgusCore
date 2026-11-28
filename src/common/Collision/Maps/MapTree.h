@@ -20,13 +20,16 @@
 
 #include "Define.h"
 #include "BoundingIntervalHierarchy.h"
+#include "ModelInstance.h"
+#include <memory>
 #include <unordered_map>
+#include <vector>
 
 namespace VMAP
 {
-    class ModelInstance;
     class GroupModel;
     class VMapManager2;
+    class WorldModel;
     enum class LoadResult : uint8;
     enum class ModelIgnoreFlags : uint32;
 
@@ -43,6 +46,37 @@ namespace VMAP
         ModelInstance const* hitInstance;
         GroupModel const* hitModel;
         float ground_Z;
+    };
+
+    // MP-075: a tile load or unload is split into a Prepare step (reads the tile files and acquires
+    // models, touching nothing a collision reader can see) and an Apply step (mutates the tree, run
+    // by VMapManager2 under the map's exclusive tree lock). Models an Apply drops are handed back
+    // in the plan so the caller destroys them after releasing that lock.
+    struct TileLoadPlan
+    {
+        struct Spawn
+        {
+            uint32 ReferencedVal;
+            ModelSpawn Data;
+            std::shared_ptr<WorldModel> Model;
+        };
+
+        bool Applies = false;       // false: tree not initialized, Apply changes nothing
+        bool TileFileFound = false; // value stored in iLoadedTiles
+        std::vector<Spawn> Spawns;  // in file order
+    };
+
+    struct TileUnloadPlan
+    {
+        struct Node
+        {
+            uint32 ReferencedNode;
+            ModelSpawn Data;
+        };
+
+        bool Applies = false;       // false: tile not loaded, Apply changes nothing
+        std::vector<Node> Nodes;    // in file order
+        std::vector<std::shared_ptr<WorldModel>> ReleasedModels; // filled by Apply
     };
 
     class TC_COMMON_API StaticMapTree
@@ -79,6 +113,13 @@ namespace VMAP
             void UnloadMap();
             LoadResult LoadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm);
             void UnloadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm);
+            // MP-075: LoadMapTile/UnloadMapTile are Prepare + Apply. Prepare is const and may run
+            // concurrently with readers; Prepare/Apply of one tree must be serialized with every other
+            // writer of that tree (VMapManager2: per-map load mutex) and Apply must exclude readers.
+            LoadResult PrepareLoadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm, TileLoadPlan& plan) const;
+            void ApplyLoadMapTile(uint32 tileX, uint32 tileY, TileLoadPlan& plan);
+            void PrepareUnloadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm, TileUnloadPlan& plan) const;
+            void ApplyUnloadMapTile(uint32 tileX, uint32 tileY, TileUnloadPlan& plan);
             uint32 numLoadedTiles() const { return uint32(iLoadedTiles.size()); }
             void getModelInstances(ModelInstance* &models, uint32 &count);
 

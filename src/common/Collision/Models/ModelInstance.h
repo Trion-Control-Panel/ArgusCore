@@ -72,6 +72,9 @@ namespace VMAP
             ModelInstance() : iInvScale(0.0f), iModel(nullptr), referencingTiles(0) { }
             ModelInstance(ModelSpawn const& spawn, std::shared_ptr<WorldModel> model);
             void setUnloaded() { iModel = nullptr; }
+            // MP-075: setUnloaded that hands the reference to the caller, so the model (and its file cache
+            // entry) can be released after the caller drops its collision tree lock
+            std::shared_ptr<WorldModel> takeModel() { std::shared_ptr<WorldModel> model = std::move(iModel); iModel = nullptr; return model; }
             bool intersectRay(G3D::Ray const& pRay, float& pMaxDist, bool pStopAtFirstHit, ModelIgnoreFlags ignoreFlags) const;
             bool GetLocationInfo(G3D::Vector3 const& p, LocationInfo& info) const;
             bool GetLiquidLevel(G3D::Vector3 const& p, LocationInfo& info, float& liqHeight) const;
