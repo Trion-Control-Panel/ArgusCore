@@ -326,6 +326,17 @@ namespace WorldPackets
         class GarrisonRequestBlueprintAndSpecializationData;
         class GarrisonGetMapData;
         class GarrisonRequestScoutingMap;
+        class GarrisonRemoveFollower;
+        class GarrisonRequestClassSpecCategoryInfo;
+        class GarrisonResearchTalent;
+        class GarrisonSetFollowerInactive;
+        class GarrisonRequestShipmentInfo;
+        class CreateShipment;
+        class GarrisonRequestLandingPageShipmentInfo;
+        class OpenMissionNpc;
+        class GarrisonStartMission;
+        class GarrisonCompleteMission;
+        class GarrisonMissionBonusRoll;
     }
 
     namespace Guild
@@ -1811,11 +1822,25 @@ class TC_GAME_API WorldSession
 
         // Garrison
         void HandleGetGarrisonInfo(WorldPackets::Garrison::GetGarrisonInfo& getGarrisonInfo);
+        void SendGarrisonInfo();
         void HandleGarrisonPurchaseBuilding(WorldPackets::Garrison::GarrisonPurchaseBuilding& garrisonPurchaseBuilding);
         void HandleGarrisonCancelConstruction(WorldPackets::Garrison::GarrisonCancelConstruction& garrisonCancelConstruction);
         void HandleGarrisonRequestBlueprintAndSpecializationData(WorldPackets::Garrison::GarrisonRequestBlueprintAndSpecializationData& garrisonRequestBlueprintAndSpecializationData);
         void HandleGarrisonGetMapData(WorldPackets::Garrison::GarrisonGetMapData& garrisonGetBuildingLandmarks);
         void HandleGarrisonRequestScoutingMap(WorldPackets::Garrison::GarrisonRequestScoutingMap& garrisonRequestScoutingMap);
+        void HandleGarrisonResearchTalent(WorldPackets::Garrison::GarrisonResearchTalent& garrisonResearchTalent);
+        void HandleGarrisonSetFollowerInactive(WorldPackets::Garrison::GarrisonSetFollowerInactive& garrisonSetFollowerInactive);
+        void HandleGarrisonRemoveFollower(WorldPackets::Garrison::GarrisonRemoveFollower& garrisonRemoveFollower);
+        void HandleGarrisonRequestClassSpecCategoryInfo(
+            WorldPackets::Garrison::GarrisonRequestClassSpecCategoryInfo& garrisonRequestClassSpecCategoryInfo);
+        void HandleGarrisonRequestShipmentInfo(WorldPackets::Garrison::GarrisonRequestShipmentInfo& garrisonRequestShipmentInfo);
+        void HandleCreateShipment(WorldPackets::Garrison::CreateShipment& createShipment);
+        void HandleGarrisonRequestLandingPageShipmentInfo(
+            WorldPackets::Garrison::GarrisonRequestLandingPageShipmentInfo& garrisonRequestLandingPageShipmentInfo);
+        void HandleOpenMissionNpc(WorldPackets::Garrison::OpenMissionNpc& openMissionNpc);
+        void HandleGarrisonStartMission(WorldPackets::Garrison::GarrisonStartMission& garrisonStartMission);
+        void HandleGarrisonCompleteMission(WorldPackets::Garrison::GarrisonCompleteMission& garrisonCompleteMission);
+        void HandleGarrisonMissionBonusRoll(WorldPackets::Garrison::GarrisonMissionBonusRoll& garrisonMissionBonusRoll);
 
         // Battle Pets
         void HandleBattlePetRequestJournal(WorldPackets::BattlePet::BattlePetRequestJournal& battlePetRequestJournal);

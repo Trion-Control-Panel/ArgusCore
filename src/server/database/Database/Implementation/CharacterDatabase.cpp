@@ -694,6 +694,33 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     PrepareStatement(CHAR_SEL_CHARACTER_GARRISON_FOLLOWER_ABILITIES, "SELECT gfab.dbId, gfab.abilityId FROM character_garrison_follower_abilities gfab INNER JOIN character_garrison_followers gf ON gfab.dbId = gf.dbId WHERE guid = ? ORDER BY gfab.slot", CONNECTION_ASYNC);
     PrepareStatement(CHAR_INS_CHARACTER_GARRISON_FOLLOWER_ABILITIES, "INSERT INTO character_garrison_follower_abilities (dbId, abilityId, slot) VALUES (?, ?, ?)", CONNECTION_ASYNC);
 
+    // Class hall
+    PrepareStatement(CHAR_SEL_CHARACTER_CLASS_HALL, "SELECT siteLevelId, followerActivationsRemaining FROM character_class_hall WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_REP_CHARACTER_CLASS_HALL, "REPLACE INTO character_class_hall (guid, siteLevelId, followerActivationsRemaining) VALUES (?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_CHARACTER_CLASS_HALL, "DELETE FROM character_class_hall WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_UPD_CHARACTER_CLASS_HALL_FOLLOWER_ACTIVATIONS, "UPDATE character_class_hall SET followerActivationsRemaining = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_CLASS_HALL_TALENTS, "SELECT talentId, researchStartTime, flags FROM character_class_hall_talent WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_CHARACTER_CLASS_HALL_TALENT, "INSERT INTO character_class_hall_talent (guid, talentId, researchStartTime, flags) VALUES (?, ?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_CHARACTER_CLASS_HALL_TALENTS, "DELETE FROM character_class_hall_talent WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_CLASS_HALL_FOLLOWERS, "SELECT dbId, followerId, quality, level, itemLevelWeapon, itemLevelArmor, xp, durability, status, missionId FROM character_class_hall_follower WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_CHARACTER_CLASS_HALL_FOLLOWER, "INSERT INTO character_class_hall_follower (dbId, guid, followerId, quality, level, itemLevelWeapon, itemLevelArmor, xp, durability, status, missionId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_CHARACTER_CLASS_HALL_FOLLOWERS, "DELETE FROM character_class_hall_follower WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_CLASS_HALL_FOLLOWER_EQUIPMENT, "SELECT dbId, slot, abilityId FROM character_class_hall_follower_equipment WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_CHARACTER_CLASS_HALL_FOLLOWER_EQUIPMENT, "INSERT INTO character_class_hall_follower_equipment (guid, dbId, slot, abilityId) VALUES (?, ?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_CHARACTER_CLASS_HALL_FOLLOWER_EQUIPMENT, "DELETE FROM character_class_hall_follower_equipment WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_CLASS_HALL_FOLLOWER_TEMPORARY_ABILITY, "SELECT dbId, abilityId FROM character_class_hall_follower_temporary_ability WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_CHARACTER_CLASS_HALL_FOLLOWER_TEMPORARY_ABILITY, "INSERT INTO character_class_hall_follower_temporary_ability (guid, dbId, abilityId) VALUES (?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_CHARACTER_CLASS_HALL_FOLLOWER_TEMPORARY_ABILITY, "DELETE FROM character_class_hall_follower_temporary_ability WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_CLASS_HALL_EXPIRED_TROOPS, "SELECT followerId, expireTime FROM character_class_hall_expired_troop WHERE guid = ? ORDER BY idx", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_CHARACTER_CLASS_HALL_EXPIRED_TROOP, "INSERT INTO character_class_hall_expired_troop (guid, idx, followerId, expireTime) VALUES (?, ?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_CHARACTER_CLASS_HALL_EXPIRED_TROOPS, "DELETE FROM character_class_hall_expired_troop WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_CLASS_HALL_SHIPMENTS, "SELECT shipmentId, charShipmentId, creationTime, duration FROM character_class_hall_shipment WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_CHARACTER_CLASS_HALL_SHIPMENT, "INSERT INTO character_class_hall_shipment (guid, shipmentId, charShipmentId, creationTime, duration) VALUES (?, ?, ?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_CHARACTER_CLASS_HALL_SHIPMENTS, "DELETE FROM character_class_hall_shipment WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_CLASS_HALL_MISSIONS, "SELECT missionId, dbId, offerTime, startTime, successChance, missionDuration, bonusWon, state FROM character_class_hall_mission WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_CHARACTER_CLASS_HALL_MISSION, "INSERT INTO character_class_hall_mission (guid, missionId, dbId, offerTime, startTime, successChance, missionDuration, bonusWon, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_CHARACTER_CLASS_HALL_MISSIONS, "DELETE FROM character_class_hall_mission WHERE guid = ?", CONNECTION_ASYNC);
+
     // Black Market
     PrepareStatement(CHAR_SEL_BLACKMARKET_AUCTIONS, "SELECT marketId, currentBid, time, numBids, bidder FROM blackmarket_auctions", CONNECTION_SYNCH);
     PrepareStatement(CHAR_DEL_BLACKMARKET_AUCTIONS, "DELETE FROM blackmarket_auctions WHERE marketId = ?", CONNECTION_ASYNC);

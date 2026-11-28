@@ -651,6 +651,220 @@ LOCK TABLES `character_battleground_random` WRITE;
 UNLOCK TABLES;
 
 --
+-- Table structure for table `character_class_hall`
+--
+
+DROP TABLE IF EXISTS `character_class_hall`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `character_class_hall` (
+  `guid` bigint unsigned NOT NULL,
+  `siteLevelId` int unsigned NOT NULL DEFAULT '0' COMMENT 'GarrSiteLevel.db2 id (560 = site 161, level 1)',
+  `followerActivationsRemaining` int unsigned NOT NULL DEFAULT '1' COMMENT 'reset to 1 with the daily quest reset',
+  PRIMARY KEY (`guid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Legion class hall, one row per character';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `character_class_hall`
+--
+
+LOCK TABLES `character_class_hall` WRITE;
+/*!40000 ALTER TABLE `character_class_hall` DISABLE KEYS */;
+/*!40000 ALTER TABLE `character_class_hall` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `character_class_hall_expired_troop`
+--
+
+DROP TABLE IF EXISTS `character_class_hall_expired_troop`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `character_class_hall_expired_troop` (
+  `guid` bigint unsigned NOT NULL,
+  `idx` tinyint unsigned NOT NULL,
+  `followerId` int unsigned NOT NULL,
+  `expireTime` bigint NOT NULL,
+  PRIMARY KEY (`guid`,`idx`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Legion class hall troops used up by missions, kept for a revive';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `character_class_hall_expired_troop`
+--
+
+LOCK TABLES `character_class_hall_expired_troop` WRITE;
+/*!40000 ALTER TABLE `character_class_hall_expired_troop` DISABLE KEYS */;
+/*!40000 ALTER TABLE `character_class_hall_expired_troop` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `character_class_hall_follower`
+--
+
+DROP TABLE IF EXISTS `character_class_hall_follower`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `character_class_hall_follower` (
+  `dbId` bigint unsigned NOT NULL,
+  `guid` bigint unsigned NOT NULL,
+  `followerId` int unsigned NOT NULL COMMENT 'GarrFollower.db2 id',
+  `quality` int unsigned NOT NULL DEFAULT '0',
+  `level` int unsigned NOT NULL DEFAULT '0',
+  `itemLevelWeapon` int unsigned NOT NULL DEFAULT '0',
+  `itemLevelArmor` int unsigned NOT NULL DEFAULT '0',
+  `xp` int unsigned NOT NULL DEFAULT '0',
+  `durability` int unsigned NOT NULL DEFAULT '0',
+  `status` int unsigned NOT NULL DEFAULT '0',
+  `missionId` int unsigned NOT NULL DEFAULT '0' COMMENT '0 while the follower is free',
+  PRIMARY KEY (`dbId`),
+  KEY `idx_guid` (`guid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Legion class hall followers';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `character_class_hall_follower`
+--
+
+LOCK TABLES `character_class_hall_follower` WRITE;
+/*!40000 ALTER TABLE `character_class_hall_follower` DISABLE KEYS */;
+/*!40000 ALTER TABLE `character_class_hall_follower` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `character_class_hall_follower_equipment`
+--
+
+DROP TABLE IF EXISTS `character_class_hall_follower_equipment`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `character_class_hall_follower_equipment` (
+  `guid` bigint unsigned NOT NULL,
+  `dbId` bigint unsigned NOT NULL,
+  `slot` tinyint unsigned NOT NULL,
+  `abilityId` int unsigned NOT NULL,
+  PRIMARY KEY (`dbId`,`slot`),
+  KEY `idx_guid` (`guid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Legion class hall champion equipment';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `character_class_hall_follower_equipment`
+--
+
+LOCK TABLES `character_class_hall_follower_equipment` WRITE;
+/*!40000 ALTER TABLE `character_class_hall_follower_equipment` DISABLE KEYS */;
+/*!40000 ALTER TABLE `character_class_hall_follower_equipment` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `character_class_hall_follower_temporary_ability`
+--
+
+DROP TABLE IF EXISTS `character_class_hall_follower_temporary_ability`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `character_class_hall_follower_temporary_ability` (
+  `guid` bigint unsigned NOT NULL,
+  `dbId` bigint unsigned NOT NULL,
+  `abilityId` int unsigned NOT NULL,
+  PRIMARY KEY (`dbId`,`abilityId`),
+  KEY `idx_guid` (`guid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Legion class hall champion abilities until the next completed mission';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `character_class_hall_follower_temporary_ability`
+--
+
+LOCK TABLES `character_class_hall_follower_temporary_ability` WRITE;
+/*!40000 ALTER TABLE `character_class_hall_follower_temporary_ability` DISABLE KEYS */;
+/*!40000 ALTER TABLE `character_class_hall_follower_temporary_ability` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `character_class_hall_mission`
+--
+
+DROP TABLE IF EXISTS `character_class_hall_mission`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `character_class_hall_mission` (
+  `guid` bigint unsigned NOT NULL,
+  `missionId` int unsigned NOT NULL,
+  `dbId` bigint unsigned NOT NULL,
+  `offerTime` bigint NOT NULL DEFAULT '0',
+  `startTime` bigint NOT NULL DEFAULT '0' COMMENT '0 while only offered',
+  `successChance` int NOT NULL DEFAULT '0',
+  `missionDuration` int unsigned NOT NULL DEFAULT '0' COMMENT '0 = the mission''s own duration',
+  `bonusWon` tinyint unsigned NOT NULL DEFAULT '0',
+  `state` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '0 offered, 1 in progress, 2 completed',
+  PRIMARY KEY (`guid`,`missionId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Legion class hall missions';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `character_class_hall_mission`
+--
+
+LOCK TABLES `character_class_hall_mission` WRITE;
+/*!40000 ALTER TABLE `character_class_hall_mission` DISABLE KEYS */;
+/*!40000 ALTER TABLE `character_class_hall_mission` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `character_class_hall_shipment`
+--
+
+DROP TABLE IF EXISTS `character_class_hall_shipment`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `character_class_hall_shipment` (
+  `guid` bigint unsigned NOT NULL,
+  `shipmentId` bigint unsigned NOT NULL,
+  `charShipmentId` int unsigned NOT NULL,
+  `creationTime` bigint NOT NULL DEFAULT '0',
+  `duration` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`guid`,`shipmentId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Legion class hall troop orders';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `character_class_hall_shipment`
+--
+
+LOCK TABLES `character_class_hall_shipment` WRITE;
+/*!40000 ALTER TABLE `character_class_hall_shipment` DISABLE KEYS */;
+/*!40000 ALTER TABLE `character_class_hall_shipment` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `character_class_hall_talent`
+--
+
+DROP TABLE IF EXISTS `character_class_hall_talent`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `character_class_hall_talent` (
+  `guid` bigint unsigned NOT NULL,
+  `talentId` int unsigned NOT NULL COMMENT 'GarrTalent.db2 id',
+  `researchStartTime` bigint NOT NULL DEFAULT '0',
+  `flags` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`guid`,`talentId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Legion class hall talents';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `character_class_hall_talent`
+--
+
+LOCK TABLES `character_class_hall_talent` WRITE;
+/*!40000 ALTER TABLE `character_class_hall_talent` DISABLE KEYS */;
+/*!40000 ALTER TABLE `character_class_hall_talent` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `character_cuf_profiles`
 --
 

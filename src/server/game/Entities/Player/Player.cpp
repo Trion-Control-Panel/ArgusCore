@@ -40,6 +40,7 @@
 #include "ChatPackets.h"
 #include "ChatTextBuilder.h"
 #include "CinematicMgr.h"
+#include "ClassHall.h"
 #include "CombatLogPackets.h"
 #include "CombatPackets.h"
 #include "Common.h"
@@ -1046,6 +1047,9 @@ void Player::Update(uint32 p_time)
     }
 
     m_achievementMgr->UpdateTimedCriteria(Milliseconds(p_time));
+
+    if (_classHall)
+        _classHall->Update();
 
     DoMeleeAttackIfReady();
 
@@ -4118,6 +4122,8 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
             Corpse::DeleteFromDB(playerguid, trans);
 
             Garrison::DeleteFromDB(guid, trans);
+
+            ClassHall::DeleteFromDB(guid, trans);
 
             sCharacterCache->DeleteCharacterCacheEntry(playerguid, name);
             break;
@@ -13647,6 +13653,13 @@ void Player::OnGossipSelect(WorldObject* source, uint32 gossipListId, uint32 men
             SendGarrisonOpenTalentNpc(guid, itemAddon ? itemAddon->GarrTalentTreeID.value_or(0) : 0, addon ? addon->FriendshipFactionID : 0);
             break;
         }
+        case GossipOptionNpc::ShipmentCrafter:
+        {
+            GossipMenuItemAddon const* itemAddon = sObjectMgr->GetGossipMenuItemAddon(menuId, gossipListId);
+            if (_classHall && itemAddon && itemAddon->CharShipmentID)
+                _classHall->GetShipments().OpenNpc(guid, *itemAddon->CharShipmentID);
+            break;
+        }
         case GossipOptionNpc::Transmogrify:
             GetSession()->SendOpenTransmogrifier(guid);
             break;
@@ -17985,6 +17998,17 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
         holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_GARRISON_FOLLOWER_ABILITIES)))
         _garrison = std::move(garrison);
 
+    std::unique_ptr<ClassHall> classHall = std::make_unique<ClassHall>(this);
+    if (classHall->LoadFromDB(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL),
+        holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_TALENTS),
+        holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_FOLLOWERS),
+        holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_FOLLOWER_EQUIPMENT),
+        holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_FOLLOWER_TEMPORARY_ABILITIES),
+        holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_EXPIRED_TROOPS),
+        holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_SHIPMENTS),
+        holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_MISSIONS)))
+        _classHall = std::move(classHall);
+
     _InitHonorLevelOnLoadFromDB(fields.honor, fields.honorLevel, fields.prestigeLevel);
 
     _restMgr->LoadRestBonus(REST_TYPE_HONOR, fields.honorRestState, fields.honorRestBonus);
@@ -19899,6 +19923,9 @@ void Player::SaveToDB(LoginDatabaseTransaction loginTransaction, CharacterDataba
     _SaveCUFProfiles(trans);
     if (_garrison)
         _garrison->SaveToDB(trans);
+
+    if (_classHall)
+        _classHall->SaveToDB(trans);
 
     // check if stats should only be saved on logout
     // save stats can be out of transaction
@@ -24470,6 +24497,9 @@ void Player::DailyReset()
     if (_garrison)
         _garrison->ResetFollowerActivationLimit();
 
+    if (_classHall)
+        _classHall->GetFollowers().ResetActivations();
+
     FailCriteria(CriteriaFailEvent::DailyQuestsCleared, 0);
 }
 
@@ -28410,6 +28440,28 @@ void Player::DeleteGarrison()
         _garrison->Delete();
         _garrison.reset();
     }
+}
+
+void Player::CreateClassHall(uint32 garrSiteId)
+{
+    // a second create never replaces a class hall the character already has
+    if (_classHall)
+    {
+        WorldPackets::Garrison::GarrisonCreateResult garrisonCreateResult;
+        garrisonCreateResult.Result = GARRISON_ERROR_GARRISON_EXISTS;
+        SendDirectMessage(garrisonCreateResult.Write());
+        return;
+    }
+
+    std::unique_ptr<ClassHall> classHall = std::make_unique<ClassHall>(this);
+    if (!classHall->Create(garrSiteId))
+        return;
+
+    _classHall = std::move(classHall);
+
+    // the client asks for its garrisons only at login: without the info the new hall has no landing page until then
+    GetSession()->SendGarrisonInfo();
+    PhasingHandler::OnConditionChange(this);
 }
 
 void Player::SendMovementSetCollisionHeight(float height, WorldPackets::Movement::UpdateCollisionHeightReason reason)

@@ -495,6 +495,41 @@ struct CharSectionsEntry
 
 #define MAX_OUTFIT_ITEMS 24
 
+struct CharShipmentEntry
+{
+    uint32 ID;
+    uint32 TreasureID;
+    uint32 Duration;
+    int32 SpellID;
+    int32 DummyItemID;
+    int32 OnCompleteSpellID;
+    uint16 ContainerID;
+    uint16 GarrFollowerID;
+    uint8 MaxShipments;
+    uint8 Flags;
+};
+
+struct CharShipmentContainerEntry
+{
+    uint32 ID;
+    LocalizedString PendingText;
+    LocalizedString Description;
+    uint32 WorkingSpellVisualID;
+    uint16 UiTextureKitID;
+    uint16 WorkingDisplayInfoID;
+    uint16 SmallDisplayInfoID;
+    uint16 MediumDisplayInfoID;
+    uint16 LargeDisplayInfoID;
+    uint16 CrossFactionID;
+    uint8 BaseCapacity;
+    uint8 GarrBuildingType;
+    uint8 GarrTypeID;
+    uint8 MediumThreshold;
+    uint8 LargeThreshold;
+    int8 Faction;
+    uint32 CompleteSpellVisualID;
+};
+
 struct CharStartOutfitEntry
 {
     uint32 ID;
@@ -1376,6 +1411,22 @@ struct GarrAbilityEntry
     uint32 ID;
 };
 
+struct GarrAbilityEffectEntry
+{
+    float CombatWeightBase;
+    float CombatWeightMax;
+    float ActionValueFlat;
+    int32 ActionRecordID;
+    uint16 GarrAbilityID;
+    uint8 AbilityAction;
+    uint8 AbilityTargetType;
+    uint8 GarrMechanicTypeID;
+    uint8 Flags;
+    uint8 ActionRace;
+    uint8 ActionHours;
+    uint32 ID;
+};
+
 struct GarrBuildingEntry
 {
     uint32 ID;
@@ -1426,6 +1477,43 @@ struct GarrClassSpecEntry
     uint32 ID;
 };
 
+struct GarrClassSpecPlayerCondEntry
+{
+    uint32 ID;
+    LocalizedString Name;
+    int32 IconFileDataID;
+    uint8 OrderIndex;
+    uint32 GarrClassSpecID;
+    uint32 PlayerConditionID;
+    int32 FlavorGarrStringID;
+};
+
+struct GarrEncounterEntry
+{
+    LocalizedString Name;
+    int32 CreatureID;
+    float UiAnimScale;
+    float UiAnimHeight;
+    int32 PortraitFileDataID;
+    uint32 ID;
+    uint32 UiTextureKitID;
+};
+
+struct GarrEncounterSetXEncounterEntry
+{
+    uint32 ID;
+    uint32 GarrEncounterID;
+    uint32 GarrEncounterSetID;
+};
+
+struct GarrEncounterXMechanicEntry
+{
+    uint32 ID;
+    uint8 GarrMechanicID;
+    uint8 GarrMechanicSetID;
+    uint16 GarrEncounterID;
+};
+
 struct GarrFollowerEntry
 {
     LocalizedString HordeSourceText;
@@ -1462,12 +1550,78 @@ struct GarrFollowerEntry
     uint32 ID;
 };
 
+struct GarrFollowerLevelXPEntry
+{
+    uint32 ID;
+    uint16 XpToNextLevel;
+    uint16 ShipmentXP;
+    uint8 FollowerLevel;
+    uint8 GarrFollowerTypeID;
+};
+
+struct GarrFollowerQualityEntry
+{
+    uint32 ID;
+    uint32 XpToNextQuality;
+    uint16 ShipmentXP;
+    uint8 Quality;
+    uint8 AbilityCount;
+    uint8 TraitCount;
+    uint8 GarrFollowerTypeID;
+    uint32 ClassSpecID;
+};
+
+struct GarrFollowerTypeEntry
+{
+    uint32 ID;
+    uint16 MaxItemLevel;
+    uint8 MaxFollowers;
+    uint8 MaxFollowerBuildingType;
+    uint8 GarrTypeID;
+    uint8 LevelRangeBias;
+    uint8 ItemLevelRangeBias;
+    uint8 Flags;
+};
+
 struct GarrFollowerXAbilityEntry
 {
     uint32 ID;
     uint16 GarrAbilityID;
     uint8 FactionIndex;
     uint16 GarrFollowerID;
+};
+
+struct GarrItemLevelUpgradeDataEntry
+{
+    uint32 ID;
+    int32 Operation;
+    int32 MinItemLevel;
+    int32 MaxItemLevel;
+    int32 FollowerTypeID;
+};
+
+struct GarrMechanicEntry
+{
+    uint32 ID;
+    float Factor;
+    uint8 GarrMechanicTypeID;
+    int32 GarrAbilityID;
+};
+
+struct GarrMechanicSetXMechanicEntry
+{
+    uint8 GarrMechanicID;
+    uint32 ID;
+    uint32 GarrMechanicSetID;
+};
+
+struct GarrMechanicTypeEntry
+{
+    LocalizedString Name;
+    LocalizedString Description;
+    int32 IconFileDataID;
+    uint8 Category;
+    uint32 ID;
 };
 
 struct GarrMissionEntry
@@ -1501,6 +1655,15 @@ struct GarrMissionEntry
     uint32 OvermaxRewardPackID;
     uint32 EnvGarrMechanicID;
     uint32 GarrMissionSetID;
+};
+
+struct GarrMissionXEncounterEntry
+{
+    uint8 OrderIndex;
+    uint32 ID;
+    uint32 GarrEncounterID;
+    uint32 GarrEncounterSetID;
+    uint32 GarrMissionID;
 };
 
 struct GarrPlotEntry
@@ -1552,6 +1715,30 @@ struct GarrSiteLevelPlotInstEntry
     uint8 UiMarkerSize;
 };
 
+struct GarrTalentEntry
+{
+    LocalizedString Name;
+    LocalizedString Description;
+    int32 IconFileDataID;
+    int32 ResearchDurationSecs;
+    int8 Tier;
+    int8 UiOrder;
+    int8 Flags;
+    uint32 ID;
+    uint32 GarrTalentTreeID;
+    uint32 GarrAbilityID;
+    uint32 PlayerConditionID;
+    int32 ResearchCost;
+    uint32 ResearchCostCurrencyTypesID;
+    int32 ResearchGoldCost;
+    uint32 PerkSpellID;
+    uint32 PerkPlayerConditionID;
+    int32 RespecCost;
+    uint32 RespecCostCurrencyTypesID;
+    int32 RespecDurationSecs;
+    int32 RespecGoldCost;
+};
+
 struct GarrTalentTreeEntry
 {
     uint32 ID;
@@ -1560,6 +1747,16 @@ struct GarrTalentTreeEntry
     int8 UiOrder;
     int32 ClassID;
     int32 GarrTypeID;
+};
+
+struct GarrTypeEntry
+{
+    uint32 ID;
+    uint32 Flags;
+    uint32 PrimaryCurrencyTypeID;
+    uint32 SecondaryCurrencyTypeID;
+    uint32 ExpansionID;
+    int32 MapIDs[2];
 };
 
 struct GemPropertiesEntry

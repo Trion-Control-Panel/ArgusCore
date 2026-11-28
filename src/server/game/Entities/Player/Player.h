@@ -73,6 +73,7 @@ class Bag;
 class Battleground;
 class Channel;
 class CinematicMgr;
+class ClassHall;
 class Creature;
 class DynamicObject;
 class Garrison;
@@ -924,6 +925,14 @@ enum PlayerLoginQueryIndex
     PLAYER_LOGIN_QUERY_LOAD_GARRISON_BUILDINGS,
     PLAYER_LOGIN_QUERY_LOAD_GARRISON_FOLLOWERS,
     PLAYER_LOGIN_QUERY_LOAD_GARRISON_FOLLOWER_ABILITIES,
+    PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL,
+    PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_TALENTS,
+    PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_FOLLOWERS,
+    PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_FOLLOWER_EQUIPMENT,
+    PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_FOLLOWER_TEMPORARY_ABILITIES,
+    PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_EXPIRED_TROOPS,
+    PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_SHIPMENTS,
+    PLAYER_LOGIN_QUERY_LOAD_CLASS_HALL_MISSIONS,
     MAX_PLAYER_LOGIN_QUERY
 };
 
@@ -2781,6 +2790,9 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         void DeleteGarrison();
         Garrison* GetGarrison() const { return _garrison.get(); }
 
+        void CreateClassHall(uint32 garrSiteId);
+        ClassHall* GetClassHall() const { return _classHall.get(); }
+
         bool IsAdvancedCombatLoggingEnabled() const { return _advancedCombatLoggingEnabled; }
         void SetAdvancedCombatLogging(bool enabled) { _advancedCombatLoggingEnabled = enabled; }
 
@@ -3244,6 +3256,7 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         uint32 _activeCheats;
 
         std::unique_ptr<Garrison> _garrison;
+        std::unique_ptr<ClassHall> _classHall;
 
         bool _advancedCombatLoggingEnabled;
 

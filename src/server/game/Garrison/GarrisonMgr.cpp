@@ -20,6 +20,7 @@
 #include "DatabaseEnv.h"
 #include "DB2Stores.h"
 #include "Garrison.h"
+#include "GarrisonPackets.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Random.h"
@@ -76,6 +77,7 @@ void GarrisonMgr::Initialize()
     InitializeDbIdSequences();
     LoadPlotFinalizeGOInfo();
     LoadFollowerClassSpecAbilities();
+    LoadClassHallMissionRewards();
 }
 
 GarrSiteLevelEntry const* GarrisonMgr::GetGarrSiteLevelEntry(uint32 garrSiteId, uint32 level) const
@@ -83,6 +85,22 @@ GarrSiteLevelEntry const* GarrisonMgr::GetGarrSiteLevelEntry(uint32 garrSiteId, 
     for (GarrSiteLevelEntry const* siteLevel : sGarrSiteLevelStore)
         if (siteLevel->GarrSiteID == garrSiteId && siteLevel->GarrLevel == level)
             return siteLevel;
+
+    return nullptr;
+}
+
+GarrTypeEntry const* GarrisonMgr::GetGarrTypeEntryForSite(uint32 garrSiteId) const
+{
+    GarrSiteLevelEntry const* siteLevel = GetGarrSiteLevelEntry(garrSiteId, 1);
+    if (!siteLevel)
+        return nullptr;
+
+    // a site belongs to the type that lists its map or, for instanced garrison maps, the parent of its map
+    MapEntry const* map = sMapStore.LookupEntry(siteLevel->MapID);
+    for (GarrTypeEntry const* garrType : sGarrTypeStore)
+        for (int32 mapId : garrType->MapIDs)
+            if (mapId > 0 && (mapId == int32(siteLevel->MapID) || (map && mapId == map->ParentMapID)))
+                return garrType;
 
     return nullptr;
 }
@@ -149,13 +167,14 @@ FinalizeGarrisonPlotGOInfo const* GarrisonMgr::GetPlotFinalizeGOInfo(uint32 garr
 
 uint64 GarrisonMgr::GenerateFollowerDbId()
 {
-    if (_followerDbIdGenerator >= std::numeric_limits<uint64>::max())
+    uint64 dbId = _followerDbIdGenerator.fetch_add(1);
+    if (dbId >= std::numeric_limits<uint64>::max())
     {
         TC_LOG_ERROR("misc", "Garrison follower db id overflow! Can't continue, shutting down server. ");
         World::StopNow(ERROR_EXIT_CODE);
     }
 
-    return _followerDbIdGenerator++;
+    return dbId;
 }
 
 uint32 const AbilitiesForQuality[][2] =
@@ -336,6 +355,10 @@ void GarrisonMgr::InitializeDbIdSequences()
 {
     if (QueryResult result = CharacterDatabase.Query("SELECT MAX(dbId) FROM character_garrison_followers"))
         _followerDbIdGenerator = (*result)[0].GetUInt64() + 1;
+
+    // class hall followers take their ids from the same generator
+    if (QueryResult result = CharacterDatabase.Query("SELECT MAX(dbId) FROM character_class_hall_follower"))
+        _followerDbIdGenerator = std::max(_followerDbIdGenerator.load(), (*result)[0].GetUInt64() + 1);
 }
 
 void GarrisonMgr::LoadPlotFinalizeGOInfo()
@@ -424,6 +447,18 @@ void GarrisonMgr::LoadPlotFinalizeGOInfo()
     TC_LOG_INFO("server.loading", ">> Loaded {} garrison plot finalize entries in {}.", uint32(_finalizePlotGOInfo.size()), GetMSTimeDiffToNow(msTime));
 }
 
+std::vector<WorldPackets::Garrison::GarrisonMissionReward> const* GarrisonMgr::GetClassHallMissionRewards(uint32 garrMissionId) const
+{
+    auto itr = _classHallMissionRewards.find(garrMissionId);
+    return itr != _classHallMissionRewards.end() ? &itr->second : nullptr;
+}
+
+std::vector<WorldPackets::Garrison::GarrisonMissionReward> const* GarrisonMgr::GetClassHallMissionOvermaxRewards(uint32 garrMissionId) const
+{
+    auto itr = _classHallMissionOvermaxRewards.find(garrMissionId);
+    return itr != _classHallMissionOvermaxRewards.end() ? &itr->second : nullptr;
+}
+
 void GarrisonMgr::LoadFollowerClassSpecAbilities()
 {
     QueryResult result = WorldDatabase.Query("SELECT classSpecId, abilityId FROM garrison_follower_class_spec_abilities");
@@ -463,4 +498,59 @@ void GarrisonMgr::LoadFollowerClassSpecAbilities()
         pair.second.sort();
 
     TC_LOG_INFO("server.loading", ">> Loaded {} garrison follower class spec abilities in {}.", count, GetMSTimeDiffToNow(msTime));
+}
+
+void GarrisonMgr::LoadClassHallMissionRewards()
+{
+    //                                                0        1       2             3           4                 5
+    QueryResult result = WorldDatabase.Query("SELECT MissionID, Overmax, ItemID, ItemQuantity, CurrencyID, CurrencyQuantity FROM class_hall_mission_reward ORDER BY MissionID, Overmax, Idx");
+    if (!result)
+    {
+        TC_LOG_INFO("server.loading", ">> Loaded 0 class hall mission rewards. DB table `class_hall_mission_reward` is empty.");
+        return;
+    }
+
+    uint32 msTime = getMSTime();
+    uint32 count = 0;
+    do
+    {
+        Field* fields = result->Fetch();
+        uint32 missionId = fields[0].GetUInt32();
+        bool overmax = fields[1].GetUInt8() != 0;
+        uint32 itemId = fields[2].GetUInt32();
+        uint32 currencyId = fields[4].GetUInt32();
+        char const* kind = overmax ? "bonus reward" : "reward";
+
+        GarrMissionEntry const* mission = sGarrMissionStore.LookupEntry(missionId);
+        if (!mission || mission->GarrTypeID != GARRISON_TYPE_CLASS_ORDER)
+        {
+            TC_LOG_ERROR("sql.sql", "Table `class_hall_mission_reward` has a {} for GarrMission {} which is not a class hall mission, skipped.", kind,
+                missionId);
+            continue;
+        }
+
+        if (itemId && !sObjectMgr->GetItemTemplate(itemId))
+        {
+            TC_LOG_ERROR("sql.sql", "Table `class_hall_mission_reward` has a {} of non-existing item {} for GarrMission {}, skipped.", kind, itemId, missionId);
+            continue;
+        }
+
+        // currency 0 is money
+        if (currencyId && !sCurrencyTypesStore.LookupEntry(currencyId))
+        {
+            TC_LOG_ERROR("sql.sql", "Table `class_hall_mission_reward` has a {} of non-existing currency {} for GarrMission {}, skipped.", kind, currencyId,
+                missionId);
+            continue;
+        }
+
+        auto& rewards = overmax ? _classHallMissionOvermaxRewards : _classHallMissionRewards;
+        WorldPackets::Garrison::GarrisonMissionReward& reward = rewards[missionId].emplace_back();
+        reward.ItemID = itemId;
+        reward.ItemQuantity = fields[3].GetUInt32();
+        reward.CurrencyID = currencyId;
+        reward.CurrencyQuantity = fields[5].GetUInt32();
+        ++count;
+    } while (result->NextRow());
+
+    TC_LOG_INFO("server.loading", ">> Loaded {} class hall mission rewards in {} ms.", count, GetMSTimeDiffToNow(msTime));
 }

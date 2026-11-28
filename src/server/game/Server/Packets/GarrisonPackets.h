@@ -390,6 +390,124 @@ namespace WorldPackets
             uint32 Destroyed = 0;
         };
 
+        class GarrisonRemoveFollower final : public ClientPacket
+        {
+        public:
+            explicit GarrisonRemoveFollower(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_REMOVE_FOLLOWER, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid NpcGUID;
+            uint64 FollowerDBID = 0;
+        };
+
+        class GarrisonSetFollowerInactive final : public ClientPacket
+        {
+        public:
+            explicit GarrisonSetFollowerInactive(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_SET_FOLLOWER_INACTIVE, std::move(packet)) { }
+
+            void Read() override;
+
+            uint64 FollowerDBID = 0;
+            bool Inactive = false;
+        };
+
+        class GarrisonFollowerChangedStatus final : public ServerPacket
+        {
+        public:
+            explicit GarrisonFollowerChangedStatus() : ServerPacket(SMSG_GARRISON_FOLLOWER_CHANGED_STATUS,
+                4 + 8 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 5 * 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 Result = 0;
+            GarrisonFollower Follower;
+        };
+
+        class GarrisonFollowerChangedXp final : public ServerPacket
+        {
+        public:
+            explicit GarrisonFollowerChangedXp() : ServerPacket(SMSG_GARRISON_FOLLOWER_CHANGED_XP, 4 + 4 + 2 * (8 + 4 * 12 + 5 * 4 + 1)) { }
+
+            WorldPacket const* Write() override;
+
+            int32 XPEarned = 0;
+            int32 XPSource = 0;
+            GarrisonFollower Before;
+            GarrisonFollower After;
+        };
+
+        class GarrisonFollowerChangedItemLevel final : public ServerPacket
+        {
+        public:
+            explicit GarrisonFollowerChangedItemLevel() : ServerPacket(SMSG_GARRISON_FOLLOWER_CHANGED_ITEM_LEVEL, 8 + 4 * 12 + 5 * 4 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            GarrisonFollower Follower;
+        };
+
+        class GarrisonFollowerChangedQuality final : public ServerPacket
+        {
+        public:
+            explicit GarrisonFollowerChangedQuality() : ServerPacket(SMSG_GARRISON_FOLLOWER_CHANGED_QUALITY, 8 + 4 * 12 + 5 * 4 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            GarrisonFollower Follower;
+        };
+
+        // the whole follower; the 7.3.5 client applies it without telling its interface
+        class GarrisonUpdateFollower final : public ServerPacket
+        {
+        public:
+            explicit GarrisonUpdateFollower() : ServerPacket(SMSG_GARRISON_UPDATE_FOLLOWER, 4 + 8 + 4 * 12 + 5 * 4 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 Result = 0;
+            GarrisonFollower Follower;
+        };
+
+        class GarrisonNumFollowerActivationsRemaining final : public ServerPacket
+        {
+        public:
+            explicit GarrisonNumFollowerActivationsRemaining() : ServerPacket(SMSG_GARRISON_NUM_FOLLOWER_ACTIVATIONS_REMAINING, 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 GarrSiteID = 0;
+            uint32 Activations = 0;
+        };
+
+        class GarrisonRequestClassSpecCategoryInfo final : public ClientPacket
+        {
+        public:
+            explicit GarrisonRequestClassSpecCategoryInfo(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_REQUEST_CLASS_SPEC_CATEGORY_INFO,
+                std::move(packet)) { }
+
+            void Read() override;
+
+            uint32 GarrFollowerTypeID = 0;
+        };
+
+        struct GarrisonClassSpecCategoryInfo
+        {
+            int32 GarrClassSpecID = 0;
+            int32 GarrClassSpecPlayerCondID = 0;
+        };
+
+        class GarrisonGetClassSpecCategoryInfoResult final : public ServerPacket
+        {
+        public:
+            explicit GarrisonGetClassSpecCategoryInfoResult() : ServerPacket(SMSG_GARRISON_GET_CLASS_SPEC_CATEGORY_INFO_RESULT, 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            int32 GarrFollowerTypeID = 0;
+            std::vector<GarrisonClassSpecCategoryInfo> CategoryInfos;
+        };
+
         class GarrisonBuildingActivated final : public ServerPacket
         {
         public:
@@ -410,6 +528,256 @@ namespace WorldPackets
             ObjectGuid NpcGUID;
             int32 GarrTalentTreeID = 0;
             int32 FriendshipFactionID = 0; // Always 0 except on The Deaths of Chromie Scenario
+        };
+
+        class GarrisonResearchTalent final : public ClientPacket
+        {
+        public:
+            explicit GarrisonResearchTalent(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_RESEARCH_TALENT, std::move(packet)) { }
+
+            void Read() override;
+
+            int32 GarrTalentID = 0;
+        };
+
+        class GarrisonResearchTalentResult final : public ServerPacket
+        {
+        public:
+            explicit GarrisonResearchTalentResult() : ServerPacket(SMSG_GARRISON_RESEARCH_TALENT_RESULT, 4 + 4 + 4 + 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 Result = 0;
+            int32 GarrTypeID = 0;
+            GarrisonTalent Talent;
+        };
+
+        class GarrisonTalentCompleted final : public ServerPacket
+        {
+        public:
+            explicit GarrisonTalentCompleted() : ServerPacket(SMSG_GARRISON_TALENT_COMPLETED, 4 + 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            int32 GarrTypeID = 0;
+            int32 GarrTalentID = 0;
+            int32 Flags = 0;
+        };
+
+        class GarrisonTalentRemoved final : public ServerPacket
+        {
+        public:
+            explicit GarrisonTalentRemoved() : ServerPacket(SMSG_GARRISON_TALENT_REMOVED, 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            int32 GarrTypeID = 0;
+            int32 GarrTalentID = 0;
+        };
+
+        struct GarrisonShipment
+        {
+            int32 ShipmentRecID = 0;
+            uint64 ShipmentID = 0;
+            uint64 AssignedFollowerDBID = 0;
+            Timestamp<> CreationTime;
+            int32 ShipmentDuration = 0;
+            int32 BuildingTypeID = 0;
+        };
+
+        class OpenShipmentNpcFromGossip final : public ServerPacket
+        {
+        public:
+            explicit OpenShipmentNpcFromGossip() : ServerPacket(SMSG_OPEN_SHIPMENT_NPC_FROM_GOSSIP, 16 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid NpcGUID;
+            int32 CharShipmentContainerID = 0;
+        };
+
+        class GarrisonRequestShipmentInfo final : public ClientPacket
+        {
+        public:
+            explicit GarrisonRequestShipmentInfo(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_REQUEST_SHIPMENT_INFO, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid NpcGUID;
+        };
+
+        class GetShipmentInfoResponse final : public ServerPacket
+        {
+        public:
+            explicit GetShipmentInfoResponse() : ServerPacket(SMSG_GET_SHIPMENT_INFO_RESPONSE, 1 + 4 + 4 + 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            bool Success = false;
+            int32 ShipmentRecID = 0;
+            int32 MaxShipments = 0;
+            std::vector<GarrisonShipment> Shipments;
+            int32 PlotInstanceID = 0;
+        };
+
+        class CreateShipment final : public ClientPacket
+        {
+        public:
+            explicit CreateShipment(WorldPacket&& packet) : ClientPacket(CMSG_CREATE_SHIPMENT, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid NpcGUID;
+            uint32 Count = 0;
+        };
+
+        class CreateShipmentResponse final : public ServerPacket
+        {
+        public:
+            explicit CreateShipmentResponse() : ServerPacket(SMSG_CREATE_SHIPMENT_RESPONSE, 8 + 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint64 ShipmentID = 0;
+            uint32 ShipmentRecID = 0;
+            uint32 Result = 0;
+        };
+
+        class CompleteShipmentResponse final : public ServerPacket
+        {
+        public:
+            explicit CompleteShipmentResponse() : ServerPacket(SMSG_COMPLETE_SHIPMENT_RESPONSE, 8 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint64 ShipmentID = 0;
+            uint32 Result = 0;
+        };
+
+        class GarrisonRequestLandingPageShipmentInfo final : public ClientPacket
+        {
+        public:
+            explicit GarrisonRequestLandingPageShipmentInfo(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_REQUEST_LANDING_PAGE_SHIPMENT_INFO,
+                std::move(packet)) { }
+
+            void Read() override { }
+        };
+
+        class GarrisonLandingPageShipmentInfo final : public ServerPacket
+        {
+        public:
+            explicit GarrisonLandingPageShipmentInfo() : ServerPacket(SMSG_GARRISON_LANDING_PAGE_SHIPMENT_INFO, 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 CurrentArtifactKnowledge = 0;
+            std::vector<GarrisonShipment> Shipments;
+        };
+
+        class OpenMissionNpc final : public ClientPacket
+        {
+        public:
+            explicit OpenMissionNpc(WorldPacket&& packet) : ClientPacket(CMSG_OPEN_MISSION_NPC, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid NpcGUID;
+            int32 GarrFollowerTypeID = 0;
+        };
+
+        class GarrisonAddMissionResult final : public ServerPacket
+        {
+        public:
+            explicit GarrisonAddMissionResult() : ServerPacket(SMSG_GARRISON_ADD_MISSION_RESULT, 4 + 4 + 1 + 52 + 4 + 4 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            int32 GarrTypeID = 0;
+            uint32 Result = 0;
+            uint8 State = 0;
+            GarrisonMission Mission;
+            std::vector<GarrisonMissionReward> Rewards;
+            std::vector<GarrisonMissionReward> OvermaxRewards;
+            bool CanStart = false;
+        };
+
+        class GarrisonStartMission final : public ClientPacket
+        {
+        public:
+            explicit GarrisonStartMission(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_START_MISSION, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid NpcGUID;
+            int32 GarrMissionID = 0;
+            Array<uint64, 5 /*the most followers any mission takes*/> FollowerDBIDs;
+        };
+
+        class GarrisonStartMissionResult final : public ServerPacket
+        {
+        public:
+            explicit GarrisonStartMissionResult() : ServerPacket(SMSG_GARRISON_START_MISSION_RESULT, 4 + 2 + 52 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 Result = 0;
+            uint16 SessionMissionCount = 0;
+            GarrisonMission Mission;
+            std::vector<uint64> FollowerDBIDs;
+        };
+
+        class GarrisonCompleteMission final : public ClientPacket
+        {
+        public:
+            explicit GarrisonCompleteMission(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_COMPLETE_MISSION, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid NpcGUID;
+            int32 GarrMissionID = 0;
+        };
+
+        struct GarrisonMissionFollowerInfo
+        {
+            uint64 FollowerDBID = 0;
+            uint32 Flags = 0;
+        };
+
+        class GarrisonCompleteMissionResult final : public ServerPacket
+        {
+        public:
+            explicit GarrisonCompleteMissionResult() : ServerPacket(SMSG_GARRISON_COMPLETE_MISSION_RESULT, 4 + 52 + 4 + 4 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 Result = 0;
+            GarrisonMission Mission;
+            int32 GarrMissionID = 0;
+            std::vector<GarrisonMissionFollowerInfo> Followers;
+            bool Succeeded = false;
+        };
+
+        class GarrisonMissionBonusRoll final : public ClientPacket
+        {
+        public:
+            explicit GarrisonMissionBonusRoll(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_MISSION_BONUS_ROLL, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid NpcGUID;
+            uint32 GarrMissionID = 0;
+        };
+
+        class GarrisonMissionBonusRollResult final : public ServerPacket
+        {
+        public:
+            explicit GarrisonMissionBonusRollResult() : ServerPacket(SMSG_GARRISON_MISSION_BONUS_ROLL_RESULT, 52 + 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            GarrisonMission Mission;
+            int32 GarrMissionID = 0;
+            uint32 Result = 0;
         };
     }
 }

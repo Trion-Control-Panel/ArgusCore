@@ -21,6 +21,7 @@
 #include "Define.h"
 #include "Hash.h"
 #include "Position.h"
+#include <atomic>
 #include <list>
 #include <set>
 #include <unordered_map>
@@ -32,6 +33,15 @@ struct GarrAbilityEntry;
 struct GarrFollowerEntry;
 struct GarrSiteLevelEntry;
 struct GarrSiteLevelPlotInstEntry;
+struct GarrTypeEntry;
+
+namespace WorldPackets
+{
+    namespace Garrison
+    {
+        struct GarrisonMissionReward;
+    }
+}
 
 struct FinalizeGarrisonPlotGOInfo
 {
@@ -64,6 +74,7 @@ public:
     void Initialize();
 
     GarrSiteLevelEntry const* GetGarrSiteLevelEntry(uint32 garrSiteId, uint32 level) const;
+    GarrTypeEntry const* GetGarrTypeEntryForSite(uint32 garrSiteId) const;
     std::vector<GarrSiteLevelPlotInstEntry const*> const* GetGarrPlotInstForSiteLevel(uint32 garrSiteLevelId) const;
     GameObjectsEntry const* GetPlotGameObject(uint32 mapId, uint32 garrPlotInstanceId) const;
     bool IsPlotMatchingBuilding(uint32 garrPlotId, uint32 garrBuildingId) const;
@@ -73,11 +84,14 @@ public:
     uint64 GenerateFollowerDbId();
     std::list<GarrAbilityEntry const*> RollFollowerAbilities(uint32 garrFollowerId, GarrFollowerEntry const* follower, uint32 quality, uint32 faction, bool initial) const;
     std::list<GarrAbilityEntry const*> GetClassSpecAbilities(GarrFollowerEntry const* follower, uint32 faction) const;
+    std::vector<WorldPackets::Garrison::GarrisonMissionReward> const* GetClassHallMissionRewards(uint32 garrMissionId) const;
+    std::vector<WorldPackets::Garrison::GarrisonMissionReward> const* GetClassHallMissionOvermaxRewards(uint32 garrMissionId) const;
 
 private:
     void InitializeDbIdSequences();
     void LoadPlotFinalizeGOInfo();
     void LoadFollowerClassSpecAbilities();
+    void LoadClassHallMissionRewards();
 
     std::unordered_map<uint32 /*garrSiteId*/, std::vector<GarrSiteLevelPlotInstEntry const*>> _garrisonPlotInstBySiteLevel;
     std::unordered_map<uint32 /*mapId*/, std::unordered_map<uint32 /*garrPlotId*/, GameObjectsEntry const*>> _garrisonPlots;
@@ -88,8 +102,14 @@ private:
     std::unordered_map<uint32 /*garrFollowerId*/, GarrAbilities> _garrisonFollowerAbilities[2];
     std::unordered_map<uint32 /*classSpecId*/, std::list<GarrAbilityEntry const*>> _garrisonFollowerClassSpecAbilities;
     std::set<GarrAbilityEntry const*> _garrisonFollowerRandomTraits;
+    std::unordered_map<uint32 /*garrMissionId*/, std::vector<WorldPackets::Garrison::GarrisonMissionReward>> _classHallMissionRewards;
+    std::unordered_map<uint32 /*garrMissionId*/, std::vector<WorldPackets::Garrison::GarrisonMissionReward>> _classHallMissionOvermaxRewards;
 
-    uint64 _followerDbIdGenerator = UI64LIT(1);
+    // Class hall followers are added from spells on map threads, and maps update in parallel. PlayerDump reads and
+    // advances it only from the world thread while no map is updating.
+    std::atomic<uint64> _followerDbIdGenerator{ UI64LIT(1) };
+
+    friend class PlayerDumpReader;
 };
 
 #define sGarrisonMgr GarrisonMgr::Instance()

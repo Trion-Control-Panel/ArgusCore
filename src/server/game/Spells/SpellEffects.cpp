@@ -23,6 +23,7 @@
 #include "BattlePetMgr.h"
 #include "CellImpl.h"
 #include "CharmInfo.h"
+#include "ClassHall.h"
 #include "CombatLogPackets.h"
 #include "CombatPackets.h"
 #include "Common.h"
@@ -38,6 +39,7 @@
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "Garrison.h"
+#include "GarrisonMgr.h"
 #include "GossipDef.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -164,7 +166,7 @@ NonDefaultConstructible<SpellEffectHandlerFn> SpellEffectHandlers[TOTAL_SPELL_EF
     &Spell::EffectScriptEffect,                             // 77 SPELL_EFFECT_SCRIPT_EFFECT
     &Spell::EffectUnused,                                   // 78 SPELL_EFFECT_ATTACK
     &Spell::EffectSanctuary,                                // 79 SPELL_EFFECT_SANCTUARY
-    &Spell::EffectNULL,                                     // 80 SPELL_EFFECT_MODIFY_FOLLOWER_ITEM_LEVEL
+    &Spell::EffectModifyFollowerItemLevel,                  // 80 SPELL_EFFECT_MODIFY_FOLLOWER_ITEM_LEVEL
     &Spell::EffectNULL,                                     // 81 SPELL_EFFECT_PUSH_ABILITY_TO_ACTION_BAR
     &Spell::EffectNULL,                                     // 82 SPELL_EFFECT_BIND_SIGHT
     &Spell::EffectDuel,                                     // 83 SPELL_EFFECT_DUEL
@@ -300,7 +302,7 @@ NonDefaultConstructible<SpellEffectHandlerFn> SpellEffectHandlers[TOTAL_SPELL_EF
     &Spell::EffectJumpDest,                                 //213 SPELL_EFFECT_JUMP_DEST_2
     &Spell::EffectCreateGarrison,                           //214 SPELL_EFFECT_CREATE_GARRISON
     &Spell::EffectNULL,                                     //215 SPELL_EFFECT_UPGRADE_CHARACTER_SPELLS
-    &Spell::EffectNULL,                                     //216 SPELL_EFFECT_CREATE_SHIPMENT
+    &Spell::EffectCreateShipment,                           //216 SPELL_EFFECT_CREATE_SHIPMENT
     &Spell::EffectNULL,                                     //217 SPELL_EFFECT_UPGRADE_GARRISON
     &Spell::EffectNULL,                                     //218 SPELL_EFFECT_218
     &Spell::EffectCreateConversation,                       //219 SPELL_EFFECT_CREATE_CONVERSATION
@@ -315,7 +317,7 @@ NonDefaultConstructible<SpellEffectHandlerFn> SpellEffectHandlers[TOTAL_SPELL_EF
     &Spell::EffectNULL,                                     //228 SPELL_EFFECT_228
     &Spell::EffectNULL,                                     //229 SPELL_EFFECT_SET_FOLLOWER_QUALITY
     &Spell::EffectNULL,                                     //230 SPELL_EFFECT_230
-    &Spell::EffectNULL,                                     //231 SPELL_EFFECT_INCREASE_FOLLOWER_EXPERIENCE
+    &Spell::EffectIncreaseFollowerExperience,               //231 SPELL_EFFECT_INCREASE_FOLLOWER_EXPERIENCE
     &Spell::EffectNULL,                                     //232 SPELL_EFFECT_REMOVE_PHASE
     &Spell::EffectNULL,                                     //233 SPELL_EFFECT_RANDOMIZE_FOLLOWER_ABILITIES
     &Spell::EffectNULL,                                     //234 SPELL_EFFECT_234
@@ -328,7 +330,7 @@ NonDefaultConstructible<SpellEffectHandlerFn> SpellEffectHandlers[TOTAL_SPELL_EF
     &Spell::EffectUnused,                                   //241 SPELL_EFFECT_241
     &Spell::EffectGiveArtifactPowerNoBonus,                 //242 SPELL_EFFECT_GIVE_ARTIFACT_POWER_NO_BONUS
     &Spell::EffectApplyEnchantIllusion,                     //243 SPELL_EFFECT_APPLY_ENCHANT_ILLUSION
-    &Spell::EffectNULL,                                     //244 SPELL_EFFECT_LEARN_FOLLOWER_ABILITY
+    &Spell::EffectLearnFollowerAbility,                     //244 SPELL_EFFECT_LEARN_FOLLOWER_ABILITY
     &Spell::EffectUpgradeHeirloom,                          //245 SPELL_EFFECT_UPGRADE_HEIRLOOM
     &Spell::EffectNULL,                                     //246 SPELL_EFFECT_FINISH_GARRISON_MISSION
     &Spell::EffectNULL,                                     //247 SPELL_EFFECT_ADD_GARRISON_MISSION_SET
@@ -5535,7 +5537,13 @@ void Spell::EffectCreateGarrison()
     if (!unitTarget || unitTarget->GetTypeId() != TYPEID_PLAYER)
         return;
 
-    unitTarget->ToPlayer()->CreateGarrison(effectInfo->MiscValue);
+    Player* player = unitTarget->ToPlayer();
+    GarrTypeEntry const* garrType = sGarrisonMgr.GetGarrTypeEntryForSite(effectInfo->MiscValue);
+    // only Draenor's sites always name a map of their type: the demon hunter hall's first level points at an unrelated map
+    if (garrType && garrType->ID == GARRISON_TYPE_GARRISON)
+        player->CreateGarrison(effectInfo->MiscValue);
+    else
+        player->CreateClassHall(effectInfo->MiscValue);
 }
 
 void Spell::EffectCreateConversation()
@@ -5597,8 +5605,98 @@ void Spell::EffectAddGarrisonFollower()
     if (!unitTarget || unitTarget->GetTypeId() != TYPEID_PLAYER)
         return;
 
-    if (Garrison* garrison = unitTarget->ToPlayer()->GetGarrison())
+    Player* player = unitTarget->ToPlayer();
+    GarrFollowerEntry const* follower = sGarrFollowerStore.LookupEntry(effectInfo->MiscValue);
+    if (follower && follower->GarrTypeID == GARRISON_TYPE_CLASS_ORDER)
+    {
+        if (ClassHall* classHall = player->GetClassHall())
+            classHall->GetFollowers().AddFollower(follower->ID);
+        else
+        {
+            WorldPackets::Garrison::GarrisonAddFollowerResult addFollowerResult;
+            addFollowerResult.GarrTypeID = GARRISON_TYPE_CLASS_ORDER;
+            addFollowerResult.Result = GARRISON_ERROR_NO_GARRISON;
+            player->SendDirectMessage(addFollowerResult.Write());
+        }
+
+        return;
+    }
+
+    if (Garrison* garrison = player->GetGarrison())
         garrison->AddFollower(effectInfo->MiscValue);
+}
+
+void Spell::EffectModifyFollowerItemLevel()
+{
+    if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET)
+        return;
+
+    if (!unitTarget || unitTarget->GetTypeId() != TYPEID_PLAYER)
+        return;
+
+    ClassHall* classHall = unitTarget->ToPlayer()->GetClassHall();
+    GarrItemLevelUpgradeDataEntry const* upgrade = ClassHallFollowers::GetItemLevelUpgrade(effectInfo->MiscValue);
+    if (!classHall || !upgrade)
+        return;
+
+    if (ClassHallFollowers::Follower const* follower = classHall->GetFollowers().GetChampion(m_misc.GarrFollower.Id))
+        classHall->GetFollowers().UpgradeItemLevel(follower->PacketInfo.DbID, upgrade, damage);
+}
+
+void Spell::EffectIncreaseFollowerExperience()
+{
+    if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET)
+        return;
+
+    if (!unitTarget || unitTarget->GetTypeId() != TYPEID_PLAYER || effectInfo->MiscValueB != FOLLOWER_TYPE_CLASS_ORDER)
+        return;
+
+    ClassHall* classHall = unitTarget->ToPlayer()->GetClassHall();
+    if (!classHall)
+        return;
+
+    if (ClassHallFollowers::Follower const* follower = classHall->GetFollowers().GetChampion(m_misc.GarrFollower.Id))
+        classHall->GetFollowers().AddExperience(follower->PacketInfo.DbID, uint32(damage), FOLLOWER_EXPERIENCE_SOURCE_ITEM);
+}
+
+void Spell::EffectLearnFollowerAbility()
+{
+    if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET)
+        return;
+
+    if (!unitTarget || unitTarget->GetTypeId() != TYPEID_PLAYER || effectInfo->MiscValueB != FOLLOWER_TYPE_CLASS_ORDER)
+        return;
+
+    ClassHall* classHall = unitTarget->ToPlayer()->GetClassHall();
+    GarrAbilityEntry const* ability = sGarrAbilityStore.LookupEntry(effectInfo->MiscValue);
+    if (!classHall || !ability)
+        return;
+
+    ClassHallFollowers& followers = classHall->GetFollowers();
+    if (ClassHallFollowers::Follower const* follower = followers.GetChampion(m_misc.GarrFollower.Id))
+    {
+        if (ability->Flags & GARRISON_ABILITY_FLAG_SINGLE_MISSION_DURATION)
+            followers.AddTemporaryAbility(follower->PacketInfo.DbID, ability);
+        else if (ability->Flags & GARRISON_ABILITY_FLAG_TRAIT)
+        {
+            int32 slot = ClassHallFollowers::GetEquipmentSlot(*follower, m_misc.GarrFollower.AbilityId);
+            if (slot >= 0)
+                followers.Equip(follower->PacketInfo.DbID, uint32(slot), ability);
+        }
+    }
+}
+
+void Spell::EffectCreateShipment()
+{
+    if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET)
+        return;
+
+    if (!unitTarget || unitTarget->GetTypeId() != TYPEID_PLAYER)
+        return;
+
+    // only class hall orders are made; the hall refuses any other
+    if (ClassHall* classHall = unitTarget->ToPlayer()->GetClassHall())
+        classHall->GetShipments().CreateShipment(sCharShipmentStore.LookupEntry(effectInfo->MiscValue));
 }
 
 void Spell::EffectCreateHeirloomItem()

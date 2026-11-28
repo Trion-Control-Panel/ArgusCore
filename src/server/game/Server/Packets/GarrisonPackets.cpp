@@ -24,8 +24,8 @@ namespace WorldPackets::Garrison
 {
 WorldPacket const* GarrisonCreateResult::Write()
 {
-    _worldPacket << uint32(Result);
     _worldPacket << uint32(GarrSiteLevelID);
+    _worldPacket << uint32(Result);
 
     return &_worldPacket;
 }
@@ -161,18 +161,18 @@ ByteBuffer& operator<<(ByteBuffer& data, GarrisonInfo const& garrison)
         data << *mission;
 
     for (std::vector<GarrisonMissionReward> const& missionReward : garrison.MissionRewards)
+    {
         data << Size<uint32>(missionReward);
-
-    for (std::vector<GarrisonMissionReward> const& missionReward : garrison.MissionRewards)
         for (GarrisonMissionReward const& missionRewardItem : missionReward)
             data << missionRewardItem;
+    }
 
     for (std::vector<GarrisonMissionReward> const& missionReward : garrison.MissionOvermaxRewards)
+    {
         data << Size<uint32>(missionReward);
-
-    for (std::vector<GarrisonMissionReward> const& missionReward : garrison.MissionOvermaxRewards)
         for (GarrisonMissionReward const& missionRewardItem : missionReward)
             data << missionRewardItem;
+    }
 
     for (GarrisonMissionBonusAbility const* areaBonus : garrison.MissionAreaBonuses)
         data << *areaBonus;
@@ -378,6 +378,84 @@ WorldPacket const* GarrisonRemoveFollowerResult::Write()
     return &_worldPacket;
 }
 
+void GarrisonRemoveFollower::Read()
+{
+    _worldPacket >> NpcGUID;
+    _worldPacket >> FollowerDBID;
+}
+
+void GarrisonSetFollowerInactive::Read()
+{
+    _worldPacket >> FollowerDBID;
+    _worldPacket >> Bits<1>(Inactive);
+}
+
+WorldPacket const* GarrisonFollowerChangedStatus::Write()
+{
+    _worldPacket << uint32(Result);
+    _worldPacket << Follower;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* GarrisonFollowerChangedXp::Write()
+{
+    _worldPacket << int32(XPEarned);
+    _worldPacket << int32(XPSource);
+    _worldPacket << Before;
+    _worldPacket << After;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* GarrisonFollowerChangedItemLevel::Write()
+{
+    _worldPacket << Follower;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* GarrisonFollowerChangedQuality::Write()
+{
+    _worldPacket << Follower;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* GarrisonUpdateFollower::Write()
+{
+    _worldPacket << uint32(Result);
+    _worldPacket << Follower;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* GarrisonNumFollowerActivationsRemaining::Write()
+{
+    _worldPacket << uint32(GarrSiteID);
+    _worldPacket << uint32(Activations);
+
+    return &_worldPacket;
+}
+
+void GarrisonRequestClassSpecCategoryInfo::Read()
+{
+    _worldPacket >> GarrFollowerTypeID;
+}
+
+WorldPacket const* GarrisonGetClassSpecCategoryInfoResult::Write()
+{
+    _worldPacket << int32(GarrFollowerTypeID);
+    _worldPacket << Size<uint32>(CategoryInfos);
+    for (GarrisonClassSpecCategoryInfo const& categoryInfo : CategoryInfos)
+    {
+        _worldPacket << int32(categoryInfo.GarrClassSpecID);
+        _worldPacket << int32(categoryInfo.GarrClassSpecPlayerCondID);
+    }
+
+    return &_worldPacket;
+}
+
 WorldPacket const* GarrisonBuildingActivated::Write()
 {
     _worldPacket << uint32(GarrPlotInstanceID);
@@ -390,6 +468,196 @@ WorldPacket const* GarrisonOpenTalentNpc::Write()
     _worldPacket << NpcGUID;
     _worldPacket << int32(GarrTalentTreeID);
     _worldPacket << int32(FriendshipFactionID);
+
+    return &_worldPacket;
+}
+
+void GarrisonResearchTalent::Read()
+{
+    _worldPacket >> GarrTalentID;
+}
+
+WorldPacket const* GarrisonResearchTalentResult::Write()
+{
+    _worldPacket << uint32(Result);
+    _worldPacket << int32(GarrTypeID);
+    _worldPacket << Talent;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* GarrisonTalentCompleted::Write()
+{
+    _worldPacket << int32(GarrTypeID);
+    _worldPacket << int32(GarrTalentID);
+    _worldPacket << int32(Flags);
+
+    return &_worldPacket;
+}
+
+WorldPacket const* GarrisonTalentRemoved::Write()
+{
+    _worldPacket << int32(GarrTypeID);
+    _worldPacket << int32(GarrTalentID);
+
+    return &_worldPacket;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, GarrisonShipment const& shipment)
+{
+    data << int32(shipment.ShipmentRecID);
+    data << uint64(shipment.ShipmentID);
+    data << uint64(shipment.AssignedFollowerDBID);
+    data << shipment.CreationTime;
+    data << int32(shipment.ShipmentDuration);
+    data << int32(shipment.BuildingTypeID);
+
+    return data;
+}
+
+WorldPacket const* OpenShipmentNpcFromGossip::Write()
+{
+    _worldPacket << NpcGUID;
+    _worldPacket << int32(CharShipmentContainerID);
+
+    return &_worldPacket;
+}
+
+void GarrisonRequestShipmentInfo::Read()
+{
+    _worldPacket >> NpcGUID;
+}
+
+WorldPacket const* GetShipmentInfoResponse::Write()
+{
+    _worldPacket.WriteBit(Success);
+    _worldPacket.FlushBits();
+
+    _worldPacket << int32(ShipmentRecID);
+    _worldPacket << int32(MaxShipments);
+    _worldPacket << Size<uint32>(Shipments);
+    _worldPacket << int32(PlotInstanceID);
+    for (GarrisonShipment const& shipment : Shipments)
+        _worldPacket << shipment;
+
+    return &_worldPacket;
+}
+
+void CreateShipment::Read()
+{
+    _worldPacket >> NpcGUID;
+    _worldPacket >> Count;
+}
+
+WorldPacket const* CreateShipmentResponse::Write()
+{
+    _worldPacket << uint64(ShipmentID);
+    _worldPacket << uint32(ShipmentRecID);
+    _worldPacket << uint32(Result);
+
+    return &_worldPacket;
+}
+
+WorldPacket const* CompleteShipmentResponse::Write()
+{
+    _worldPacket << uint64(ShipmentID);
+    _worldPacket << uint32(Result);
+
+    return &_worldPacket;
+}
+
+WorldPacket const* GarrisonLandingPageShipmentInfo::Write()
+{
+    _worldPacket << uint32(CurrentArtifactKnowledge);
+    _worldPacket << Size<uint32>(Shipments);
+    for (GarrisonShipment const& shipment : Shipments)
+        _worldPacket << shipment;
+
+    return &_worldPacket;
+}
+
+void OpenMissionNpc::Read()
+{
+    _worldPacket >> NpcGUID;
+    _worldPacket >> GarrFollowerTypeID;
+}
+
+WorldPacket const* GarrisonAddMissionResult::Write()
+{
+    _worldPacket << int32(GarrTypeID);
+    _worldPacket << uint32(Result);
+    _worldPacket << uint8(State);
+    _worldPacket << Mission;
+    _worldPacket << Size<uint32>(Rewards);
+    _worldPacket << Size<uint32>(OvermaxRewards);
+    for (GarrisonMissionReward const& reward : Rewards)
+        _worldPacket << reward;
+
+    for (GarrisonMissionReward const& reward : OvermaxRewards)
+        _worldPacket << reward;
+
+    _worldPacket << Bits<1>(CanStart);
+    _worldPacket.FlushBits();
+
+    return &_worldPacket;
+}
+
+void GarrisonStartMission::Read()
+{
+    _worldPacket >> NpcGUID;
+    _worldPacket >> Size<uint32>(FollowerDBIDs);
+    _worldPacket >> GarrMissionID;
+    for (uint64& followerDbId : FollowerDBIDs)
+        _worldPacket >> followerDbId;
+}
+
+WorldPacket const* GarrisonStartMissionResult::Write()
+{
+    _worldPacket << uint32(Result);
+    _worldPacket << uint16(SessionMissionCount);
+    _worldPacket << Mission;
+    _worldPacket << Size<uint32>(FollowerDBIDs);
+    for (uint64 followerDbId : FollowerDBIDs)
+        _worldPacket << uint64(followerDbId);
+
+    return &_worldPacket;
+}
+
+void GarrisonCompleteMission::Read()
+{
+    _worldPacket >> NpcGUID;
+    _worldPacket >> GarrMissionID;
+}
+
+WorldPacket const* GarrisonCompleteMissionResult::Write()
+{
+    _worldPacket << uint32(Result);
+    _worldPacket << Mission;
+    _worldPacket << int32(GarrMissionID);
+    _worldPacket << Size<uint32>(Followers);
+    for (GarrisonMissionFollowerInfo const& follower : Followers)
+    {
+        _worldPacket << uint64(follower.FollowerDBID);
+        _worldPacket << uint32(follower.Flags);
+    }
+
+    _worldPacket << Bits<1>(Succeeded);
+    _worldPacket.FlushBits();
+
+    return &_worldPacket;
+}
+
+void GarrisonMissionBonusRoll::Read()
+{
+    _worldPacket >> NpcGUID;
+    _worldPacket >> GarrMissionID;
+}
+
+WorldPacket const* GarrisonMissionBonusRollResult::Write()
+{
+    _worldPacket << Mission;
+    _worldPacket << int32(GarrMissionID);
+    _worldPacket << uint32(Result);
 
     return &_worldPacket;
 }

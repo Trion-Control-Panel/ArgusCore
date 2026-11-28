@@ -22,6 +22,8 @@
 #include "BattlePetMgr.h"
 #include "CellImpl.h"
 #include "CharmInfo.h"
+#include "ClassHallFollowers.h"
+#include "ClassHallShipments.h"
 #include "CollectionMgr.h"
 #include "CombatLogPackets.h"
 #include "Common.h"
@@ -6873,6 +6875,33 @@ SpellCastResult Spell::CheckCast(bool strict, int32* param1 /*= nullptr*/, int32
                 if (!m_caster->ToPlayer()->GetSession()->GetCollectionMgr()->HasHeirloom(m_misc.Raw.Data[0]))
                     return SPELL_FAILED_BAD_TARGETS;
 
+                break;
+            }
+            case SPELL_EFFECT_MODIFY_FOLLOWER_ITEM_LEVEL:
+            case SPELL_EFFECT_INCREASE_FOLLOWER_EXPERIENCE:
+            case SPELL_EFFECT_LEARN_FOLLOWER_ABILITY:
+            {
+                if (Player const* playerCaster = m_caster->ToPlayer())
+                {
+                    // only class hall followers are handled; any other follower would take the item for nothing
+                    if (!ClassHallFollowers::IsClassHallFollowerSpell(m_spellInfo))
+                        return SPELL_FAILED_BAD_TARGETS;
+
+                    SpellCastResult result = ClassHallFollowers::CheckItemCast(playerCaster, m_spellInfo, m_misc.GarrFollower.Id,
+                        m_misc.GarrFollower.AbilityId);
+                    if (result != SPELL_CAST_OK)
+                        return result;
+                }
+                break;
+            }
+            case SPELL_EFFECT_CREATE_SHIPMENT:
+            {
+                if (Player const* playerCaster = m_caster->ToPlayer())
+                {
+                    SpellCastResult result = ClassHallShipments::CheckCreateShipmentCast(playerCaster, spellEffectInfo.MiscValue);
+                    if (result != SPELL_CAST_OK)
+                        return result;
+                }
                 break;
             }
             case SPELL_EFFECT_GIVE_ARTIFACT_POWER:

@@ -19,6 +19,7 @@
 #include "Battleground.h"
 #include "BattlegroundPackets.h"
 #include "CellImpl.h"
+#include "ClassHall.h"
 #include "Containers.h"
 #include "CreatureAISelector.h"
 #include "DB2Stores.h"
@@ -4099,6 +4100,12 @@ void GameObject::BuildValuesUpdateWithMask(uint8 updateType, ByteBuffer* data, P
     bool forcedFlags = GetGoType() == GAMEOBJECT_TYPE_CHEST && GetGOInfo()->chest.usegrouplootrules && HasLootRecipient();
     bool targetIsGM = target->IsGameMaster();
 
+    // the object of an order container shows each character that character's own orders in it
+    Optional<ClassHallShipments::ObjectLook> shipmentLook;
+    if (GetGoType() == GAMEOBJECT_TYPE_GARRISON_SHIPMENT)
+        if (ClassHall const* classHall = target->GetClassHall())
+            shipmentLook = classHall->GetShipments().GetObjectLook(GetGOInfo()->garrisonShipment.ShipmentContainer);
+
     std::size_t blockCount = UpdateMask::GetBlockCount(m_valuesCount);
 
     uint32* flags = GameObjectUpdateFieldFlags;
@@ -4213,6 +4220,10 @@ void GameObject::BuildValuesUpdateWithMask(uint8 updateType, ByteBuffer* data, P
 
                 *data << bytes1;
             }
+            else if (index == GAMEOBJECT_DISPLAYID && shipmentLook && shipmentLook->DisplayId)
+                *data << shipmentLook->DisplayId;
+            else if (index == GAMEOBJECT_SPELL_VISUAL_ID && shipmentLook)
+                *data << shipmentLook->SpellVisualId;
             else if (index == GAMEOBJECT_STATE_WORLD_EFFECT_ID)
             {
                 uint32 stateWorldEffectId = m_uint32Values[index];
