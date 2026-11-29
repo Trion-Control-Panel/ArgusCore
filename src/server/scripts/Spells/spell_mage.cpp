@@ -1699,23 +1699,12 @@ class spell_mage_chilled_to_the_core : public AuraScript
 };
 
 // 228598 - Ice Lance
-// Winter's Chill (228358): "Taking damage from the Mage's spells as if frozen". The damage calculation triples Ice
-// Lance against frozen targets only through the frozen aura state, which a debuff on the target cannot provide,
-// so the same factor is applied here when Winter's Chill is the only reason the target counts as frozen.
+// Winter's Chill (228358, "Taking damage from the Mage's spells as if frozen") needs nothing here: Unit::HasAuraState
+// reports the target as frozen to that mage, so the damage calculation triples Ice Lance and Shatter applies.
 class spell_mage_ice_lance_damage : public SpellScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_MAGE_WINTERS_CHILL });
-    }
-
     void ApplyDamageMultiplier(SpellEffIndex /*effIndex*/)
     {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
-        if (!target->HasAuraState(AURA_STATE_FROZEN, GetSpellInfo(), caster) && target->HasAura(SPELL_MAGE_WINTERS_CHILL, caster->GetGUID()))
-            SetHitDamage(GetHitDamage() * 3);
-
         SpellValue const* spellValue = GetSpellValue();
         if (spellValue->CustomBasePointsMask & (1 << EFFECT_1))
         {

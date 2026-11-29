@@ -6758,6 +6758,10 @@ bool Unit::HasAuraState(AuraStateType flag, SpellInfo const* spellProto, Unit co
                 return true;
         }
 
+        // Winter's Chill: the target takes damage from that mage's spells as if it were frozen
+        if (flag == AURA_STATE_FROZEN && HasAura(228358, Caster->GetGUID()))
+            return true;
+
         // Check per caster aura state
         // If aura with aurastate by caster not found return false
         if ((1 << (flag - 1)) & PER_CASTER_AURA_STATE_MASK)
