@@ -23,9 +23,11 @@
 
 #include "ScriptMgr.h"
 #include "AreaTriggerAI.h"
+#include "CellImpl.h"
 #include "Containers.h"
 #include "G3DPosition.hpp"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "ListUtils.h"
 #include "Log.h"
@@ -49,15 +51,21 @@ enum PriestSpells
     SPELL_PRIEST_ATONEMENT                          = 81749,
     SPELL_PRIEST_ATONEMENT_EFFECT                   = 194384,
     SPELL_PRIEST_ATONEMENT_HEAL                     = 81751,
+    SPELL_PRIEST_BARRIER_FOR_THE_DEVOTED            = 197815,
     SPELL_PRIEST_BENEDICTION                        = 193157,
     SPELL_PRIEST_BINDING_HEAL                       = 32546,
     SPELL_PRIEST_BLESSED_HEALING                    = 70772,
     SPELL_PRIEST_BLESSED_LIGHT                      = 196813,
     SPELL_PRIEST_BODY_AND_SOUL                      = 64129,
     SPELL_PRIEST_BODY_AND_SOUL_SPEED                = 65081,
+    SPELL_PRIEST_BORROWED_TIME                      = 197762,
+    SPELL_PRIEST_BORROWED_TIME_BUFF                 = 197763,
     SPELL_PRIEST_CENSURE                            = 200199,
     SPELL_PRIEST_CIRCLE_OF_HEALING                  = 204883,
+    SPELL_PRIEST_DARK_ARCHANGEL_BUFF                = 197874,
     SPELL_PRIEST_DAZZLING_LIGHT                     = 196810,
+    SPELL_PRIEST_DELIVERED_FROM_EVIL                = 196611,
+    SPELL_PRIEST_DISPERSION                         = 47585,
     SPELL_PRIEST_DIVINE_BLESSING                    = 40440,
     SPELL_PRIEST_DIVINE_HYMN                        = 64843,
     SPELL_PRIEST_DIVINE_STAR_HOLY                   = 110744,
@@ -66,11 +74,15 @@ enum PriestSpells
     SPELL_PRIEST_DIVINE_WRATH                       = 40441,
     SPELL_PRIEST_ECHO_OF_LIGHT_HEAL                 = 77489,
     SPELL_PRIEST_ENDURING_RENEWAL                   = 200153,
+    SPELL_PRIEST_FADE                               = 586,
     // SPELL_PRIEST_EPIPHANY / EPIPHANY_HIGHLIGHT removed - 414553/414556 is a Shadowlands-era
     // Discipline talent (Power Word: Radiance/Prayer of Mending free-cast proc), confirmed
     // forward drift: no "Epiphany" spell of any id in the real 7.3.5.26972 client data fits
     // this mechanic. See ARGUSCORE_FIXES.md.
     SPELL_PRIEST_FLASH_HEAL                         = 2061,
+    SPELL_PRIEST_FOCUSED_WILL_BUFF                  = 45242,
+    SPELL_PRIEST_FOCUS_IN_THE_LIGHT_SLOW            = 210979,
+    SPELL_PRIEST_FOCUS_IN_THE_LIGHT_SPEED           = 210980,
     SPELL_PRIEST_GUARDIAN_ANGEL                     = 200209,
     SPELL_PRIEST_GUARDIAN_SPIRIT                    = 47788,
     SPELL_PRIEST_GUARDIAN_SPIRIT_HEAL               = 48153,
@@ -81,6 +93,8 @@ enum PriestSpells
     SPELL_PRIEST_HEALING_LIGHT                      = 196809,
     SPELL_PRIEST_HOLY_FIRE                          = 14914,
     SPELL_PRIEST_HOLY_FIRE_RANK_2                   = 231687,
+    SPELL_PRIEST_HOLY_MENDING                       = 196779,
+    SPELL_PRIEST_HOLY_MENDING_HEAL                  = 196781,
     SPELL_PRIEST_HOLY_NOVA                          = 132157,
     SPELL_PRIEST_HOLY_WORD_CHASTISE                 = 88625,
     SPELL_PRIEST_HOLY_WORD_CHASTISE_INCAPACITATE    = 200196,
@@ -88,6 +102,8 @@ enum PriestSpells
     SPELL_PRIEST_HOLY_WORD_SANCTIFY                 = 34861,
     SPELL_PRIEST_HOLY_WORD_SERENITY                 = 2050,
     SPELL_PRIEST_ITEM_EFFICIENCY                    = 37595,
+    SPELL_PRIEST_LAST_WORD                          = 215776,
+    SPELL_PRIEST_LAST_WORD_SILENCE                  = 199683,
     SPELL_PRIEST_LEAP_OF_FAITH_EFFECT               = 92832,
     SPELL_PRIEST_LEVITATE_EFFECT                    = 111759,
     SPELL_PRIEST_LIGHT_ERUPTION                     = 196812,
@@ -95,12 +111,18 @@ enum PriestSpells
     SPELL_PRIEST_LIGHTS_WRATH_VISUAL                = 215795,
     SPELL_PRIEST_LINGERING_INSANITY                 = 197937,
     SPELL_PRIEST_LINGERING_INSANITY_TALENT          = 199849,
+    SPELL_PRIEST_MANIA                              = 193173,
+    SPELL_PRIEST_MANIA_SPEED                        = 195290,
     SPELL_PRIEST_MASOCHISM_TALENT                   = 193063,
     SPELL_PRIEST_MASOCHISM_PERIODIC_HEAL            = 193065,
+    SPELL_PRIEST_MASS_HYSTERIA                      = 194378,
     SPELL_PRIEST_MINDBENDER_DISC                    = 123040,
     SPELL_PRIEST_MINDBENDER_SHADOW                  = 200174,
+    SPELL_PRIEST_MIND_BLAST                         = 8092,
     SPELL_PRIEST_MIND_BOMB_STUN                     = 226943,
+    SPELL_PRIEST_MIND_SEAR                          = 234702,
     SPELL_PRIEST_MIND_SEAR_DAMAGE                   = 237388,
+    SPELL_PRIEST_MIND_SEAR_INSANITY                 = 208232,
     SPELL_PRIEST_MISERY                             = 238558,
     SPELL_PRIEST_ORACULAR_HEAL                      = 26170,
     SPELL_PRIEST_PENANCE                            = 47540,
@@ -115,6 +137,7 @@ enum PriestSpells
     SPELL_PRIEST_POWER_LEECH_MINDBENDER_INSANITY    = 200010,
     SPELL_PRIEST_POWER_OF_THE_DARK_SIDE             = 198069,
     SPELL_PRIEST_POWER_OF_THE_DARK_SIDE_TINT        = 225795,
+    SPELL_PRIEST_POWER_OF_THE_NAARU_BUFF            = 196490,
     SPELL_PRIEST_POWER_WORD_BARRIER_BUFF            = 81782,
     SPELL_PRIEST_POWER_WORD_RADIANCE                = 194509,
     SPELL_PRIEST_POWER_WORD_SHIELD                  = 17,
@@ -124,8 +147,13 @@ enum PriestSpells
     SPELL_PRIEST_PRAYER_OF_MENDING_AURA             = 41635,
     SPELL_PRIEST_PRAYER_OF_MENDING_HEAL             = 33110,
     SPELL_PRIEST_PRAYER_OF_MENDING_JUMP             = 155793,
+    SPELL_PRIEST_PURE_SHADOW                        = 199131,
     SPELL_PRIEST_PURIFIED_RESOLVE                   = 196439,
     SPELL_PRIEST_PURIFIED_RESOLVE_BUFF              = 196440,
+    SPELL_PRIEST_SHARE_IN_THE_LIGHT                 = 197781,
+    SPELL_PRIEST_SHARE_IN_THE_LIGHT_SHIELD          = 210027,
+    SPELL_PRIEST_SHIELD_OF_FAITH                    = 197729,
+    SPELL_PRIEST_SPEED_OF_THE_PIOUS_BUFF            = 197767,
     SPELL_PRIEST_SPIRITUAL_CLEANSING                = 213654,
     SPELL_PRIEST_PURGE_THE_WICKED                   = 204197,
     SPELL_PRIEST_PURGE_THE_WICKED_DUMMY             = 204215,
@@ -154,11 +182,19 @@ enum PriestSpells
     SPELL_PRIEST_SINS_OF_THE_MANY_TALENT            = 198074,
     SPELL_PRIEST_SMITE                              = 585,
     SPELL_PRIEST_SPIRIT_OF_REDEMPTION               = 27827,
+    SPELL_PRIEST_SPIRIT_OF_THE_REDEEMER             = 215982,
     SPELL_PRIEST_STRENGTH_OF_SOUL                   = 197535,
     SPELL_PRIEST_STRENGTH_OF_SOUL_EFFECT            = 197548,
     SPELL_PRIEST_STRENGTH_OF_SOUL_HEAL              = 197470,
     SPELL_PRIEST_SURGE_OF_LIGHT                     = 109186,
     SPELL_PRIEST_SURGE_OF_LIGHT_EFFECT              = 114255,
+    SPELL_PRIEST_SURRENDERED_SOUL                   = 212570,
+    SPELL_PRIEST_SURRENDER_TO_MADNESS               = 193223,
+    SPELL_PRIEST_SURRENDER_TO_MADNESS_DEATH         = 195455,
+    SPELL_PRIEST_SUSTAINED_SANITY                   = 219772,
+    SPELL_PRIEST_TAMING_THE_SHADOWS                 = 197779,
+    SPELL_PRIEST_THRIVE_IN_THE_SHADOWS              = 194024,
+    SPELL_PRIEST_THRIVE_IN_THE_SHADOWS_HEAL         = 194025,
     SPELL_PRIEST_TRANQUIL_LIGHT                     = 196816,
     SPELL_PRIEST_THE_PENITENT_AURA                  = 200347,
     SPELL_PRIEST_TRAIL_OF_LIGHT_HEAL                = 234946,
@@ -166,8 +202,13 @@ enum PriestSpells
     SPELL_PRIEST_SPIRIT_SHELL_ABSORPTION             = 114908,
     SPELL_PRIEST_SPIRIT_SHELL_AURA                   = 109964,
     SPELL_PRIEST_TRINITY_EFFECT                     = 214206,
+    SPELL_PRIEST_TRUST_IN_THE_LIGHT                 = 196355,
+    SPELL_PRIEST_TRUST_IN_THE_LIGHT_HEAL            = 196356,
+    SPELL_PRIEST_TYRANNY_OF_PAIN                    = 238099,
+    SPELL_PRIEST_TYRANNY_OF_PAIN_HEAL               = 242094,
     SPELL_PRIEST_VAMPIRIC_EMBRACE_HEAL              = 15290,
     SPELL_PRIEST_VAMPIRIC_TOUCH                     = 34914,
+    SPELL_PRIEST_VESTMENTS_OF_DISCIPLINE_BUFF       = 216135,
     SPELL_PRIEST_VOIDFORM_BUFFS                     = 194249,
     SPELL_PRIEST_VOIDFORM_TENTACLES                 = 210196,
     SPELL_PRIEST_VOID_BOLT_DURATION                 = 231688,
@@ -175,7 +216,9 @@ enum PriestSpells
     SPELL_PRIEST_VOID_ERUPTION_DAMAGE               = 228360,
     SPELL_PRIEST_VOID_SHIELD                        = 199144,
     SPELL_PRIEST_VOID_SHIELD_EFFECT                 = 199145,
+    SPELL_PRIEST_VOID_SHIELD_HEAL                   = 204778,
     SPELL_PRIEST_VOID_SHIFT                         = 108968,
+    SPELL_PRIEST_VOID_TORRENT                       = 205065,
     SPELL_PRIEST_WEAKENED_SOUL                      = 6788,
     SPELL_PVP_RULES_ENABLED_HARDCODED               = 134735
 };
@@ -210,6 +253,14 @@ class RaidCheck
     private:
         Unit const* _caster;
 };
+
+// Voidform's Insanity drain is its EFFECT_1 (SPELL_AURA_MOD_POWER_REGEN); spell_pri_voidform zeroes it while an effect
+// that pauses the drain is up, and those effects call this when they come and go.
+static void RecalculateVoidformDrain(Unit* priest)
+{
+    if (AuraEffect* drain = priest->GetAuraEffect(SPELL_PRIEST_VOIDFORM_BUFFS, EFFECT_1))
+        drain->RecalculateAmount();
+}
 
 // 121536 - Angelic Feather talent
 class spell_pri_angelic_feather_trigger : public SpellScript
@@ -305,6 +356,29 @@ class spell_pri_aq_3p_bonus : public AuraScript
     }
 };
 
+// 197862 - Archangel (Honor Talent)
+// "Refreshes the duration of your Atonement on all allies when cast."
+class spell_pri_archangel : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_ATONEMENT_EFFECT, SPELL_PRIEST_TRINITY_EFFECT });
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/) const
+    {
+        ObjectGuid casterGuid = GetCaster()->GetGUID();
+        for (uint32 atonementId : { SPELL_PRIEST_ATONEMENT_EFFECT, SPELL_PRIEST_TRINITY_EFFECT })
+            if (Aura* atonement = GetHitUnit()->GetAura(atonementId, casterGuid))
+                atonement->RefreshDuration();
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_pri_archangel::HandleScriptEffect, EFFECT_2, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
 // 81749 - Atonement
 class spell_pri_atonement : public AuraScript
 {
@@ -366,7 +440,11 @@ public:
         CastSpellExtraArgs args(TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
 
         // Note: atonementEffect holds the correct amount since we passed the effect in the AuraScript that calls this method.
-        args.AddSpellMod(SPELLVALUE_BASE_POINT0, CalculatePct(damageInfo->GetDamage(), atonementEffect->GetAmount()));
+        int32 const heal = int32(CalculatePct(damageInfo->GetDamage(), atonementEffect->GetAmount()));
+
+        // Barrier for the Devoted (197815, artifact): "Increases healing done by Atonement by $s1% on targets inside your
+        // Power Word: Barrier."
+        AuraEffect const* barrierForTheDevoted = priest->GetAuraEffect(SPELL_PRIEST_BARRIER_FOR_THE_DEVOTED, EFFECT_0);
 
         args.SetCustomArg(TriggerArgs{
             .TriggeredBy = eventInfo.GetSpellInfo(),
@@ -374,12 +452,18 @@ public:
 
         float distanceLimit = GetEffectInfo(EFFECT_1).CalcValue();
 
-        std::erase_if(_appliedAtonements, [priest, distanceLimit, &args](ObjectGuid const& targetGuid)
+        std::erase_if(_appliedAtonements, [priest, distanceLimit, heal, barrierForTheDevoted, &args](ObjectGuid const& targetGuid)
         {
             if (Unit* target = ObjectAccessor::GetUnit(*priest, targetGuid))
             {
                 if (target->IsInDist2d(priest, distanceLimit))
-                    priest->CastSpell(target, SPELL_PRIEST_ATONEMENT_HEAL, args);
+                {
+                    int32 targetHeal = heal;
+                    if (barrierForTheDevoted && target->HasAura(SPELL_PRIEST_POWER_WORD_BARRIER_BUFF, priest->GetGUID()))
+                        AddPct(targetHeal, barrierForTheDevoted->GetAmount());
+
+                    priest->CastSpell(target, SPELL_PRIEST_ATONEMENT_HEAL, CastSpellExtraArgs(args).AddSpellMod(SPELLVALUE_BASE_POINT0, targetHeal));
+                }
 
                 return false;
             }
@@ -477,6 +561,17 @@ class spell_pri_atonement_effect : public SpellScript
         }
 
         caster->CastSpell(target, _effectSpellId, args);
+
+        // Borrowed Time (197762, artifact): "Applying Atonement to a target reduces the cast time of your next Smite or
+        // Light's Wrath by $s1%, or causes your next Penance to channel $s1% faster." All four modifiers of the buff
+        // carry the trait's value.
+        if (AuraEffect const* borrowedTime = caster->GetAuraEffect(SPELL_PRIEST_BORROWED_TIME, EFFECT_0))
+            caster->CastSpell(caster, SPELL_PRIEST_BORROWED_TIME_BUFF, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+                .SetTriggeringSpell(GetSpell())
+                .AddSpellMod(SPELLVALUE_BASE_POINT0, borrowedTime->GetAmount())
+                .AddSpellMod(SPELLVALUE_BASE_POINT1, borrowedTime->GetAmount())
+                .AddSpellMod(SPELLVALUE_BASE_POINT2, borrowedTime->GetAmount())
+                .AddSpellMod(SPELLVALUE_BASE_POINT3, borrowedTime->GetAmount()));
     }
 
     // Drops the oldest Atonement when a new target would go over the Trinity limit.
@@ -652,6 +747,75 @@ class spell_pri_circle_of_healing : public SpellScript
     }
 };
 
+// 152118 - Clarity of Will
+// The spell has no points and no coefficient, the tooltip holds the formula: ${$SP*9*(1+$@versadmg)}
+class spell_pri_clarity_of_will : public AuraScript
+{
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated) const
+    {
+        canBeRecalculated = false;
+
+        if (Unit* caster = GetCaster())
+        {
+            float absorb = float(caster->SpellBaseDamageBonusDone(GetSpellInfo()->GetSchoolMask())) * 9.0f;
+
+            if (Player* player = caster->ToPlayer())
+                AddPct(absorb, player->GetRatingBonusValue(CR_VERSATILITY_DAMAGE_DONE));
+
+            amount = int32(absorb);
+        }
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pri_clarity_of_will::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+    }
+};
+
+// 197871 - Dark Archangel (Honor Talent)
+// "Increases your damage, and the damage of all allies with your Atonement by $s1% for $d." The priest's own bonus
+// is EFFECT_0, the allies get 197874.
+class spell_pri_dark_archangel : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_DARK_ARCHANGEL_BUFF, SPELL_PRIEST_ATONEMENT_EFFECT, SPELL_PRIEST_TRINITY_EFFECT });
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (target == caster)
+            return;
+
+        if (target->HasAura(SPELL_PRIEST_ATONEMENT_EFFECT, caster->GetGUID()) || target->HasAura(SPELL_PRIEST_TRINITY_EFFECT, caster->GetGUID()))
+            caster->CastSpell(target, SPELL_PRIEST_DARK_ARCHANGEL_BUFF, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_pri_dark_archangel::HandleScriptEffect, EFFECT_1, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 19236 - Desperate Prayer
+// "...increases your maximum health by $s1%, decreasing by $s3% every second": EFFECT_2 ticks once a second and its
+// points are that $s3.
+class spell_pri_desperate_prayer : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* aurEff) const
+    {
+        if (AuraEffect* maxHealth = GetEffect(EFFECT_0))
+            maxHealth->ChangeAmount(std::max(maxHealth->GetAmount() - aurEff->GetAmount(), 0));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_pri_desperate_prayer::HandlePeriodic, EFFECT_2, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
 // 110744 - Divine Star (Holy)
 struct areatrigger_pri_divine_star : AreaTriggerAI
 {
@@ -762,6 +926,55 @@ private:
     std::vector<ObjectGuid> _affectedUnits;
 };
 
+// 47585 - Dispersion
+// "Voidform does not drain Insanity while dispersed."
+// Pure Shadow (199131, Honor Talent): "...causes Voidform to not drain Insanity for an additional $219772d after
+// Dispersion ends."
+// Thrive in the Shadows (194024, artifact): "Dispersion heals you for $s1% of maximum health over its duration."
+class spell_pri_dispersion : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_PURE_SHADOW, SPELL_PRIEST_SUSTAINED_SANITY, SPELL_PRIEST_THRIVE_IN_THE_SHADOWS })
+            && ValidateSpellEffect({ { SPELL_PRIEST_VOIDFORM_BUFFS, EFFECT_1 }, { SPELL_PRIEST_THRIVE_IN_THE_SHADOWS_HEAL, EFFECT_0 } });
+    }
+
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/) const
+    {
+        Unit* target = GetTarget();
+        RecalculateVoidformDrain(target);
+
+        AuraEffect const* thriveInTheShadows = target->GetAuraEffect(SPELL_PRIEST_THRIVE_IN_THE_SHADOWS, EFFECT_0);
+        if (!thriveInTheShadows)
+            return;
+
+        int32 const ticks = int32(sSpellMgr->AssertSpellInfo(SPELL_PRIEST_THRIVE_IN_THE_SHADOWS_HEAL, GetCastDifficulty())->GetMaxTicks());
+        if (ticks <= 0)
+            return;
+
+        int32 const healPerTick = int32(target->CountPctFromMaxHealth(thriveInTheShadows->GetAmount())) / ticks;
+        if (healPerTick > 0)
+            target->CastSpell(target, SPELL_PRIEST_THRIVE_IN_THE_SHADOWS_HEAL, CastSpellExtraArgs(aurEff).AddSpellBP0(healPerTick));
+    }
+
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/) const
+    {
+        Unit* target = GetTarget();
+        target->RemoveAurasDueToSpell(SPELL_PRIEST_THRIVE_IN_THE_SHADOWS_HEAL, target->GetGUID());
+
+        if (target->HasAura(SPELL_PRIEST_PURE_SHADOW))
+            target->CastSpell(target, SPELL_PRIEST_SUSTAINED_SANITY, aurEff);
+
+        RecalculateVoidformDrain(target);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_pri_dispersion::HandleApply, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_pri_dispersion::HandleRemove, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 // 64844 - Divine Hymn (heal triggered every tick by 64843)
 // "Heals all party or raid members within $64844A1 yards ... Healing increased by $s2% when not in a raid."
 class spell_pri_divine_hymn : public SpellScript
@@ -794,6 +1007,27 @@ class spell_pri_divine_hymn : public SpellScript
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pri_divine_hymn::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pri_divine_hymn::FilterTargets, EFFECT_1, TARGET_UNIT_SRC_AREA_ALLY);
         CalcHealing += SpellCalcHealingFn(spell_pri_divine_hymn::CalculateHealingBonus);
+    }
+};
+
+// 199259 - Driven to Madness (Honor Talent)
+// "While Voidform is not active, being attacked will grant you ... Insanity". The Insanity is the aura's own
+// SPELL_AURA_PROC_TRIGGER_SPELL (199260); the script only keeps it from firing in Voidform.
+class spell_pri_driven_to_madness : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_VOIDFORM_BUFFS });
+    }
+
+    bool CheckProc(ProcEventInfo const& /*eventInfo*/) const
+    {
+        return !GetTarget()->HasAura(SPELL_PRIEST_VOIDFORM_BUFFS);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_pri_driven_to_madness::CheckProc);
     }
 };
 
@@ -976,6 +1210,49 @@ class spell_pri_guardian_spirit : public AuraScript
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pri_guardian_spirit::CalculateAmount, EFFECT_2, SPELL_AURA_SCHOOL_ABSORB);
         OnEffectAbsorb += AuraEffectAbsorbFn(spell_pri_guardian_spirit::Absorb, EFFECT_2);
         AfterEffectRemove += AuraEffectRemoveFn(spell_pri_guardian_spirit::HandleExpire, EFFECT_2, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 196419 - Focus in the Light (artifact)
+// "While Focused Will is active, Holy Fire and Holy Word: Chastise reduce the target's movement speed by $210979s1%
+// and increase your movement speed ... for $210980d."
+class spell_pri_focus_in_the_light : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo
+        ({
+            SPELL_PRIEST_FOCUSED_WILL_BUFF,
+            SPELL_PRIEST_FOCUS_IN_THE_LIGHT_SLOW,
+            SPELL_PRIEST_FOCUS_IN_THE_LIGHT_SPEED,
+            SPELL_PRIEST_HOLY_FIRE,
+            SPELL_PRIEST_HOLY_WORD_CHASTISE
+        });
+    }
+
+    bool CheckProc(ProcEventInfo const& eventInfo) const
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (!spellInfo || !eventInfo.GetActionTarget() || !eventInfo.GetDamageInfo())
+            return false;
+
+        if (spellInfo->Id != SPELL_PRIEST_HOLY_FIRE && spellInfo->Id != SPELL_PRIEST_HOLY_WORD_CHASTISE)
+            return false;
+
+        return GetTarget()->HasAura(SPELL_PRIEST_FOCUSED_WILL_BUFF);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo) const
+    {
+        Unit* priest = GetTarget();
+        priest->CastSpell(eventInfo.GetActionTarget(), SPELL_PRIEST_FOCUS_IN_THE_LIGHT_SLOW, aurEff);
+        priest->CastSpell(priest, SPELL_PRIEST_FOCUS_IN_THE_LIGHT_SPEED, aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_pri_focus_in_the_light::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_pri_focus_in_the_light::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
@@ -1225,6 +1502,30 @@ class spell_pri_holy_words : public AuraScript
     }
 };
 
+// 205065 - Void Torrent ("Insanity does not drain during this channel")
+// 219772 - Sustained Sanity (Pure Shadow: no drain for a while after Dispersion)
+class spell_pri_insanity_drain_pause : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_PRIEST_VOIDFORM_BUFFS, EFFECT_1 } });
+    }
+
+    void HandleChange(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
+    {
+        RecalculateVoidformDrain(GetTarget());
+    }
+
+    void Register() override
+    {
+        // Void Torrent: EFFECT_0 is the damage on the enemy, EFFECT_1 the dummy aura on the priest
+        SpellEffIndex const effIndex = m_scriptSpellId == SPELL_PRIEST_VOID_TORRENT ? EFFECT_1 : EFFECT_0;
+
+        AfterEffectApply += AuraEffectApplyFn(spell_pri_insanity_drain_pause::HandleChange, effIndex, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_pri_insanity_drain_pause::HandleChange, effIndex, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 // 40438 - Priest Tier 6 Trinket
 class spell_pri_item_t6_trinket : public AuraScript
 {
@@ -1257,14 +1558,32 @@ class spell_pri_leap_of_faith : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PRIEST_BODY_AND_SOUL, SPELL_PRIEST_BODY_AND_SOUL_SPEED });
+        return ValidateSpellInfo({ SPELL_PRIEST_BODY_AND_SOUL, SPELL_PRIEST_BODY_AND_SOUL_SPEED, SPELL_PRIEST_DELIVERED_FROM_EVIL })
+            && ValidateSpellEffect({ { SPELL_PRIEST_TRUST_IN_THE_LIGHT, EFFECT_0 }, { SPELL_PRIEST_TRUST_IN_THE_LIGHT_HEAL, EFFECT_0 } });
     }
 
     void HandleScript(SpellEffIndex /*effIndex*/) const
     {
-        if (GetCaster()->HasAura(SPELL_PRIEST_BODY_AND_SOUL))
-            GetCaster()->CastSpell(GetHitUnit(), SPELL_PRIEST_BODY_AND_SOUL_SPEED, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+
+        if (caster->HasAura(SPELL_PRIEST_BODY_AND_SOUL))
+            caster->CastSpell(target, SPELL_PRIEST_BODY_AND_SOUL_SPEED, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
                 .SetTriggeringSpell(GetSpell()));
+
+        // Delivered from Evil (Honor Talent): "Leap of Faith removes all movement impairing effects."
+        if (caster->HasAura(SPELL_PRIEST_DELIVERED_FROM_EVIL))
+            target->RemoveMovementImpairingAuras(true);
+
+        // Trust in the Light (artifact): "Leap of Faith heals the target for $s1% of maximum health over $196356d."
+        if (AuraEffect const* trustInTheLight = caster->GetAuraEffect(SPELL_PRIEST_TRUST_IN_THE_LIGHT, EFFECT_0))
+        {
+            int32 const ticks = int32(sSpellMgr->AssertSpellInfo(SPELL_PRIEST_TRUST_IN_THE_LIGHT_HEAL, GetCastDifficulty())->GetMaxTicks());
+            if (ticks > 0)
+                caster->CastSpell(target, SPELL_PRIEST_TRUST_IN_THE_LIGHT_HEAL, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+                    .SetTriggeringSpell(GetSpell())
+                    .AddSpellMod(SPELLVALUE_BASE_POINT0, int32(target->CountPctFromMaxHealth(trustInTheLight->GetAmount())) / ticks));
+        }
     }
 
     void Register() override
@@ -1362,6 +1681,66 @@ class spell_pri_lights_wrath : public SpellScript
     }
 };
 
+// 193173 - Mania
+// "You move 1% faster for every $s1 Insanity you have." The speed is 195290, a permanent SPELL_AURA_MOD_SPEED_ALWAYS.
+// There is no hook on power changes, so the value follows the heartbeat and, in Voidform, the Voidform tick.
+class spell_pri_mania : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_PRIEST_MANIA_SPEED, EFFECT_0 } });
+    }
+
+    void HandleHeartbeat() const
+    {
+        UpdateSpeed(GetTarget());
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
+    {
+        UpdateSpeed(GetTarget());
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_PRIEST_MANIA_SPEED);
+    }
+
+    void Register() override
+    {
+        OnHeartbeat += AuraHeartbeatFn(spell_pri_mania::HandleHeartbeat);
+        AfterEffectApply += AuraEffectApplyFn(spell_pri_mania::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_pri_mania::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+
+public:
+    static void UpdateSpeed(Unit* priest)
+    {
+        AuraEffect const* mania = priest->GetAuraEffect(SPELL_PRIEST_MANIA, EFFECT_0);
+        if (!mania)
+            return;
+
+        // Insanity is stored in hundredths
+        int32 speed = 0;
+        if (mania->GetAmount() > 0)
+            speed = priest->GetPower(POWER_INSANITY) / 100 / mania->GetAmount();
+
+        if (speed <= 0)
+        {
+            priest->RemoveAurasDueToSpell(SPELL_PRIEST_MANIA_SPEED);
+            return;
+        }
+
+        if (AuraEffect* speedEffect = priest->GetAuraEffect(SPELL_PRIEST_MANIA_SPEED, EFFECT_0, priest->GetGUID()))
+        {
+            if (speedEffect->GetAmount() != speed)
+                speedEffect->ChangeAmount(speed);
+        }
+        else
+            priest->CastSpell(priest, SPELL_PRIEST_MANIA_SPEED, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(speed));
+    }
+};
+
 // 205369 - Mind Bomb
 class spell_pri_mind_bomb : public AuraScript
 {
@@ -1381,6 +1760,104 @@ class spell_pri_mind_bomb : public AuraScript
     {
         AfterEffectRemove += AuraEffectRemoveFn(spell_pri_mind_bomb::RemoveEffect, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
+};
+
+// 15407 - Mind Flay
+// Mind Sear (234702): "When Mind Flay deals damage, if the target is afflicted by your Shadow Word: Pain, it deals
+// $237388s1 damage to all nearby targets." 237388 hits a single target, so it is cast on every enemy around the Mind
+// Flay target. The client data has no radius for it: 8 yards is what Void Bolt's "all nearby targets" (234746) uses.
+class spell_pri_mind_flay : public AuraScript
+{
+    static constexpr float MindSearRadius = 8.0f;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_MIND_SEAR, SPELL_PRIEST_MIND_SEAR_DAMAGE, SPELL_PRIEST_SHADOW_WORD_PAIN });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff) const
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster || !caster->HasAura(SPELL_PRIEST_MIND_SEAR) || !target->HasAura(SPELL_PRIEST_SHADOW_WORD_PAIN, caster->GetGUID()))
+            return;
+
+        std::list<Unit*> enemies;
+        Trinity::AnyUnfriendlyUnitInObjectRangeCheck checker(target, caster, MindSearRadius);
+        Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(target, enemies, checker);
+        Cell::VisitAllObjects(target, searcher, MindSearRadius);
+
+        for (Unit* enemy : enemies)
+            if (enemy != target && caster->IsValidAttackTarget(enemy))
+                caster->CastSpell(enemy, SPELL_PRIEST_MIND_SEAR_DAMAGE, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_pri_mind_flay::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
+// 237388 - Mind Flay (Mind Sear damage)
+// "Generates ${$208232m1/100} Insanity per target hit."
+class spell_pri_mind_sear_damage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_MIND_SEAR_INSANITY });
+    }
+
+    void HandleAfterHit() const
+    {
+        Unit* caster = GetCaster();
+        caster->CastSpell(caster, SPELL_PRIEST_MIND_SEAR_INSANITY, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_pri_mind_sear_damage::HandleAfterHit);
+    }
+};
+
+// 33206 - Pain Suppression
+// Tyranny of Pain (238099, artifact): "Pain Suppression also heals the target for $s1% of damage taken during Pain
+// Suppression."
+class spell_pri_pain_suppression : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_TYRANNY_OF_PAIN, SPELL_PRIEST_TYRANNY_OF_PAIN_HEAL });
+    }
+
+    void HandleProc(ProcEventInfo const& eventInfo)
+    {
+        if (DamageInfo const* damageInfo = eventInfo.GetDamageInfo())
+            _damageTaken += damageInfo->GetDamage();
+    }
+
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/) const
+    {
+        Unit* caster = GetCaster();
+        if (!caster || !_damageTaken || !GetTarget()->IsAlive())
+            return;
+
+        AuraEffect const* tyrannyOfPain = caster->GetAuraEffect(SPELL_PRIEST_TYRANNY_OF_PAIN, EFFECT_0);
+        if (!tyrannyOfPain)
+            return;
+
+        int32 const heal = int32(CalculatePct(_damageTaken, tyrannyOfPain->GetAmount()));
+        if (heal > 0)
+            caster->CastSpell(GetTarget(), SPELL_PRIEST_TYRANNY_OF_PAIN_HEAL, CastSpellExtraArgs(aurEff).AddSpellBP0(heal));
+    }
+
+    void Register() override
+    {
+        OnProc += AuraProcFn(spell_pri_pain_suppression::HandleProc);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_pri_pain_suppression::HandleRemove,
+            EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    uint64 _damageTaken = 0;
 };
 
 // 47540 - Penance
@@ -1683,7 +2160,12 @@ class spell_pri_power_word_shield : public AuraScript
             SPELL_PRIEST_STRENGTH_OF_SOUL_EFFECT,
             SPELL_PRIEST_STRENGTH_OF_SOUL_HEAL,
             SPELL_PRIEST_SHIELD_DISCIPLINE,
-            SPELL_PRIEST_SHIELD_DISCIPLINE_EFFECT
+            SPELL_PRIEST_SHIELD_DISCIPLINE_EFFECT,
+            SPELL_PRIEST_SHIELD_OF_FAITH,
+            SPELL_PRIEST_SHARE_IN_THE_LIGHT,
+            SPELL_PRIEST_SHARE_IN_THE_LIGHT_SHIELD,
+            SPELL_PRIEST_VOID_SHIELD,
+            SPELL_PRIEST_VOID_SHIELD_EFFECT
         });
     }
 
@@ -1699,6 +2181,10 @@ class spell_pri_power_word_shield : public AuraScript
             if (Player* player = caster->ToPlayer())
                 AddPct(modifiedAmount, player->GetRatingBonusValue(CR_VERSATILITY_DAMAGE_DONE));
 
+            // Shield of Faith (artifact): "Increases damage absorbed by Power Word: Shield by $s1%."
+            if (AuraEffect const* shieldOfFaith = caster->GetAuraEffect(SPELL_PRIEST_SHIELD_OF_FAITH, EFFECT_0))
+                AddPct(modifiedAmount, shieldOfFaith->GetAmount());
+
             amount = int32(modifiedAmount);
         }
     }
@@ -1708,6 +2194,21 @@ class spell_pri_power_word_shield : public AuraScript
         Unit* caster = GetCaster();
         if (!caster)
             return;
+
+        if (caster == GetTarget())
+        {
+            // Void Shield (Honor Talent): "After casting Power Word: Shield on yourself, all damage you deal heals you"
+            if (caster->HasAura(SPELL_PRIEST_VOID_SHIELD))
+                caster->CastSpell(caster, SPELL_PRIEST_VOID_SHIELD_EFFECT, aurEff);
+        }
+        // Share in the Light (artifact): "Casting Power Word: Shield on a target other than yourself also shields you
+        // for $s1% as much."
+        else if (AuraEffect const* shareInTheLight = caster->GetAuraEffect(SPELL_PRIEST_SHARE_IN_THE_LIGHT, EFFECT_0))
+        {
+            int32 const shield = CalculatePct(aurEff->GetAmount(), shareInTheLight->GetAmount());
+            if (shield > 0)
+                caster->CastSpell(caster, SPELL_PRIEST_SHARE_IN_THE_LIGHT_SHIELD, CastSpellExtraArgs(aurEff).AddSpellBP0(shield));
+        }
 
         // Body and Soul (64129): "Power Word: Shield ... increase your target's movement speed"
         if (caster->HasAura(SPELL_PRIEST_BODY_AND_SOUL))
@@ -1804,8 +2305,14 @@ class spell_pri_prayer_of_mending_SpellScriptBase : public SpellScript
 public:
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PRIEST_PRAYER_OF_MENDING_HEAL, SPELL_PRIEST_PRAYER_OF_MENDING_AURA })
-            && ValidateSpellEffect({ { SPELL_PRIEST_PRAYER_OF_MENDING_HEAL, EFFECT_0 } });
+        return ValidateSpellInfo
+        ({
+            SPELL_PRIEST_PRAYER_OF_MENDING_HEAL,
+            SPELL_PRIEST_PRAYER_OF_MENDING_AURA,
+            SPELL_PRIEST_HOLY_MENDING,
+            SPELL_PRIEST_HOLY_MENDING_HEAL,
+            SPELL_PRIEST_RENEW
+        }) && ValidateSpellEffect({ { SPELL_PRIEST_PRAYER_OF_MENDING_HEAL, EFFECT_0 } });
     }
 
     bool Load() override
@@ -1832,6 +2339,11 @@ public:
 
         // Note: the visualSender is the priest if it is first cast or the aura holder when the aura triggers.
         visualSender->SendPlaySpellVisual(target, SPELL_VISUAL_PRIEST_PRAYER_OF_MENDING, 0, 0, 40.0f);
+
+        // Holy Mending (196779, artifact): "When Prayer of Mending jumps to a target affected by your Renew, that target
+        // is instantly healed for $196781s1."
+        if (!firstCast && caster->HasAura(SPELL_PRIEST_HOLY_MENDING) && target->HasAura(SPELL_PRIEST_RENEW, caster->GetGUID()))
+            caster->CastSpell(target, SPELL_PRIEST_HOLY_MENDING_HEAL, TRIGGERED_FULL_MASK);
     }
 
 protected:
@@ -2141,6 +2653,35 @@ class spell_pri_sanctuary_trigger : public SpellScript
     }
 };
 
+// 215768 - Searing Light (Honor Talent)
+// "When you deal damage with Smite the cooldown of your Penance is reduced by ${($m1/1000)*-1)} sec." The Smite damage
+// bonus is the aura's own EFFECT_1.
+class spell_pri_searing_light : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_SMITE, SPELL_PRIEST_PENANCE });
+    }
+
+    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return spellInfo && spellInfo->Id == SPELL_PRIEST_SMITE && damageInfo && damageInfo->GetDamage();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& /*eventInfo*/) const
+    {
+        GetTarget()->GetSpellHistory()->ModifyCooldown(SPELL_PRIEST_PENANCE, Milliseconds(aurEff->GetAmount()));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_pri_searing_light::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_pri_searing_light::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
 // 198074 - Sins of the Many
 class spell_pri_sins_of_the_many : public AuraScript
 {
@@ -2174,12 +2715,20 @@ class spell_pri_spirit_of_redemption : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PRIEST_SPIRIT_OF_REDEMPTION });
+        return ValidateSpellInfo({ SPELL_PRIEST_SPIRIT_OF_REDEMPTION, SPELL_PRIEST_SPIRIT_OF_THE_REDEEMER });
     }
 
     void HandleAbsorb(AuraEffect* aurEff, DamageInfo& dmgInfo, uint32& /*absorbAmount*/)
     {
         Unit* target = GetTarget();
+
+        // Spirit of the Redeemer (Honor Talent): "...you will no longer enter Spirit of Redemption upon dying."
+        if (target->HasAura(SPELL_PRIEST_SPIRIT_OF_THE_REDEEMER))
+        {
+            PreventDefaultAction();
+            return;
+        }
+
         if (dmgInfo.GetDamage() >= target->GetHealth())
         {
             target->CastSpell(target, SPELL_PRIEST_SPIRIT_OF_REDEMPTION, aurEff);
@@ -2256,7 +2805,8 @@ class spell_pri_shadow_mend : public SpellScript
             SPELL_PRIEST_TRINITY,
             SPELL_PRIEST_MASOCHISM_TALENT,
             SPELL_PRIEST_MASOCHISM_PERIODIC_HEAL,
-            SPELL_PRIEST_SHADOW_MEND_PERIODIC_DUMMY
+            SPELL_PRIEST_SHADOW_MEND_PERIODIC_DUMMY,
+            SPELL_PRIEST_TAMING_THE_SHADOWS
         });
     }
 
@@ -2275,6 +2825,11 @@ class spell_pri_shadow_mend : public SpellScript
                     .AddSpellMod(SPELLVALUE_BASE_POINT0, periodicAmount));
             else if (target->IsInCombat() && periodicAmount)
             {
+                // Taming the Shadows (artifact): "Shadow Mend has a $s1% chance to deal no damage."
+                if (AuraEffect const* tamingTheShadows = caster->GetAuraEffect(SPELL_PRIEST_TAMING_THE_SHADOWS, EFFECT_0))
+                    if (roll_chance_i(tamingTheShadows->GetAmount()))
+                        return;
+
                 CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
                 args.SetTriggeringSpell(GetSpell());
                 args.AddSpellMod(SPELLVALUE_BASE_POINT0, periodicAmount);
@@ -2345,7 +2900,13 @@ class spell_pri_shadow_word_death : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PRIEST_SHADOW_WORD_DEATH_ENERGIZE_KILL, SPELL_PRIEST_REAPER_OF_SOULS });
+        return ValidateSpellInfo
+        ({
+            SPELL_PRIEST_SHADOW_WORD_DEATH_ENERGIZE_KILL,
+            SPELL_PRIEST_REAPER_OF_SOULS,
+            SPELL_PRIEST_LAST_WORD,
+            SPELL_PRIEST_LAST_WORD_SILENCE
+        });
     }
 
     void HandleInsanity() const
@@ -2363,6 +2924,10 @@ class spell_pri_shadow_word_death : public SpellScript
                 .SetTriggeringSpell(GetSpell()));
         else
             caster->EnergizeBySpell(caster, spellInfo, spellInfo->GetEffect(EFFECT_2).CalcValue(caster) * 100, POWER_INSANITY);
+
+        // Last Word (Honor Talent): "Your Shadow Word: Death also silences the target for $199683d."
+        if (target->IsAlive() && caster->HasAura(SPELL_PRIEST_LAST_WORD))
+            caster->CastSpell(target, SPELL_PRIEST_LAST_WORD_SILENCE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
     }
 
     void Register() override
@@ -2401,6 +2966,33 @@ class spell_pri_shadowy_apparitions : public AuraScript
     {
         OnEffectProc += AuraEffectProcFn(spell_pri_shadowy_apparitions::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
         DoCheckProc += AuraCheckProcFn(spell_pri_shadowy_apparitions::CheckProc);
+    }
+};
+
+// 124430 - Shadowy Insight
+// "...reset the remaining cooldown on Mind Blast and cause your next Mind Blast to be instant": the buff itself only
+// removes the cast time.
+class spell_pri_shadowy_insight : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_MIND_BLAST });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
+    {
+        SpellInfo const* mindBlast = sSpellMgr->AssertSpellInfo(SPELL_PRIEST_MIND_BLAST, GetCastDifficulty());
+        SpellHistory* history = GetTarget()->GetSpellHistory();
+        if (mindBlast->ChargeCategoryId)
+            history->RestoreCharge(mindBlast->ChargeCategoryId);
+
+        history->ResetCooldown(mindBlast->Id, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_pri_shadowy_insight::HandleApply,
+            EFFECT_0, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
     }
 };
 
@@ -2467,7 +3059,18 @@ class spell_pri_voidform : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PRIEST_LINGERING_INSANITY, SPELL_PRIEST_LINGERING_INSANITY_TALENT });
+        return ValidateSpellInfo
+        ({
+            SPELL_PRIEST_LINGERING_INSANITY,
+            SPELL_PRIEST_LINGERING_INSANITY_TALENT,
+            SPELL_PRIEST_DISPERSION,
+            SPELL_PRIEST_SUSTAINED_SANITY,
+            SPELL_PRIEST_VOID_TORRENT,
+            SPELL_PRIEST_MASS_HYSTERIA,
+            SPELL_PRIEST_SURRENDER_TO_MADNESS,
+            SPELL_PRIEST_SURRENDERED_SOUL,
+            SPELL_PRIEST_SURRENDER_TO_MADNESS_DEATH
+        });
     }
 
     void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
@@ -2476,11 +3079,32 @@ class spell_pri_voidform : public AuraScript
             caster->RemoveAurasDueToSpell(SPELL_PRIEST_LINGERING_INSANITY);
     }
 
+    // Dispersion: "Voidform does not drain Insanity while dispersed", Pure Shadow extends that with Sustained Sanity,
+    // Void Torrent: "Insanity does not drain during this channel".
+    void CalculateDrain(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/) const
+    {
+        Unit const* priest = GetUnitOwner();
+        if (priest->HasAura(SPELL_PRIEST_DISPERSION) || priest->HasAura(SPELL_PRIEST_SUSTAINED_SANITY)
+            || priest->GetAuraEffect(SPELL_PRIEST_VOID_TORRENT, EFFECT_1, priest->GetGUID()))
+            amount = 0;
+    }
+
+    // Mass Hysteria (194378, artifact): "Every $194249t5 sec, Voidform increases damage dealt by Shadow Word: Pain and
+    // Vampiric Touch by $s1%, stacking until Voidform ends." EFFECT_9 is that modifier: 0 points, multiplied by the
+    // number of stacks.
+    void CalculateMassHysteria(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/) const
+    {
+        if (AuraEffect const* massHysteria = GetUnitOwner()->GetAuraEffect(SPELL_PRIEST_MASS_HYSTERIA, EFFECT_0))
+            amount = massHysteria->GetAmount();
+    }
+
     void HandlePeriodic(AuraEffect const* /*aurEff*/)
     {
         Unit* caster = GetCaster();
         if (!caster)
             return;
+
+        spell_pri_mania::UpdateSpeed(caster);
 
         if (caster->GetPower(POWER_INSANITY) == 0)
         {
@@ -2510,6 +3134,15 @@ class spell_pri_voidform : public AuraScript
         for (int32 i = 0; i < 4; ++i)
             caster->RemoveAurasDueToSpell(SPELL_PRIEST_VOIDFORM_TENTACLES + i);
 
+        // Surrender to Madness (193223): "...until you exit Voidform. Then you die. Horribly." 195455 is the kill.
+        if (caster->IsAlive() && caster->HasAura(SPELL_PRIEST_SURRENDER_TO_MADNESS))
+        {
+            caster->RemoveAurasDueToSpell(SPELL_PRIEST_SURRENDER_TO_MADNESS);
+            caster->RemoveAurasDueToSpell(SPELL_PRIEST_SURRENDERED_SOUL);
+            caster->CastSpell(caster, SPELL_PRIEST_SURRENDER_TO_MADNESS_DEATH, TRIGGERED_FULL_MASK);
+            return;
+        }
+
         // Lingering Insanity (199849, talent): "When Voidform ends, its haste bonus fades by $s1% every second,
         // instead of ending immediately". Both auras give 1% Haste per stack, so the stacks are carried over.
         if (!caster->HasAura(SPELL_PRIEST_LINGERING_INSANITY_TALENT))
@@ -2521,6 +3154,8 @@ class spell_pri_voidform : public AuraScript
 
     void Register() override
     {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pri_voidform::CalculateDrain, EFFECT_1, SPELL_AURA_MOD_POWER_REGEN);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pri_voidform::CalculateMassHysteria, EFFECT_9, SPELL_AURA_ADD_PCT_MODIFIER);
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_pri_voidform::HandlePeriodic, EFFECT_4, SPELL_AURA_PERIODIC_DUMMY);
         AfterEffectRemove += AuraEffectRemoveFn(spell_pri_voidform::HandleRemove, EFFECT_2, SPELL_AURA_MELEE_SLOW, AURA_EFFECT_HANDLE_REAL);
         AfterEffectApply += AuraEffectApplyFn(spell_pri_voidform::HandleApply, EFFECT_4, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
@@ -2775,6 +3410,43 @@ private:
     std::queue<ObjectGuid> _healQueue;
 };
 
+// 196489 - Power of the Naaru (artifact): Holy Word: Sanctify -> 196490
+// 197711 - Vestments of Discipline (artifact): Fade -> 216135
+// 197766 - Speed of the Pious (artifact): Penance -> 197767
+// Dummy auras whose tooltip is "casting X gives you <buff> worth $s1": the buff takes the trait's value.
+class spell_pri_trait_buff_on_cast : public AuraScript
+{
+public:
+    spell_pri_trait_buff_on_cast(uint32 castSpellId, uint32 buffSpellId) : _castSpellId(castSpellId), _buffSpellId(buffSpellId)
+    {
+    }
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ _castSpellId, _buffSpellId });
+    }
+
+    bool CheckProc(ProcEventInfo const& eventInfo) const
+    {
+        return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == _castSpellId;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& /*eventInfo*/) const
+    {
+        GetTarget()->CastSpell(GetTarget(), _buffSpellId, CastSpellExtraArgs(aurEff).AddSpellBP0(aurEff->GetAmount()));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_pri_trait_buff_on_cast::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_pri_trait_buff_on_cast::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+
+private:
+    uint32 _castSpellId;
+    uint32 _buffSpellId;
+};
+
 // 109142 - Twist of Fate
 class spell_pri_twist_of_fate : public AuraScript
 {
@@ -2787,6 +3459,80 @@ class spell_pri_twist_of_fate : public AuraScript
     void Register() override
     {
         DoCheckEffectProc += AuraCheckEffectProcFn(spell_pri_twist_of_fate::CheckProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 194093 - Unleash the Shadows (artifact)
+// "Vampiric Touch critical strikes have a $s1% chance to create a Shadowy Apparition."
+class spell_pri_unleash_the_shadows : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_SHADOWY_APPARITION_MISSILE, SPELL_PRIEST_VAMPIRIC_TOUCH });
+    }
+
+    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
+    {
+        return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == SPELL_PRIEST_VAMPIRIC_TOUCH
+            && (eventInfo.GetHitMask() & PROC_HIT_CRITICAL) && eventInfo.GetActionTarget();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo) const
+    {
+        if (!roll_chance_i(aurEff->GetAmount()))
+            return;
+
+        Unit* priest = GetTarget();
+        Unit* victim = eventInfo.GetActionTarget();
+
+        priest->CastSpell(victim, SPELL_PRIEST_SHADOWY_APPARITION_MISSILE, aurEff);
+        priest->SendPlaySpellVisual(victim, SPELL_VISUAL_PRIEST_SHADOWY_APPARITION, SPELL_MISS_NONE, SPELL_MISS_NONE, 6.0f, false);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_pri_unleash_the_shadows::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_pri_unleash_the_shadows::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 199145 - Void Shield (Honor Talent)
+// "After casting Power Word: Shield on yourself, all damage you deal heals you for $s1% of the damage dealt for
+// $199145d. Damage dealt by Vampiric Touch is not affected." 199145 is applied by spell_pri_power_word_shield.
+class spell_pri_void_shield : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_VOID_SHIELD_HEAL, SPELL_PRIEST_VAMPIRIC_TOUCH })
+            && ValidateSpellEffect({ { SPELL_PRIEST_VOID_SHIELD, EFFECT_0 } });
+    }
+
+    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || !damageInfo->GetDamage())
+            return false;
+
+        SpellInfo const* spellInfo = damageInfo->GetSpellInfo();
+        return !spellInfo || spellInfo->Id != SPELL_PRIEST_VAMPIRIC_TOUCH;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo) const
+    {
+        Unit* priest = GetTarget();
+        AuraEffect const* voidShield = priest->GetAuraEffect(SPELL_PRIEST_VOID_SHIELD, EFFECT_0);
+        if (!voidShield)
+            return;
+
+        int32 const heal = int32(CalculatePct(eventInfo.GetDamageInfo()->GetDamage(), voidShield->GetAmount()));
+        if (heal > 0)
+            priest->CastSpell(priest, SPELL_PRIEST_VOID_SHIELD_HEAL, CastSpellExtraArgs(aurEff).AddSpellBP0(heal));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_pri_void_shield::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_pri_void_shield::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
@@ -3079,6 +3825,7 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_angelic_feather_trigger);
     RegisterAreaTriggerAI(areatrigger_pri_angelic_feather);
     RegisterSpellScript(spell_pri_aq_3p_bonus);
+    RegisterSpellScript(spell_pri_archangel);
     RegisterSpellScript(spell_pri_atonement);
     RegisterSpellScript(spell_pri_atonement_effect);
     RegisterSpellScript(spell_pri_atonement_effect_aura);
@@ -3086,12 +3833,18 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_benediction);
     RegisterSpellScript(spell_pri_binding_heal);
     RegisterSpellScript(spell_pri_circle_of_healing);
+    RegisterSpellScript(spell_pri_clarity_of_will);
+    RegisterSpellScript(spell_pri_dark_archangel);
+    RegisterSpellScript(spell_pri_desperate_prayer);
+    RegisterSpellScript(spell_pri_dispersion);
     RegisterAreaTriggerAI(areatrigger_pri_divine_star);
     RegisterSpellScript(spell_pri_divine_hymn);
+    RegisterSpellScript(spell_pri_driven_to_madness);
     RegisterSpellScript(spell_pri_echo_of_light);
     RegisterSpellScript(spell_pri_enduring_renewal);
     RegisterSpellScript(spell_pri_evangelism);
     RegisterSpellScript(spell_pri_guardian_spirit);
+    RegisterSpellScript(spell_pri_focus_in_the_light);
     RegisterSpellScript(spell_pri_focused_will);
     RegisterSpellScript(spell_pri_void_shift);
     RegisterSpellScript(spell_pri_spirit_shell);
@@ -3101,12 +3854,17 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_holy_word_sanctify);
     RegisterSpellScript(spell_pri_holy_words);
     RegisterAreaTriggerAI(areatrigger_pri_power_word_barrier);
+    RegisterSpellScript(spell_pri_insanity_drain_pause);
     RegisterSpellScript(spell_pri_item_t6_trinket);
     RegisterSpellScript(spell_pri_leap_of_faith);
     RegisterSpellScript(spell_pri_leap_of_faith_effect_trigger);
     RegisterSpellScript(spell_pri_levitate);
     RegisterSpellScript(spell_pri_lights_wrath);
+    RegisterSpellScript(spell_pri_mania);
     RegisterSpellScript(spell_pri_mind_bomb);
+    RegisterSpellScript(spell_pri_mind_flay);
+    RegisterSpellScript(spell_pri_mind_sear_damage);
+    RegisterSpellScript(spell_pri_pain_suppression);
     RegisterSpellScriptWithArgs(spell_pri_penance, "spell_pri_penance", SPELL_PRIEST_PENANCE_CHANNEL_DAMAGE, SPELL_PRIEST_PENANCE_CHANNEL_HEALING);
     RegisterSpellScript(spell_pri_penance_or_dark_reprimand_channeled);
     RegisterSpellScript(spell_pri_phantasm);
@@ -3126,6 +3884,7 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_renew);
     RegisterSpellScript(spell_pri_sanctuary_absorb);
     RegisterSpellScript(spell_pri_sanctuary_trigger);
+    RegisterSpellScript(spell_pri_searing_light);
     RegisterSpellScript(spell_pri_sins_of_the_many);
     RegisterSpellScript(spell_pri_spirit_of_redemption);
     RegisterSpellScript(spell_pri_shadow_covenant);
@@ -3133,6 +3892,7 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_shadow_mend_periodic_damage);
     RegisterSpellScript(spell_pri_shadow_word_death);
     RegisterSpellScript(spell_pri_shadowy_apparitions);
+    RegisterSpellScript(spell_pri_shadowy_insight);
     RegisterSpellScript(spell_pri_void_eruption);
     RegisterSpellScript(spell_pri_voidform);
     RegisterSpellScript(spell_pri_lingering_insanity);
@@ -3142,7 +3902,15 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_t3_4p_bonus);
     RegisterSpellScript(spell_pri_t5_heal_2p_bonus);
     RegisterSpellScript(spell_pri_t10_heal_2p_bonus);
+    RegisterSpellScriptWithArgs(spell_pri_trait_buff_on_cast, "spell_pri_power_of_the_naaru",
+        SPELL_PRIEST_HOLY_WORD_SANCTIFY, SPELL_PRIEST_POWER_OF_THE_NAARU_BUFF);
+    RegisterSpellScriptWithArgs(spell_pri_trait_buff_on_cast, "spell_pri_speed_of_the_pious",
+        SPELL_PRIEST_PENANCE, SPELL_PRIEST_SPEED_OF_THE_PIOUS_BUFF);
+    RegisterSpellScriptWithArgs(spell_pri_trait_buff_on_cast, "spell_pri_vestments_of_discipline",
+        SPELL_PRIEST_FADE, SPELL_PRIEST_VESTMENTS_OF_DISCIPLINE_BUFF);
     RegisterSpellScript(spell_pri_twist_of_fate);
+    RegisterSpellScript(spell_pri_unleash_the_shadows);
+    RegisterSpellScript(spell_pri_void_shield);
     RegisterSpellScript(spell_pri_vampiric_embrace);
     RegisterSpellScript(spell_pri_vampiric_embrace_target);
     RegisterSpellScript(spell_pri_purify);

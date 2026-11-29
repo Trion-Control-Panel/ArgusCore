@@ -22,6 +22,7 @@
 
 #include "ScriptMgr.h"
 #include "Creature.h"
+#include "ObjectAccessor.h"
 #include "PassiveAI.h"
 #include "PetAI.h"
 #include "TemporarySummon.h"
@@ -98,6 +99,12 @@ struct npc_pet_pri_shadowfiend_mindbender : public PetAI
         // Mindbender: its attacks restore mana or generate Insanity (spell_pri_mana_leech in spell_priest.cpp)
         if (me->GetEntry() == NPC_PRIEST_PET_MINDBENDER)
             DoCastSelf(SPELL_PRIEST_MANA_LEECH_PASSIVE, TRIGGERED_FULL_MASK);
+
+        // "Summons a shadowy fiend to attack the target": the summon spells take an enemy target (their dummy effect),
+        // which is what the priest has selected.
+        if (Unit* target = ObjectAccessor::GetUnit(*me, summoner->GetTarget()))
+            if (me->IsValidAttackTarget(target))
+                AttackStart(target);
     }
 };
 
