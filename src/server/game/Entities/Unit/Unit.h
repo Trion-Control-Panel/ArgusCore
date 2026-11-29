@@ -1756,6 +1756,10 @@ class TC_GAME_API Unit : public WorldObject
 
         int32 RewardRage(uint32 baseRage, bool attacker);
 
+        // Damage taken recently, kept in DAMAGE_HISTORY_BUCKET_MS slices. Only recorded for players (Unit::DealDamage).
+        void SaveDamageHistory(uint32 damage);
+        uint32 GetDamageOverLastSeconds(uint32 seconds) const;  // at most DAMAGE_HISTORY_BUCKETS * DAMAGE_HISTORY_BUCKET_MS
+
         virtual float GetFollowAngle() const { return static_cast<float>(M_PI/2); }
 
         void OutDebugInfo() const;
@@ -1970,6 +1974,21 @@ class TC_GAME_API Unit : public WorldObject
         uint32 _lastExtraAttackSpell;
         std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
         ObjectGuid _lastDamagedTargetGuid;
+
+        enum : uint32
+        {
+            DAMAGE_HISTORY_BUCKET_MS = 250,
+            DAMAGE_HISTORY_BUCKETS   = 32
+        };
+
+        struct DamageHistoryEntry
+        {
+            uint32 Bucket = 0;  // game time in ms / DAMAGE_HISTORY_BUCKET_MS
+            uint32 Damage = 0;
+        };
+
+        // allocated on the first recorded hit
+        std::unique_ptr<std::array<DamageHistoryEntry, DAMAGE_HISTORY_BUCKETS>> _damageTakenHistory;
 
         bool m_cleanupDone; // lock made to not add stuff after cleanup before delete
         bool m_duringRemoveFromWorld; // lock made to not add stuff after begining removing from world

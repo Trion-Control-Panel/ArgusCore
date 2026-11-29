@@ -923,9 +923,11 @@ class spell_dru_frenzied_regeneration : public AuraScript
         canBeRecalculated = false;
 
         // Heals for $s2% of the damage taken in the last $s3 sec, but never less than $s4% of maximum health.
-        // The damage taken recently is not recorded anywhere, so only the guaranteed minimum is granted for now.
         Unit* owner = GetUnitOwner();
-        int32 totalHeal = int32(owner->CountPctFromMaxHealth(GetEffectInfo(EFFECT_3).CalcValue(owner)));
+        int32 recentSeconds = std::max(GetEffectInfo(EFFECT_2).CalcValue(owner), 0);
+        uint64 fromDamage = CalculatePct(uint64(owner->GetDamageOverLastSeconds(uint32(recentSeconds))), GetEffectInfo(EFFECT_1).CalcValue(owner));
+        uint64 minimum = owner->CountPctFromMaxHealth(GetEffectInfo(EFFECT_3).CalcValue(owner));
+        int32 totalHeal = int32(std::min<uint64>(std::max(fromDamage, minimum), uint64(std::numeric_limits<int32>::max())));
 
         int32 period = int32(aurEff->GetSpellEffectInfo().ApplyAuraPeriod);
         int32 ticks = period > 0 ? GetSpellInfo()->GetMaxDuration() / period : 0;

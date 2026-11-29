@@ -1188,7 +1188,10 @@ void ApplyLegacyScaling(Unit const* attacker, Unit const* victim, uint32& damage
     else
     {
         if (victim->GetTypeId() == TYPEID_PLAYER)
+        {
             victim->ToPlayer()->UpdateCriteria(CriteriaType::TotalDamageTaken, damageTaken);
+            victim->SaveDamageHistory(damageTaken);
+        }
 
         victim->ModifyHealth(-(int32)damageTaken);
 
@@ -14474,6 +14477,42 @@ int32 Unit::RewardRage(uint32 baseRage, bool attacker)
     addRage *= sWorld->getRate(RATE_POWER_RAGE_INCOME);
 
     return ModifyPower(POWER_RAGE, uint32(addRage * 10), false);
+}
+
+void Unit::SaveDamageHistory(uint32 damage)
+{
+    if (!damage)
+        return;
+
+    if (!_damageTakenHistory)
+        _damageTakenHistory = std::make_unique<std::array<DamageHistoryEntry, DAMAGE_HISTORY_BUCKETS>>();
+
+    uint32 const bucket = GameTime::GetGameTimeMS() / DAMAGE_HISTORY_BUCKET_MS;
+    DamageHistoryEntry& entry = (*_damageTakenHistory)[bucket % DAMAGE_HISTORY_BUCKETS];
+    if (entry.Bucket != bucket)
+    {
+        // the slot still holds a slice that is older than the whole window
+        entry.Bucket = bucket;
+        entry.Damage = 0;
+    }
+
+    entry.Damage += damage;
+}
+
+uint32 Unit::GetDamageOverLastSeconds(uint32 seconds) const
+{
+    if (!_damageTakenHistory)
+        return 0;
+
+    uint32 const currentBucket = GameTime::GetGameTimeMS() / DAMAGE_HISTORY_BUCKET_MS;
+    uint32 const wantedBuckets = std::min<uint32>(seconds * IN_MILLISECONDS / DAMAGE_HISTORY_BUCKET_MS, DAMAGE_HISTORY_BUCKETS);
+
+    uint64 total = 0;
+    for (DamageHistoryEntry const& entry : *_damageTakenHistory)
+        if (entry.Damage && currentBucket - entry.Bucket < wantedBuckets)
+            total += entry.Damage;
+
+    return uint32(std::min<uint64>(total, std::numeric_limits<uint32>::max()));
 }
 
 void Unit::StopAttackFaction(uint32 faction_id, bool bypassPartitionGuard /*= false*/)
