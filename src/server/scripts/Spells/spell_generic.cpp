@@ -5131,7 +5131,8 @@ namespace MajorPlayerHealingCooldownHelpers
 float GetBonusMultiplier(Unit const* unit, uint32 spellId)
 {
     // Note: if caster is not in a raid setting, is in PvP or while in arena combat with 5 or less allied players.
-    if (!unit->GetMap()->IsRaid() || !unit->GetMap()->IsBattleground())
+    // (a map is never a raid and a battleground at once: "!IsRaid() || !IsBattleground()" was always true)
+    if (!unit->GetMap()->IsRaid())
     {
         uint32 bonusSpellId = 0;
         SpellEffIndex effIndex = EFFECT_0;
