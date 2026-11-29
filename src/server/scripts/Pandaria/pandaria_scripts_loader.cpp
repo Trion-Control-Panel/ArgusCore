@@ -30,6 +30,11 @@ void AddSC_boss_striker_gadok();
 void AddSC_boss_commander_rimok();
 void AddSC_boss_raigonn();
 void AddSC_gate_setting_sun();
+// Siege of Niuzao Temple
+void AddSC_instance_siege_of_niuzao_temple();
+void AddSC_boss_vizier_jinbak();
+void AddSC_boss_commander_vojak();
+void AddSC_siege_of_niuzao_temple();
 // Temple of the Jade Serpent
 void AddSC_instance_temple_of_jade_serpent();
 void AddSC_boss_wise_mari();
@@ -68,6 +73,11 @@ void AddPandariaScripts()
     AddSC_boss_commander_rimok();
     AddSC_boss_raigonn();
     AddSC_gate_setting_sun();
+    // Siege of Niuzao Temple
+    AddSC_instance_siege_of_niuzao_temple();
+    AddSC_boss_vizier_jinbak();
+    AddSC_boss_commander_vojak();
+    AddSC_siege_of_niuzao_temple();
     // Temple of the Jade Serpent
     AddSC_instance_temple_of_jade_serpent();
     AddSC_boss_wise_mari();
