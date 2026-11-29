@@ -30,6 +30,13 @@ void AddSC_boss_ook_ook();
 void AddSC_boss_hoptallus();
 void AddSC_boss_yan_zhu();
 void AddSC_stormstout_brewery();
+// Shado-Pan Monastery
+void AddSC_instance_shadopan_monastery();
+void AddSC_boss_gu_cloudstrike();
+void AddSC_boss_master_snowdrift();
+void AddSC_boss_sha_of_violence();
+void AddSC_boss_taran_zhu();
+void AddSC_shadopan_monastery();
 
 // The name of this function should match:
 // void Add${NameOfDirectory}Scripts()
@@ -49,4 +56,11 @@ void AddPandariaScripts()
     AddSC_boss_hoptallus();
     AddSC_boss_yan_zhu();
     AddSC_stormstout_brewery();
+    // Shado-Pan Monastery
+    AddSC_instance_shadopan_monastery();
+    AddSC_boss_gu_cloudstrike();
+    AddSC_boss_master_snowdrift();
+    AddSC_boss_sha_of_violence();
+    AddSC_boss_taran_zhu();
+    AddSC_shadopan_monastery();
 }
