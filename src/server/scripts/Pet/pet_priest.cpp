@@ -32,7 +32,13 @@ enum PriestSpells
     SPELL_PRIEST_ATONEMENT_PASSIVE          = 195178,
     SPELL_PRIEST_DIVINE_IMAGE_SPELL_CHECK   = 405216,
     SPELL_PRIEST_INVOKE_THE_NAARU           = 196687,
-    SPELL_PRIEST_LIGHTWELL_CHARGES          = 59907
+    SPELL_PRIEST_LIGHTWELL_CHARGES          = 59907,
+    SPELL_PRIEST_MANA_LEECH_PASSIVE         = 123050
+};
+
+enum PriestCreatures
+{
+    NPC_PRIEST_PET_MINDBENDER               = 62982
 };
 
 // 198236 - Divine Image
@@ -88,6 +94,10 @@ struct npc_pet_pri_shadowfiend_mindbender : public PetAI
 
         if (summoner->HasAura(SPELL_PRIEST_ATONEMENT))
             DoCastSelf(SPELL_PRIEST_ATONEMENT_PASSIVE, TRIGGERED_FULL_MASK);
+
+        // Mindbender: its attacks restore mana or generate Insanity (spell_pri_mana_leech in spell_priest.cpp)
+        if (me->GetEntry() == NPC_PRIEST_PET_MINDBENDER)
+            DoCastSelf(SPELL_PRIEST_MANA_LEECH_PASSIVE, TRIGGERED_FULL_MASK);
     }
 };
 
