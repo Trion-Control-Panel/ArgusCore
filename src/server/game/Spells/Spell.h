@@ -907,6 +907,7 @@ class TC_GAME_API Spell
         void CallScriptAfterCastHandlers();
         SpellCastResult CallScriptCheckCastHandlers();
         int32 CallScriptCalcCastTimeHandlers(int32 originalCastTime);
+        void CallScriptOnTakePowerHandlers(SpellPowerCost& powerCost);
         bool CallScriptEffectHandlers(SpellEffIndex effIndex, SpellEffectHandleMode mode);
         void CallScriptSuccessfulDispel(SpellEffIndex effIndex);
         void CallScriptBeforeHitHandlers(SpellMissInfo missInfo);

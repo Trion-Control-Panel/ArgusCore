@@ -753,8 +753,7 @@ class spell_warr_enrage_proc : public AuraScript
 // Rage to deal up to ${$sw2*$m4/10} additional damage. [...] If your foe survives, $s5% of the Rage spent
 // is refunded." - EFFECT_3 (10) is both the extra Rage cap and, divided by 10, the extra damage multiplier,
 // EFFECT_4 (30) the refund percentage.
-// There is no power cost hook in this engine, so the extra Rage is taken manually when the cast starts
-// (before the base cost, which the spell still pays the normal way).
+// The extra Rage is added to the spell's own Rage cost when it is taken (SpellScript::OnTakePower).
 // The honor talent override (217955) shares the binding but not the effect layout (its EFFECT_3 is
 // not a DUMMY and its tooltip uses different fields), so it is left to its own spell data.
 class spell_warr_execute : public SpellScript
@@ -769,16 +768,20 @@ class spell_warr_execute : public SpellScript
         return GetSpellInfo()->Id == SPELL_WARRIOR_EXECUTE;
     }
 
-    void TakeExtraRage()
+    // The extra Rage is added to the cost the spell pays, so everything that reads the Rage a cast spent
+    // (Tactician, Anger Management) counts it
+    void OnTakePower(SpellPowerCost& powerCost) override
     {
+        if (powerCost.Power != POWER_RAGE)
+            return;
+
         Unit* caster = GetCaster();
 
         // Power values are stored as 10x the displayed Rage
-        _baseRageCost = GetSpell()->GetPowerTypeCostAmount(POWER_RAGE).value_or(0);
+        _baseRageCost = powerCost.Amount;
         _maxExtraRage = GetEffectInfo(EFFECT_3).CalcValue(caster) * 10;
         _extraRageSpent = std::clamp(caster->GetPower(POWER_RAGE) - _baseRageCost, 0, std::max(_maxExtraRage, 0));
-        if (_extraRageSpent > 0)
-            caster->ModifyPower(POWER_RAGE, -_extraRageSpent);
+        powerCost.Amount += _extraRageSpent;
     }
 
     void HandleDamage()
@@ -804,7 +807,6 @@ class spell_warr_execute : public SpellScript
 
     void Register() override
     {
-        OnCast += SpellCastFn(spell_warr_execute::TakeExtraRage);
         OnHit += SpellHitFn(spell_warr_execute::HandleDamage);
         AfterHit += SpellHitFn(spell_warr_execute::HandleRefund);
     }

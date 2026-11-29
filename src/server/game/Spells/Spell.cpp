@@ -5695,6 +5695,8 @@ void Spell::TakePower()
                 modOwner->ApplySpellMod(m_spellInfo, SpellModOp::PowerCostOnMiss, cost.Amount);
         }
 
+        CallScriptOnTakePowerHandlers(cost);
+
         if (cost.Power == POWER_RUNES)
         {
             TakeRunePower(hit);
@@ -9019,6 +9021,16 @@ void Spell::CallScriptOnPrecastHandler()
     {
         script->_PrepareScriptCall(SPELL_SCRIPT_HOOK_ON_PRECAST);
         script->OnPrecast();
+        script->_FinishScriptCall();
+    }
+}
+
+void Spell::CallScriptOnTakePowerHandlers(SpellPowerCost& powerCost)
+{
+    for (SpellScript* script : m_loadedScripts)
+    {
+        script->_PrepareScriptCall(SPELL_SCRIPT_HOOK_TAKE_POWER);
+        script->OnTakePower(powerCost);
         script->_FinishScriptCall();
     }
 }

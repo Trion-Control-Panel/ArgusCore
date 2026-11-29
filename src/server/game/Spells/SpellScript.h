@@ -51,6 +51,7 @@ class WorldLocation;
 class WorldObject;
 struct SpellDestination;
 struct SpellModifier;
+struct SpellPowerCost;
 struct SpellValue;
 enum Difficulty : uint8;
 enum class ItemContext : uint8;
@@ -283,6 +284,7 @@ enum SpellScriptHookType
     SPELL_SCRIPT_HOOK_CALC_HEALING,
     SPELL_SCRIPT_HOOK_ON_PRECAST,
     SPELL_SCRIPT_HOOK_CALC_CAST_TIME,
+    SPELL_SCRIPT_HOOK_TAKE_POWER,
 };
 
 #define HOOK_SPELL_HIT_START SPELL_SCRIPT_HOOK_EFFECT_HIT
@@ -725,6 +727,12 @@ public:
 
     // example: int32 CalcCastTime(int32 castTime) override { return 1500; }
     virtual int32 CalcCastTime(int32 castTime) { return castTime; }
+
+    // example: void OnTakePower(SpellPowerCost& powerCost) override { if (powerCost.Power == POWER_RAGE) powerCost.Amount += extra; }
+    // Called from Spell::TakePower once for each power the cast pays, right before that power is taken. The amount can be
+    // changed: what is left in powerCost is what is taken and what Spell::GetPowerTypeCostAmount returns afterwards.
+    // Not called when the cast takes no power at all (triggered without cost, item casts, SPELL_ATTR6_DO_NOT_CONSUME_RESOURCES).
+    virtual void OnTakePower(SpellPowerCost& /*powerCost*/) { }
 
     // example: OnEffect**** += SpellEffectFn(class::function, EffectIndexSpecifier, EffectNameSpecifier);
     // where function is void function(SpellEffIndex effIndex)
