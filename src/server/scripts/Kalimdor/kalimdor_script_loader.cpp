@@ -81,6 +81,8 @@ void AddSC_boss_warlord_zonozz();
 void AddSC_boss_yorsahj_the_unsleeping();
 void AddSC_boss_hagara_the_stormbinder();
 void AddSC_boss_ultraxion();
+void AddSC_boss_warmaster_blackhorn();
+void AddSC_boss_spine_of_deathwing();
 void AddSC_dragon_soul();
 // Ragefire Chasm
 void AddSC_boss_adarogg();
@@ -266,6 +268,8 @@ void AddKalimdorScripts()
     AddSC_boss_yorsahj_the_unsleeping();
     AddSC_boss_hagara_the_stormbinder();
     AddSC_boss_ultraxion();
+    AddSC_boss_warmaster_blackhorn();
+    AddSC_boss_spine_of_deathwing();
     AddSC_dragon_soul();
     // Ragefire Chasm
     AddSC_boss_adarogg();

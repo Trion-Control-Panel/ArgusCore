@@ -122,6 +122,14 @@ public:
         {
             InstanceScript::OnCreatureCreate(creature);
 
+            // the Skyfire and Spine encounters summon their own units; the sniffed copies in the world dump would
+            // otherwise stand around before the event and survive a reset
+            if (!creature->IsSummon() && IsEncounterSummonEntry(creature->GetEntry()))
+            {
+                creature->DespawnOrUnsummon(0s, 7_days);
+                return;
+            }
+
             switch (creature->GetEntry())
             {
                 case NPC_SKY_CAPTAIN_SWAYZE:
@@ -159,6 +167,42 @@ public:
 
             if (go->GetEntry() == GO_ALLIANCE_SHIP && GetBossState(BOSS_ULTRAXION) == DONE)
                 go->RemoveFlag(GO_FLAG_DESTROYED);
+
+            // every difficulty's loot chest is spawned for every difficulty: keep only this difficulty's one,
+            // and only make it lootable once its encounter is defeated
+            uint32 bossId = 0;
+            uint32 lootEntry = 0;
+            switch (go->GetEntry())
+            {
+                case GO_GREATER_CACHE_OF_THE_ASPECTS_10N:
+                case GO_GREATER_CACHE_OF_THE_ASPECTS_25N:
+                case GO_GREATER_CACHE_OF_THE_ASPECTS_10H:
+                case GO_GREATER_CACHE_OF_THE_ASPECTS_25H:
+                    bossId = BOSS_SPINE_OF_DEATHWING;
+                    lootEntry = GetLootChestEntry(GO_GREATER_CACHE_OF_THE_ASPECTS_10N);
+                    break;
+                case GO_ELEMENTIUM_FRAGMENT_10N:
+                case GO_ELEMENTIUM_FRAGMENT_25N:
+                case GO_ELEMENTIUM_FRAGMENT_10H:
+                case GO_ELEMENTIUM_FRAGMENT_25H:
+                    bossId = BOSS_MADNESS_OF_DEATHWING;
+                    lootEntry = GetLootChestEntry(GO_ELEMENTIUM_FRAGMENT_10N);
+                    break;
+                default:
+                    return;
+            }
+
+            if (go->GetEntry() != lootEntry)
+            {
+                go->DespawnOrUnsummon(0ms, 7_days);
+                return;
+            }
+
+            _lootChestGUIDs.push_back(go->GetGUID());
+            if (GetBossState(bossId) == DONE)
+                go->RemoveFlag(GO_FLAG_NOT_SELECTABLE);
+            else
+                go->SetFlag(GO_FLAG_NOT_SELECTABLE);
         }
 
         void SetData(uint32 type, uint32 data) override
@@ -200,6 +244,12 @@ public:
                     break;
             }
 
+            if (state == DONE && (type == BOSS_SPINE_OF_DEATHWING || type == BOSS_MADNESS_OF_DEATHWING))
+                for (ObjectGuid const& guid : _lootChestGUIDs)
+                    if (GameObject* chest = instance->GetGameObject(guid))
+                        if ((type == BOSS_SPINE_OF_DEATHWING) == IsSpineChest(chest->GetEntry()))
+                            chest->RemoveFlag(GO_FLAG_NOT_SELECTABLE);
+
             if (state == DONE && !instance->IsHeroic())
                 _heroicFailed = 1;
 
@@ -233,6 +283,59 @@ public:
         }
 
     private:
+        static bool IsEncounterSummonEntry(uint32 entry)
+        {
+            switch (entry)
+            {
+                // Warmaster Blackhorn
+                case NPC_BLACKHORN:
+                case NPC_GORIONA:
+                case NPC_SKYFIRE:
+                case NPC_TWILIGHT_ASSAULT_DRAKE_1:
+                case NPC_TWILIGHT_ASSAULT_DRAKE_2:
+                case NPC_TWILIGHT_ELITE_DREADBLADE:
+                case NPC_TWILIGHT_ELITE_SLAYER:
+                case NPC_TWILIGHT_INFILTRATOR:
+                case NPC_TWILIGHT_SAPPER:
+                case NPC_TWILIGHT_FLAMES:
+                case NPC_MASSIVE_EXPLOSION:
+                // Spine of Deathwing
+                case NPC_SPINE_OF_DEATHWING:
+                case NPC_SPINE_SPAWNER:
+                case NPC_SPINE_CORRUPTED_BLOOD:
+                case NPC_SPINE_HIDEOUS_AMALGAMATION:
+                case NPC_SPINE_CORRUPTION:
+                case NPC_SPINE_BURNING_TENDONS_LEFT:
+                case NPC_SPINE_BURNING_TENDONS_RIGHT:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        static bool IsSpineChest(uint32 entry)
+        {
+            return entry >= GO_GREATER_CACHE_OF_THE_ASPECTS_10N && entry <= GO_GREATER_CACHE_OF_THE_ASPECTS_25H;
+        }
+
+        // the chests are ordered 10 normal, 25 normal, 10 heroic, 25 heroic; LFR has none
+        uint32 GetLootChestEntry(uint32 firstEntry) const
+        {
+            switch (instance->GetDifficultyID())
+            {
+                case DIFFICULTY_10_N:
+                    return firstEntry;
+                case DIFFICULTY_25_N:
+                    return firstEntry + 1;
+                case DIFFICULTY_10_HC:
+                    return firstEntry + 2;
+                case DIFFICULTY_25_HC:
+                    return firstEntry + 3;
+                default:
+                    return 0;
+            }
+        }
+
         static void UpdateTeleporterVisual(Creature* teleporter, bool disabled)
         {
             teleporter->RemoveAurasDueToSpell(disabled ? SPELL_TELEPORT_VISUAL_ACTIVE : SPELL_TELEPORT_VISUAL_DISABLED);
@@ -297,6 +400,7 @@ public:
         PersistentInstanceScriptValue<uint32> _hagaraEvent;
         PersistentInstanceScriptValue<uint32> _heroicFailed;
         GuidVector _teleporterGUIDs;
+        GuidVector _lootChestGUIDs;
         uint32 _playerCheckTimer;
         uint32 _siegeTimer;
     };
