@@ -1650,6 +1650,10 @@ void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, boo
         target->RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags::StealthOrInvis);
     }
 
+    // Elusiveness (21009) changes the run speed while stealthed
+    if ((mode & AURA_EFFECT_HANDLE_REAL) && target->HasAura(21009))
+        target->UpdateSpeed(MOVE_RUN);
+
     if (target->IsInWorld())
         target->UpdateObjectVisibility();
 }

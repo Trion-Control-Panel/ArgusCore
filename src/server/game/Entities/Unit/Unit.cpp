@@ -9724,6 +9724,11 @@ void Unit::UpdateSpeed(UnitMoveType mtype)
     if (main_speed_mod)
         AddPct(speed, main_speed_mod);
 
+    // Elusiveness (Night Elf racial, a dummy aura): "Increases your speed while Stealth / Prowl is active by $s1%"
+    if (mtype == MOVE_RUN && HasAuraType(SPELL_AURA_MOD_STEALTH))
+        if (AuraEffect const* elusiveness = GetAuraEffect(21009, EFFECT_0))
+            AddPct(speed, elusiveness->GetAmount());
+
     switch (mtype)
     {
         case MOVE_RUN:
