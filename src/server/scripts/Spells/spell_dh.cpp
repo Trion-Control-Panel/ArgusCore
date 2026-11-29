@@ -26,6 +26,7 @@
 #include "CellImpl.h"
 #include "Containers.h"
 #include "DB2Stores.h"
+#include "GameTime.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "ObjectAccessor.h"
@@ -243,6 +244,34 @@ enum DemonHunterSpells
     SPELL_DH_SOUL_FRAGMENT_VENGEANCE_NORMAL     = 203795,
     SPELL_DH_SOUL_FRAGMENT_VENGEANCE_DEMON      = 204062,
     SPELL_DH_SOUL_FRAGMENT_VENGEANCE_LESSER     = 204255,
+
+    SPELL_DH_AWAKEN_THE_DEMON_WITHIN            = 205598,
+    SPELL_DH_BALANCED_BLADES                    = 201470,
+    SPELL_DH_BLIND_FURY                         = 203550,
+    SPELL_DH_CHAOTIC_ONSLAUGHT                  = 238117,
+    SPELL_DH_CONSUME_MAGIC_ENERGIZE             = 218903,
+    SPELL_DH_CONSUME_SOUL_VENGEANCE_DEMON_HEAL  = 208015,
+    SPELL_DH_DECEIVERS_FURY_ENERGIZE            = 202120,
+    SPELL_DH_ERUPTING_SOULS                     = 238082,
+    SPELL_DH_ERUPTING_SOULS_DAMAGE              = 243160,
+    SPELL_DH_FALLOUT                            = 227174,
+    SPELL_DH_FEAST_ON_THE_SOULS                 = 201468,
+    SPELL_DH_FIERY_DEMISE                       = 212817,
+    SPELL_DH_FIERY_DEMISE_DEBUFF                = 212818,
+    SPELL_DH_FRAILTY_SPIRIT_BOMB                = 247456,
+    SPELL_DH_FURY_OF_THE_ILLIDARI               = 201467,
+    SPELL_DH_FURY_OF_THE_ILLIDARI_MH            = 201628,
+    SPELL_DH_FURY_OF_THE_ILLIDARI_OH            = 201789,
+    SPELL_DH_GLIMPSE                            = 203468,
+    SPELL_DH_IMMOLATION_AURA_INITIAL_DAMAGE     = 187727,
+    SPELL_DH_OVERWHELMING_POWER                 = 201464,
+    SPELL_DH_PAINBRINGER                        = 207387,
+    SPELL_DH_PAINBRINGER_BUFF                   = 212988,
+    SPELL_DH_RAGE_OF_THE_ILLIDARI               = 201472,
+    SPELL_DH_RAGE_OF_THE_ILLIDARI_DAMAGE        = 217070,
+    SPELL_DH_SHATTER_THE_SOULS                  = 212827,
+    SPELL_DH_SOLITUDE_BUFF                      = 211510,
+    SPELL_DH_SOUL_CARVER_OH                     = 214743,
 };
 
 enum DemonHunterSpellCategories
@@ -251,36 +280,169 @@ enum DemonHunterSpellCategories
     SPELL_CATEGORY_DH_BLADE_DANCE   = 1640
 };
 
+enum DemonHunterMisc
+{
+    DATA_DH_FURY_OF_THE_ILLIDARI_DAMAGE = 1
+};
+
+namespace
+{
+// The spell that consumes the Soul Fragment created by the given area trigger spell. Every one of the six
+// fragment kinds has its own missile, which triggers the heal:
+// - Havoc: 228540 -> 178963 (fragment of a kill, "healing you for $178963s1% of maximum health"),
+//   228542 -> 228532 (Lesser Soul Fragment), 228556 -> 202644 (fragment of a Demon);
+// - Vengeance: 210047 -> 210042 (fragment of a kill), 208014 -> 203794 (Lesser Soul Fragment),
+//   210050 -> 208015 -> 210042 (fragment of a Demon).
+uint32 GetConsumeSoulSpell(uint32 fragmentSpellId)
+{
+    switch (fragmentSpellId)
+    {
+        case SPELL_DH_SOUL_FRAGMENT_HAVOC_NORMAL:     return SPELL_DH_CONSUME_SOUL_HAVOC_SHATTERED;
+        case SPELL_DH_SOUL_FRAGMENT_HAVOC_DEMON:      return SPELL_DH_CONSUME_SOUL_HAVOC_DEMON;
+        case SPELL_DH_SOUL_FRAGMENT_HAVOC_LESSER:     return SPELL_DH_CONSUME_SOUL_HAVOC;
+        case SPELL_DH_SOUL_FRAGMENT_VENGEANCE_NORMAL: return SPELL_DH_CONSUME_SOUL_VENGEANCE_SHATTERED;
+        case SPELL_DH_SOUL_FRAGMENT_VENGEANCE_DEMON:  return SPELL_DH_CONSUME_SOUL_VENGEANCE_DEMON;
+        case SPELL_DH_SOUL_FRAGMENT_VENGEANCE_LESSER: return SPELL_DH_CONSUME_SOUL_VENGEANCE;
+        default:
+            return 0;
+    }
+}
+
+// Makes the owner consume one of his Soul Fragments, the same way walking into it does.
+bool ConsumeSoulFragment(Unit* owner, AreaTrigger* fragment)
+{
+    // already consumed, waiting to be removed
+    if (fragment->GetDuration() == 0)
+        return false;
+
+    uint32 consumeSpellId = GetConsumeSoulSpell(fragment->GetSpellId());
+    if (!consumeSpellId)
+        return false;
+
+    owner->CastSpell(owner, consumeSpellId, true);
+    fragment->SetDuration(0);
+    return true;
+}
+
+std::vector<AreaTrigger*> GetSoulFragmentsInRange(Unit const* owner, float range)
+{
+    std::vector<AreaTrigger*> fragments;
+    for (uint32 fragmentSpellId : { SPELL_DH_SOUL_FRAGMENT_HAVOC_NORMAL, SPELL_DH_SOUL_FRAGMENT_HAVOC_DEMON, SPELL_DH_SOUL_FRAGMENT_HAVOC_LESSER,
+        SPELL_DH_SOUL_FRAGMENT_VENGEANCE_NORMAL, SPELL_DH_SOUL_FRAGMENT_VENGEANCE_DEMON, SPELL_DH_SOUL_FRAGMENT_VENGEANCE_LESSER })
+        for (AreaTrigger* fragment : owner->GetAreaTriggers(fragmentSpellId))
+            if (fragment->GetDuration() != 0 && owner->GetDistance(fragment) <= range)
+                fragments.push_back(fragment);
+
+    return fragments;
+}
+
+// "Consumes all Soul Fragments within X yds" (Soul Cleave, Soul Barrier, Spirit Bomb). Returns how many were consumed.
+uint32 ConsumeSoulFragmentsInRange(Unit* owner, float range)
+{
+    uint32 consumed = 0;
+    for (AreaTrigger* fragment : GetSoulFragmentsInRange(owner, range))
+        if (ConsumeSoulFragment(owner, fragment))
+            ++consumed;
+
+    return consumed;
+}
+
+// Flaming Soul (238118): damage of Soul Carver and Immolation Aura extends the caster's Fiery Brand on the target hit.
+void ExtendFieryBrand(Unit const* caster, Unit* target)
+{
+    AuraEffect const* flamingSoul = caster->GetAuraEffect(SPELL_DH_FLAMING_SOUL, EFFECT_0);
+    if (!flamingSoul)
+        return;
+
+    for (uint32 brandSpellId : { SPELL_DH_FIERY_BRAND_DEBUFF_RANK_1, SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2, SPELL_DH_FIERY_DEMISE_DEBUFF })
+    {
+        if (Aura* brand = target->GetAura(brandSpellId, caster->GetGUID()))
+        {
+            int32 duration = brand->GetDuration() + flamingSoul->GetAmount();
+            if (duration > brand->GetMaxDuration())
+                brand->SetMaxDuration(duration);
+            brand->SetDuration(duration);
+        }
+    }
+}
+}
+
 // 201427 - Annihilation
-// Metamorphosis (Havoc) form's replacement for Chaos Strike - splits into separate mainhand/
-// offhand trigger casts.
+// Metamorphosis (Havoc) form's replacement for Chaos Strike. Unlike Chaos Strike, its two
+// trigger effects (EFFECT_1 main hand 227518, EFFECT_2 off hand 201428 after EffectMiscValue ms)
+// target the caster, so the engine would cast both strikes at the Demon Hunter himself. They are
+// redirected to the enemy the spell was cast on, keeping the off hand delay.
 class spell_dh_annihilation : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_ANNIHILATION, SPELL_DH_ANNIHILATION_MH, SPELL_DH_ANNIHILATION_OH });
+        return ValidateSpellInfo({ SPELL_DH_ANNIHILATION_MH, SPELL_DH_ANNIHILATION_OH });
     }
 
-    void HandleMainhand(SpellEffIndex /*effIndex*/)
+    void HandleStrike(SpellEffIndex effIndex)
     {
-        Unit* caster = GetCaster();
-        Unit* target = GetExplTargetUnit();
-        if (caster && target)
-            caster->CastSpell(target, SPELL_DH_ANNIHILATION_MH, true);
-    }
+        PreventHitDefaultEffect(effIndex);
 
-    void HandleOffhand(SpellEffIndex /*effIndex*/)
-    {
         Unit* caster = GetCaster();
         Unit* target = GetExplTargetUnit();
-        if (caster && target)
-            caster->CastSpell(target, SPELL_DH_ANNIHILATION_OH, true);
+        if (!target)
+            return;
+
+        caster->m_Events.AddEventAtOffset([caster, targetGuid = target->GetGUID(), spellId = GetEffectInfo(effIndex).TriggerSpell]()
+        {
+            if (Unit* strikeTarget = ObjectAccessor::GetUnit(*caster, targetGuid))
+                caster->CastSpell(strikeTarget, spellId, TRIGGERED_FULL_MASK);
+        }, Milliseconds(GetEffectInfo(effIndex).MiscValue));
     }
 
     void Register() override
     {
-        OnEffectHit += SpellEffectFn(spell_dh_annihilation::HandleMainhand, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
-        OnEffectHit += SpellEffectFn(spell_dh_annihilation::HandleOffhand, EFFECT_2, SPELL_EFFECT_TRIGGER_SPELL);
+        OnEffectLaunchTarget += SpellEffectFn(spell_dh_annihilation::HandleStrike, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+        OnEffectLaunchTarget += SpellEffectFn(spell_dh_annihilation::HandleStrike, EFFECT_2, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+
+// 162794 - Chaos Strike
+// 201427 - Annihilation
+// Chaotic Onslaught (238117, artifact trait): EFFECT_0 % chance to slash an additional time. The extra
+// slash repeats both strikes of the spell after the regular ones; it does not roll again.
+class spell_dh_chaotic_onslaught : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } })
+            && spellInfo->GetEffect(EFFECT_1).IsEffect(SPELL_EFFECT_TRIGGER_SPELL)
+            && spellInfo->GetEffect(EFFECT_2).IsEffect(SPELL_EFFECT_TRIGGER_SPELL);
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->HasAuraEffect(SPELL_DH_CHAOTIC_ONSLAUGHT, EFFECT_0);
+    }
+
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetExplTargetUnit();
+        AuraEffect const* chaoticOnslaught = caster->GetAuraEffect(SPELL_DH_CHAOTIC_ONSLAUGHT, EFFECT_0);
+        if (!target || !chaoticOnslaught || !roll_chance_i(chaoticOnslaught->GetAmount()))
+            return;
+
+        // one more main hand / off hand pair, spaced like the regular one
+        Milliseconds extraSlashDelay = Milliseconds(GetEffectInfo(EFFECT_2).MiscValue) * 2;
+        for (SpellEffIndex effIndex : { EFFECT_1, EFFECT_2 })
+        {
+            caster->m_Events.AddEventAtOffset([caster, targetGuid = target->GetGUID(), spellId = GetEffectInfo(effIndex).TriggerSpell]()
+            {
+                if (Unit* strikeTarget = ObjectAccessor::GetUnit(*caster, targetGuid))
+                    caster->CastSpell(strikeTarget, spellId, TRIGGERED_FULL_MASK);
+            }, extraSlashDelay + Milliseconds(GetEffectInfo(effIndex).MiscValue));
+        }
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dh_chaotic_onslaught::HandleAfterCast);
     }
 };
 
@@ -542,19 +704,20 @@ public:
     explicit spell_dh_demonic(uint32 transformSpellId) : _transformSpellId(transformSpellId) { }
 };
 
-// Demonic Infusion
-// Directly grants Demon Spikes.
+// 236189 - Demonic Infusion
+// "Instantly activate and then refill your charges of Demon Spikes."
 class spell_dh_demonic_infusion : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_DEMON_SPIKES });
+        return ValidateSpellInfo({ SPELL_DH_DEMON_SPIKES, SPELL_DH_DEMON_SPIKES_TRIGGER });
     }
 
     void HandleOnHit(SpellEffIndex /*effIndex*/)
     {
-        if (Unit* caster = GetCaster())
-            caster->AddAura(SPELL_DH_DEMON_SPIKES, caster);
+        Unit* caster = GetCaster();
+        caster->AddAura(SPELL_DH_DEMON_SPIKES, caster);
+        caster->GetSpellHistory()->ResetCharges(sSpellMgr->AssertSpellInfo(SPELL_DH_DEMON_SPIKES_TRIGGER, DIFFICULTY_NONE)->ChargeCategoryId);
     }
 
     void Register() override
@@ -606,9 +769,70 @@ class spell_dh_demon_spikes_buff : public AuraScript
         amount -= int32(std::round(caster->GetFloatValue(PLAYER_MASTERY) * coefficient));
     }
 
+    // Jagged Spikes (Honor Talent): its reflect aura (208796) lasts as long as Demon Spikes does
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        if (target->HasAura(SPELL_DH_JAGGED_SPIKES))
+            target->CastSpell(target, SPELL_DH_JAGGED_SPIKES_PROC, TRIGGERED_FULL_MASK);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_DH_JAGGED_SPIKES_PROC);
+    }
+
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dh_demon_spikes_buff::CalcAmount, EFFECT_1, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN);
+        AfterEffectApply += AuraEffectApplyFn(spell_dh_demon_spikes_buff::HandleApply,
+            EFFECT_1, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dh_demon_spikes_buff::HandleRemove,
+            EFFECT_1, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 208796 - Jagged Spikes (Honor Talent, active while Demon Spikes is)
+// Melee attacks against the Demon Hunter deal EFFECT_0 % of the talent (205627) of the damage taken
+// back to the attacker as Physical damage (208790).
+class spell_dh_jagged_spikes : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_JAGGED_SPIKES_DMG })
+            && ValidateSpellEffect({ { SPELL_DH_JAGGED_SPIKES, EFFECT_0 } });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || !damageInfo->GetDamage() || !damageInfo->GetAttacker() || damageInfo->GetAttacker() == GetTarget())
+            return false;
+
+        if (eventInfo.GetTypeMask() & (PROC_FLAG_TAKE_MELEE_SWING | PROC_FLAG_TAKE_MELEE_ABILITY))
+            return true;
+
+        return false;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* target = GetTarget();
+        AuraEffect const* jaggedSpikes = target->GetAuraEffect(SPELL_DH_JAGGED_SPIKES, EFFECT_0);
+        if (!jaggedSpikes)
+            return;
+
+        int32 damage = int32(CalculatePct(eventInfo.GetDamageInfo()->GetDamage(), jaggedSpikes->GetAmount()));
+        target->CastSpell(eventInfo.GetDamageInfo()->GetAttacker(), SPELL_DH_JAGGED_SPIKES_DMG,
+            CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringAura(aurEff).AddSpellBP0(damage));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_dh_jagged_spikes::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_dh_jagged_spikes::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
@@ -639,13 +863,14 @@ class spell_dh_demon_blades : public AuraScript
 
 // 198813 - Vengeful Retreat
 // If the Momentum talent is known, grants its damage buff; with Rushing Vault (Honor Talent)
-// restores a charge of Fel Rush. Neither depends on hitting an enemy, so both run once per cast
-// (198813 is triggered by every Vengeful Retreat) instead of once per enemy snared.
+// restores a charge of Fel Rush; with Glimpse (Honor Talent) grants a short Blur. None of them
+// depends on hitting an enemy, so they run once per cast (198813 is triggered by every Vengeful
+// Retreat) instead of once per enemy snared.
 class spell_dh_vengeful_retreat : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_MOMENTUM_TALENT, SPELL_DH_MOMENTUM, SPELL_DH_RUSHING_VAULT, SPELL_DH_FEL_RUSH });
+        return ValidateSpellInfo({ SPELL_DH_MOMENTUM_TALENT, SPELL_DH_MOMENTUM, SPELL_DH_RUSHING_VAULT, SPELL_DH_FEL_RUSH, SPELL_DH_BLUR });
     }
 
     void HandleAfterCast()
@@ -659,6 +884,13 @@ class spell_dh_vengeful_retreat : public SpellScript
 
         if (caster->HasAura(SPELL_DH_RUSHING_VAULT))
             caster->GetSpellHistory()->RestoreCharge(sSpellMgr->AssertSpellInfo(SPELL_DH_FEL_RUSH, DIFFICULTY_NONE)->ChargeCategoryId);
+
+        // Glimpse (Honor Talent): Blur for EFFECT_0 ms after Vengeful Retreat
+        if (AuraEffect const* glimpse = caster->GetAuraEffect(SPELL_DH_GLIMPSE, EFFECT_0))
+            caster->CastSpell(caster, SPELL_DH_BLUR, CastSpellExtraArgsInit{
+                .TriggerFlags = TRIGGERED_FULL_MASK,
+                .SpellValueOverrides = { { SPELLVALUE_DURATION, glimpse->GetAmount() } }
+            });
     }
 
     void Register() override
@@ -718,14 +950,43 @@ class spell_dh_eye_beam : public AuraScript
 
     void HandleEffectPeriodic(AuraEffect const* aurEff)
     {
+        // EFFECT_0 names no spell to trigger
+        PreventDefaultAction();
+
         GetTarget()->CastSpell(GetTarget(), SPELL_DH_EYE_BEAM_DAMAGE,
             CastSpellExtraArgs(TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR)
             .SetTriggeringAura(aurEff));
     }
 
+    // Blind Fury (203550): "Eye Beam generates ${$s3/5} Fury every sec". Its EFFECT_2 holds the amount
+    // (175 per 5 sec) for Eye Beam's own power regeneration effect, which is 0 without the talent. It is
+    // a dummy and not a spell modifier, so it has to be handed over.
+    void CalcFuryRegen(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit const* caster = GetCaster())
+            if (AuraEffect const* blindFury = caster->GetAuraEffect(SPELL_DH_BLIND_FURY, EFFECT_2))
+                amount = blindFury->GetAmount();
+    }
+
     void Register() override
     {
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_dh_eye_beam::HandleEffectPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dh_eye_beam::CalcFuryRegen, EFFECT_3, SPELL_AURA_MOD_POWER_REGEN);
+    }
+};
+
+// 198030 - Eye Beam (damage)
+// "Eye Beam always critically strikes."
+class spell_dh_eye_beam_damage : public SpellScript
+{
+    void CalcCritChance(Unit const* /*victim*/, float& critChance)
+    {
+        critChance = 100.0f;
+    }
+
+    void Register() override
+    {
+        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_dh_eye_beam_damage::CalcCritChance);
     }
 };
 
@@ -1432,7 +1693,8 @@ class spell_dh_fiery_brand : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_FIERY_BRAND_DEBUFF_RANK_1, SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2, SPELL_DH_BURNING_ALIVE });
+        return ValidateSpellInfo({ SPELL_DH_FIERY_BRAND_DEBUFF_RANK_1, SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2, SPELL_DH_BURNING_ALIVE,
+            SPELL_DH_FIERY_DEMISE_DEBUFF });
     }
 
     void HandleDamage(SpellEffIndex /*effIndex*/) const
@@ -1450,6 +1712,25 @@ class spell_dh_fiery_brand : public SpellScript
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
             .TriggeringSpell = GetSpell()
         });
+
+        // Fiery Demise (artifact trait): the brand also raises the Fire damage its caster deals to the
+        // target, by the trait's EFFECT_0 %, for as long as the brand itself lasts
+        if (AuraEffect const* fieryDemise = caster->GetAuraEffect(SPELL_DH_FIERY_DEMISE, EFFECT_0))
+        {
+            caster->CastSpell(GetHitUnit(), SPELL_DH_FIERY_DEMISE_DEBUFF, CastSpellExtraArgsInit{
+                .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+                .TriggeringSpell = GetSpell(),
+                .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, fieryDemise->GetAmount() } }
+            });
+
+            Aura const* brand = GetHitUnit()->GetAura(brandSpellId, caster->GetGUID());
+            Aura* demise = GetHitUnit()->GetAura(SPELL_DH_FIERY_DEMISE_DEBUFF, caster->GetGUID());
+            if (brand && demise && brand->GetDuration() > 0)
+            {
+                demise->SetMaxDuration(brand->GetMaxDuration());
+                demise->SetDuration(brand->GetDuration());
+            }
+        }
     }
 
     void Register() override
@@ -1651,30 +1932,119 @@ class spell_dh_fel_barrage_proc : public AuraScript
     }
 };
 
-// 178963, 203794, 228532 - Consume Soul (Vengeance)
-// A second, independent script bound to the same spell ids as spell_dh_consume_soul above
-// (which gates the Fury/Pain refund behind Demonic Appetite) - this adds two unrelated
-// interactions: granting Gluttony's buff if talented, and boosting Soul Barrier's absorb amount
-// if the shield is currently up.
+// 203794, 210042 - Consume Soul (Vengeance: Lesser Soul Fragment / Soul Fragment), also bound to 208015
+// Everything that happens "each time you consume a Soul Fragment" for Vengeance. 208015 (fragment of a
+// Demon) only triggers 210042 and its damage buff, so it is skipped here to count the fragment once.
 class spell_dh_consume_soul_vengeance : public SpellScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_GLUTTONY_BUFF, SPELL_DH_PAINBRINGER_BUFF, SPELL_DH_DEMON_SPIKES_TRIGGER,
+                SPELL_DH_METAMORPHOSIS_VENGEANCE_TRANSFORM })
+            && ValidateSpellEffect({ { SPELL_DH_SOUL_BARRIER, EFFECT_1 }, { SPELL_DH_FUELED_BY_PAIN_TALENT, EFFECT_1 } });
+    }
+
+    // Fueled by Pain (213017, artifact trait): "You have a chance to activate Metamorphosis for $s2 sec
+    // each time you consume a Soul Fragment." The chance is the trait's own real PPM rate (SpellProcsPerMinute);
+    // nothing in its proc data ties it to the consume spells, so the roll is made here.
+    static void RollFueledByPain(Unit* caster)
+    {
+        Aura* fueledByPain = caster->GetAura(SPELL_DH_FUELED_BY_PAIN_TALENT);
+        if (!fueledByPain)
+            return;
+
+        TimePoint now = GameTime::Now();
+        bool activated = roll_chance_f(fueledByPain->CalcPPMProcChance(caster));
+        fueledByPain->SetLastProcAttemptTime(now);
+        if (!activated)
+            return;
+
+        fueledByPain->SetLastProcSuccessTime(now);
+
+        AuraEffect const* seconds = fueledByPain->GetEffect(EFFECT_1);
+        if (!seconds)
+            return;
+
+        int32 duration = seconds->GetAmount() * IN_MILLISECONDS;
+        if (Aura* metamorphosis = caster->GetAura(SPELL_DH_METAMORPHOSIS_VENGEANCE_TRANSFORM))
+        {
+            // already transformed: the granted time is added
+            duration += metamorphosis->GetDuration();
+            if (duration > metamorphosis->GetMaxDuration())
+                metamorphosis->SetMaxDuration(duration);
+            metamorphosis->SetDuration(duration);
+            return;
+        }
+
+        // Lingering Ordeal lengthens Metamorphosis through a duration modifier, which a fixed duration skips
+        if (AuraEffect const* lingeringOrdeal = caster->GetAuraEffect(SPELL_DH_FUELED_BY_PAIN_LINGERING_ORDEAL, EFFECT_0))
+            duration += lingeringOrdeal->GetAmount();
+
+        caster->CastSpell(caster, SPELL_DH_METAMORPHOSIS_VENGEANCE_TRANSFORM, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .SpellValueOverrides = { { SPELLVALUE_DURATION, duration } }
+        });
+    }
+
     void HandleCast()
     {
-        Unit* caster = GetCaster();
-        if (!caster)
+        if (GetSpellInfo()->Id == SPELL_DH_CONSUME_SOUL_VENGEANCE_DEMON_HEAL)
             return;
+
+        Unit* caster = GetCaster();
 
         if (caster->HasAura(SPELL_DH_GLUTTONY))
             caster->CastSpell(caster, SPELL_DH_GLUTTONY_BUFF, true);
 
+        // Soul Barrier: "Consuming a Soul Fragment adds ${$s2/100*$AP} to the shield" (EFFECT_1, 2.5 x AP)
         if (Aura* soulBarrier = caster->GetAura(SPELL_DH_SOUL_BARRIER))
-            if (AuraEffect* aurEff = soulBarrier->GetEffect(EFFECT_0))
-                aurEff->SetAmount(aurEff->GetAmount() + int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * 2.5f));
+            if (AuraEffect* absorb = soulBarrier->GetEffect(EFFECT_0))
+                absorb->ChangeAmount(absorb->GetAmount()
+                    + int32(soulBarrier->GetSpellInfo()->GetEffect(EFFECT_1).BonusCoefficientFromAP * caster->GetTotalAttackPowerValue(BASE_ATTACK)));
+
+        // Feed the Demon: "reduces the remaining cooldown of Demon Spikes by 1 sec"
+        if (caster->HasAura(SPELL_DH_FEED_THE_DEMON))
+            caster->GetSpellHistory()->ModifyChargeRecoveryTime(
+                sSpellMgr->AssertSpellInfo(SPELL_DH_DEMON_SPIKES_TRIGGER, DIFFICULTY_NONE)->ChargeCategoryId, -1s);
+
+        // Painbringer (artifact trait): stacking damage reduction per fragment
+        if (caster->HasAura(SPELL_DH_PAINBRINGER))
+            caster->CastSpell(caster, SPELL_DH_PAINBRINGER_BUFF, TRIGGERED_FULL_MASK);
+
+        RollFueledByPain(caster);
     }
 
     void Register() override
     {
         OnCast += SpellCastFn(spell_dh_consume_soul_vengeance::HandleCast);
+    }
+};
+
+// 178963, 228532, 202644 - Consume Soul (Havoc: Soul Fragment / Lesser Soul Fragment / fragment of a Demon)
+// Feast on the Souls (201468, artifact trait): consuming a Soul Fragment reduces the remaining cooldown of
+// Eye Beam and Chaos Nova by EFFECT_0 ms.
+class spell_dh_consume_soul_havoc : public SpellScript
+{
+    bool Load() override
+    {
+        return GetCaster()->HasAuraEffect(SPELL_DH_FEAST_ON_THE_SOULS, EFFECT_0);
+    }
+
+    void HandleCast()
+    {
+        Unit* caster = GetCaster();
+        AuraEffect const* feastOnTheSouls = caster->GetAuraEffect(SPELL_DH_FEAST_ON_THE_SOULS, EFFECT_0);
+        if (!feastOnTheSouls)
+            return;
+
+        Milliseconds reduction = Milliseconds(feastOnTheSouls->GetAmount());
+        caster->GetSpellHistory()->ModifyCooldown(SPELL_DH_EYE_BEAM, -reduction);
+        caster->GetSpellHistory()->ModifyCooldown(SPELL_DH_CHAOS_NOVA, -reduction);
+    }
+
+    void Register() override
+    {
+        OnCast += SpellCastFn(spell_dh_consume_soul_havoc::HandleCast);
     }
 };
 
@@ -1713,23 +2083,53 @@ class spell_dh_burning_alive : public SpellScript
 };
 
 // 227225 - Soul Barrier
-// The absorb shield scales with attack power by EFFECT_0's own coefficient (22.5).
-// NOTE: the reference also has this spell consume nearby Soul Fragment AreaTriggers for a bonus
-// effect, using the same hardcoded-AreaTrigger-entry-id/old fragment-consumption approach
-// already found and deferred for Soul Cleave (see that fix's writeup) - not ported here for the
-// same reason: it's a broader missing system, not something specific to this ability.
+// - the absorb shield scales with attack power by EFFECT_0's own coefficient (22.5);
+// - "Consumes all Soul Fragments within $s4 yds" (EFFECT_3), each adding to the shield (see
+//   spell_dh_consume_soul_vengeance);
+// - "Soul Barrier's absorption cannot be reduced below ${$s3/100*$AP}" (EFFECT_2, 3 x AP): the shield
+//   never drops under that amount while the aura lasts.
 class spell_dh_soul_barrier : public AuraScript
 {
-    void CalcAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    bool Validate(SpellInfo const* spellInfo) override
     {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_3 } });
+    }
+
+    void CalcAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
+    {
+        // the amount changes with fragments and damage, periodic recalculation must not reset it
+        canBeRecalculated = false;
+
         Player* player = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
         if (player)
             amount = int32(GetEffectInfo(EFFECT_0).BonusCoefficientFromAP * player->GetTotalAttackPowerValue(BASE_ATTACK));
     }
 
+    void ConsumeFragments(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        ConsumeSoulFragmentsInRange(target, float(GetEffectInfo(EFFECT_3).CalcValue(target)));
+    }
+
+    void HandleAbsorb(AuraEffect* aurEff, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        Unit* target = GetTarget();
+
+        // done by hand, the default handling would remove the aura once the shield is used up
+        PreventDefaultAction();
+
+        absorbAmount = std::min(absorbAmount, dmgInfo.GetDamage());
+        dmgInfo.AbsorbDamage(absorbAmount);
+
+        int32 minimum = int32(GetEffectInfo(EFFECT_2).BonusCoefficientFromAP * target->GetTotalAttackPowerValue(BASE_ATTACK));
+        aurEff->ChangeAmount(std::max(aurEff->GetAmount() - int32(absorbAmount), minimum));
+    }
+
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dh_soul_barrier::CalcAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        AfterEffectApply += AuraEffectApplyFn(spell_dh_soul_barrier::ConsumeFragments, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_dh_soul_barrier::HandleAbsorb, EFFECT_0);
     }
 };
 
@@ -1831,6 +2231,10 @@ class spell_dh_blade_dance_damage : public SpellScript
         if (AuraEffect const* aurEff = GetCaster()->GetAuraEffect(SPELL_DH_FIRST_BLOOD, EFFECT_0))
             if (GetHitUnit()->GetGUID() == GetCaster()->GetTarget())
                 AddPct(damage, aurEff->GetAmount());
+
+        // Balanced Blades (artifact trait): EFFECT_0 % more damage for each target within the radius
+        if (AuraEffect const* balancedBlades = GetCaster()->GetAuraEffect(SPELL_DH_BALANCED_BLADES, EFFECT_0))
+            AddPct(damage, balancedBlades->GetAmount() * int32(GetUnitTargetCountForEffect(EFFECT_1)));
 
         SetHitDamage(damage);
     }
@@ -2226,7 +2630,8 @@ class spell_dh_fel_lance : public SpellScript
 };
 
 // 206650 - Eye of Leotheras (Honor Talent)
-// Damages the target for a percentage of their max HP and refreshes the Eye of Leotheras mark.
+// Damages the target for a percentage of their max HP ("$206650m1% of their health": this spell's own
+// EFFECT_0, not the mark's) and refreshes the Eye of Leotheras mark.
 class spell_dh_eye_of_leotheras : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2240,11 +2645,7 @@ class spell_dh_eye_of_leotheras : public SpellScript
         if (!target)
             return;
 
-        SpellInfo const* markInfo = sSpellMgr->GetSpellInfo(SPELL_DH_EYE_OF_LEOTHERAS_MARK, DIFFICULTY_NONE);
-        if (!markInfo)
-            return;
-
-        SetHitDamage(target->CountPctFromMaxHealth(markInfo->GetEffect(EFFECT_0).CalcValue(GetCaster())));
+        SetHitDamage(target->CountPctFromMaxHealth(GetEffectInfo(EFFECT_0).CalcValue(GetCaster())));
 
         if (Aura* mark = target->GetAura(SPELL_DH_EYE_OF_LEOTHERAS_MARK))
             mark->SetDuration(mark->GetMaxDuration());
@@ -2336,7 +2737,14 @@ class spell_dh_shear : public SpellScript
         if (!caster)
             return;
 
-        if (roll_chance_i(20))
+        int32 chance = 20;
+
+        // Shatter the Souls (artifact trait): EFFECT_0 % more chance while below 50% health
+        if (AuraEffect const* shatterTheSouls = caster->GetAuraEffect(SPELL_DH_SHATTER_THE_SOULS, EFFECT_0))
+            if (caster->HealthBelowPct(50))
+                chance += shatterTheSouls->GetAmount();
+
+        if (roll_chance_i(chance))
             caster->CastSpell(caster, SPELL_DH_SHATTER_SOUL, TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
     }
 
@@ -2466,7 +2874,10 @@ class spell_dh_shatter_soul : public SpellScript
 // switch (each of the 6 originating "Shatter Soul" casts maps 1:1 to exactly one of these) - so
 // unlike the reference cores' simpler 3-id scheme (which re-checks GetSpecializationId() here
 // because their fragments aren't spec-split), at->GetSpellId() alone already tells us exactly
-// which Consume Soul spell to cast, no re-check needed.
+// which Consume Soul spell to cast, no re-check needed (GetConsumeSoulSpell at the top of the file,
+// shared with the abilities that consume fragments from a distance).
+// The Havoc fragment of a kill and the Lesser Soul Fragment used each other's consume spell, and the
+// Vengeance fragment of a kill used the Lesser Soul Fragment's, so they healed for the wrong amount.
 struct areatrigger_dh_shattered_souls : AreaTriggerAI
 {
     using AreaTriggerAI::AreaTriggerAI;
@@ -2477,93 +2888,55 @@ struct areatrigger_dh_shattered_souls : AreaTriggerAI
         if (!caster || caster != unit)
             return;
 
-        uint32 consumeSpellId = 0;
-        switch (at->GetSpellId())
-        {
-            case SPELL_DH_SOUL_FRAGMENT_HAVOC_NORMAL:     consumeSpellId = SPELL_DH_CONSUME_SOUL_HAVOC;           break;
-            case SPELL_DH_SOUL_FRAGMENT_HAVOC_DEMON:      consumeSpellId = SPELL_DH_CONSUME_SOUL_HAVOC_DEMON;     break;
-            case SPELL_DH_SOUL_FRAGMENT_HAVOC_LESSER:     consumeSpellId = SPELL_DH_CONSUME_SOUL_HAVOC_SHATTERED; break;
-            case SPELL_DH_SOUL_FRAGMENT_VENGEANCE_NORMAL: consumeSpellId = SPELL_DH_CONSUME_SOUL_VENGEANCE;       break;
-            case SPELL_DH_SOUL_FRAGMENT_VENGEANCE_DEMON:  consumeSpellId = SPELL_DH_CONSUME_SOUL_VENGEANCE_DEMON; break;
-            case SPELL_DH_SOUL_FRAGMENT_VENGEANCE_LESSER: consumeSpellId = SPELL_DH_CONSUME_SOUL_HEAL;            break;
-            default:
-                return;
-        }
-
-        caster->CastSpell(caster, consumeSpellId, true);
-        at->SetDuration(0);
+        ConsumeSoulFragment(caster, at);
     }
 };
 
-// 247454 - Spirit Bomb (Vengeance AOE Soul Fragment consumer): consumes all nearby Soul
-// Fragment AreaTriggers within range, dealing AOE damage scaled by the count consumed and
-// applying Frailty (below) to everything hit. Confirmed via two independent reference sources
-// (count-then-multi-cast shape) and structurally corroborated by a third source
-// (count-then-scale-single-cast shape, reused here since it maps directly onto ArgusCore's own
-// SetHitDamage idiom). Two engine APIs used by the references don't exist in ArgusCore:
-// Unit::GetAreaTriggerListWithSpellIDInRange (no range-filtered overload here - translated to
-// Unit::GetAreaTriggers(spellId) plus a manual GetDistance check, the same idiom already used
-// by DK's Defile) and GetEffectInfo(EFFECT_0)->BasePoints/Effects[EFFECT_0]->BasePoints
-// (SpellEffectInfo has no operator-> - use GetEffectInfo(EFFECT_0).CalcValue(caster) instead).
-// Only scans the Vengeance-side fragment AreaTrigger ids (SPELL_DH_SHATTERED_SOUL/
-// SPELL_DH_SHATTER_SOUL_AT_VENGEANCE_NORMAL/_DEMON) - Havoc has its own separate fragment
-// chain that this ability doesn't touch.
+// 247454 - Spirit Bomb
+// "Consume all Soul Fragments within $s1 yds and then explode, afflicting nearby enemies with Frailty
+// (247456) and damaging them for $247455s1 Fire per fragment."
+// The fragments are the area triggers of the Soul Fragment spells (see GetSoulFragmentsInRange); the
+// script used to look them up by the ids of the missiles that create them, found none and always
+// failed the cast. They are consumed like any other fragment, so they also heal.
 //
-// The consumed count is handed to the separate damage spell (247455) via the caster's own
-// SPELL_DH_SOUL_FRAGMENT_COUNTER stack count rather than a SPELLVALUE_BASE_POINT0 override -
-// EFFECT_0 on 247455 is itself the SCHOOL_DAMAGE effect, so overriding its base points would
-// have corrupted the intrinsic damage value instead of just carrying the multiplier across the
-// two casts. TrinityCore's current master branch confirms SPELL_DH_SOUL_FRAGMENT_COUNTER
-// (203981, already declared in ArgusCore but previously unused) is exactly this kind of
-// Vengeance-side fragment-count stacking aura, though its full design maintains the stack
-// automatically via AreaTrigger OnCreate/OnRemove hooks that don't exist in ArgusCore yet
-// (a materially bigger undertaking, out of scope here) - reused narrowly here as a two-cast
-// scratch value instead, since this script already computes the true count itself every cast.
+// The consumed count is handed to the damage spell (247455) through the caster's
+// SPELL_DH_SOUL_FRAGMENT_COUNTER stack count rather than a SPELLVALUE_BASE_POINT0 override: EFFECT_0
+// of 247455 is itself the SCHOOL_DAMAGE effect. The stacks only live for the two casts.
 class spell_dh_spirit_bomb : public SpellScript
 {
-    uint8 _fragmentsConsumed = 0;
-
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({
-            SPELL_DH_SPIRIT_BOMB_DAMAGE, SPELL_DH_SOUL_FRAGMENT_COUNTER, SPELL_DH_SHATTERED_SOUL,
-            SPELL_DH_SHATTER_SOUL_AT_VENGEANCE_NORMAL, SPELL_DH_SHATTER_SOUL_AT_VENGEANCE_DEMON
-        });
+        return ValidateSpellInfo({ SPELL_DH_SPIRIT_BOMB_DAMAGE, SPELL_DH_SOUL_FRAGMENT_COUNTER, SPELL_DH_FRAILTY_SPIRIT_BOMB });
+    }
+
+    float GetFragmentRange() const
+    {
+        return float(GetEffectInfo(EFFECT_0).CalcValue(GetCaster()));
     }
 
     SpellCastResult CheckCast()
     {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return SPELL_FAILED_DONT_REPORT;
+        if (GetSoulFragmentsInRange(GetCaster(), GetFragmentRange()).empty())
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
 
-        float range = GetEffectInfo(EFFECT_0).CalcValue(caster);
-
-        _fragmentsConsumed = 0;
-        for (uint32 fragSpellId : { SPELL_DH_SHATTERED_SOUL, SPELL_DH_SHATTER_SOUL_AT_VENGEANCE_NORMAL, SPELL_DH_SHATTER_SOUL_AT_VENGEANCE_DEMON })
-        {
-            for (AreaTrigger* at : caster->GetAreaTriggers(fragSpellId))
-            {
-                if (caster->GetDistance(at) > range)
-                    continue;
-
-                at->Remove();
-                ++_fragmentsConsumed;
-            }
-        }
-
-        return _fragmentsConsumed ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        return SPELL_CAST_OK;
     }
 
     void HandleOnCast()
     {
         Unit* caster = GetCaster();
-        if (!caster)
+        uint32 fragmentsConsumed = ConsumeSoulFragmentsInRange(caster, GetFragmentRange());
+        if (!fragmentsConsumed)
             return;
 
+        caster->RemoveAurasDueToSpell(SPELL_DH_SOUL_FRAGMENT_COUNTER);
         caster->CastSpell(caster, SPELL_DH_SOUL_FRAGMENT_COUNTER,
-            CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_AURA_STACK, int32(_fragmentsConsumed)));
+            CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_AURA_STACK, int32(fragmentsConsumed)));
         caster->CastSpell(caster, SPELL_DH_SPIRIT_BOMB_DAMAGE, true);
+        caster->RemoveAurasDueToSpell(SPELL_DH_SOUL_FRAGMENT_COUNTER);
+
+        // one cast: 247456 applies its debuff to the enemies around the caster by itself
+        caster->CastSpell(caster, SPELL_DH_FRAILTY_SPIRIT_BOMB, true);
     }
 
     void Register() override
@@ -2575,29 +2948,22 @@ class spell_dh_spirit_bomb : public SpellScript
 
 // 247455 - Spirit Bomb (damage): scales by the fragment count carried via the caster's
 // SPELL_DH_SOUL_FRAGMENT_COUNTER stack amount (set by spell_dh_spirit_bomb above immediately
-// before this cast), and applies Frailty to every target hit.
+// before this cast).
 class spell_dh_spirit_bomb_damage : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_FRAILTY, SPELL_DH_SOUL_FRAGMENT_COUNTER });
+        return ValidateSpellInfo({ SPELL_DH_SOUL_FRAGMENT_COUNTER });
     }
 
     void HandleDamage(SpellEffIndex /*effIndex*/)
     {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
-        if (!caster || !target)
-            return;
-
-        if (Aura const* counter = caster->GetAura(SPELL_DH_SOUL_FRAGMENT_COUNTER))
+        if (Aura const* counter = GetCaster()->GetAura(SPELL_DH_SOUL_FRAGMENT_COUNTER))
         {
             int32 fragmentsConsumed = counter->GetStackAmount();
             if (fragmentsConsumed > 1)
                 SetHitDamage(GetHitDamage() * fragmentsConsumed);
         }
-
-        caster->CastSpell(target, SPELL_DH_FRAILTY, true);
     }
 
     void Register() override
@@ -2606,10 +2972,11 @@ class spell_dh_spirit_bomb_damage : public SpellScript
     }
 };
 
-// 224509 - Frailty (Spirit Bomb's debuff): whenever an affected enemy takes damage, heals
-// whichever Demon Hunter applied Frailty to them for a percentage of that damage. Confirmed
-// via two independent reference sources (identical implementations, modulo the CastCustomSpell
-// translation below).
+// 247456 - Frailty (Spirit Bomb's debuff in 7.3), 224509 - Frailty (its older form)
+// "The casting Demon Hunter is healed for $s1% of all damage they deal to you." EFFECT_0 sits on the
+// enemies and reacts to the damage they take; only the damage dealt by the Demon Hunter who applied it
+// counts. EFFECT_1 sits on the Demon Hunter and would trigger the heal (227255) once a second without
+// an amount, so it is switched off and the heal is cast with its amount as the damage happens.
 class aura_dh_frailty : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2617,20 +2984,34 @@ class aura_dh_frailty : public AuraScript
         return ValidateSpellInfo({ SPELL_DH_SPIRIT_BOMB_HEAL });
     }
 
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetDamage() && damageInfo->GetAttacker() && damageInfo->GetAttacker()->GetGUID() == GetCasterGUID();
+    }
+
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
-        Unit* caster = aurEff->GetCaster();
-        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
-        if (!caster || !damageInfo)
+        PreventDefaultAction();
+
+        Unit* caster = eventInfo.GetDamageInfo()->GetAttacker();
+        int32 healAmount = int32(CalculatePct(eventInfo.GetDamageInfo()->GetDamage(), aurEff->GetAmount()));
+        if (healAmount <= 0)
             return;
 
-        int32 healAmount = CalculatePct(int32(damageInfo->GetDamage()), GetEffectInfo(EFFECT_0).CalcValue(caster));
         caster->CastSpell(caster, SPELL_DH_SPIRIT_BOMB_HEAL, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, healAmount));
+    }
+
+    void PreventEmptyHeal(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
     }
 
     void Register() override
     {
+        DoCheckProc += AuraCheckProcFn(aura_dh_frailty::CheckProc);
         OnEffectProc += AuraEffectProcFn(aura_dh_frailty::HandleProc, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+        OnEffectPeriodic += AuraEffectPeriodicFn(aura_dh_frailty::PreventEmptyHeal, EFFECT_1, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
     }
 };
 
@@ -2643,14 +3024,16 @@ class aura_dh_frailty : public AuraScript
 // - EFFECT_1 triggers the damage cone (228478); it is re-cast here with its weapon percent
 //   scaled, since the triggered spell cannot see what its parent spent.
 // - EFFECT_3 (heal) has no coefficient of its own, only the 1000 the tooltip divides by.
-// NOTE: the "consumes all Soul Fragments within $s1 yds" half (EFFECT_0) is still not done here.
+// - "Consumes all Soul Fragments within $s1 yds" (EFFECT_0). With Erupting Souls (artifact trait) every
+//   fragment consumed adds a hit of 243160.
 class spell_dh_soul_cleave : public SpellScript
 {
     static constexpr float HealAttackPowerCoefficient = 7.26f;
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellEffect({ { SPELL_DH_SOUL_CLEAVE_DMG, EFFECT_1 } });
+        return ValidateSpellInfo({ SPELL_DH_ERUPTING_SOULS_DAMAGE })
+            && ValidateSpellEffect({ { SPELL_DH_SOUL_CLEAVE_DMG, EFFECT_1 } });
     }
 
     float GetPainMultiplier() const
@@ -2707,10 +3090,22 @@ class spell_dh_soul_cleave : public SpellScript
         SetHitHeal(caster->SpellHealingBonusDone(caster, GetSpellInfo(), int32(heal), HEAL, GetEffectInfo(effIndex)));
     }
 
+    void ConsumeFragments()
+    {
+        Unit* caster = GetCaster();
+        uint32 fragmentsConsumed = ConsumeSoulFragmentsInRange(caster, float(GetEffectInfo(EFFECT_0).CalcValue(caster)));
+        if (!fragmentsConsumed || !caster->HasAura(SPELL_DH_ERUPTING_SOULS))
+            return;
+
+        for (uint32 i = 0; i < fragmentsConsumed; ++i)
+            caster->CastSpell(caster, SPELL_DH_ERUPTING_SOULS_DAMAGE, TRIGGERED_FULL_MASK);
+    }
+
     void Register() override
     {
         OnEffectLaunch += SpellEffectFn(spell_dh_soul_cleave::HandleDamageTrigger, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
         OnEffectHitTarget += SpellEffectFn(spell_dh_soul_cleave::HandleHeal, EFFECT_3, SPELL_EFFECT_HEAL);
+        AfterCast += SpellCastFn(spell_dh_soul_cleave::ConsumeFragments);
     }
 };
 
@@ -2730,70 +3125,106 @@ class spell_dh_soul_cleave_damage : public SpellScript
     }
 };
 
-// 238118 - Flaming Soul
-// Extends Fiery Brand's duration on the target each time the aura procs.
-class spell_dh_flaming_soul : public AuraScript
+// 187727 - Immolation Aura (initial burst), 178741 - Immolation Aura (periodic damage), 214743 - Soul Carver (off hand)
+// Flaming Soul (238118, artifact trait): "Damage from Soul Carver and Immolation Aura extends the
+// duration of your Fiery Brand by ${$s1/1000}.1 seconds." The trait is a plain dummy without proc
+// data, so the spells it names report their hits themselves (Soul Carver's main spell does it in
+// spell_dh_soul_carver).
+// Fallout (227174, 187727 only): "Immolation Aura's initial burst has a chance to shatter Lesser Soul
+// Fragments from enemies." The talent carries no chance; 15% per enemy hit is what both reference
+// cores use.
+class spell_dh_immolation_aura_damage : public SpellScript
 {
-    void OnProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo) const
+    static constexpr int32 FalloutChance = 15;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_SHATTER_SOUL });
+    }
+
+    void HandleHit()
     {
         Unit* caster = GetCaster();
-        Unit* target = eventInfo.GetActionTarget();
-        if (!caster || !target)
+        Unit* target = GetHitUnit();
+        if (!target || target == caster)
             return;
 
-        uint32 brandId = caster->HasAura(SPELL_DH_BURNING_ALIVE) ? SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2 : SPELL_DH_FIERY_BRAND_DEBUFF_RANK_1;
-        if (Aura* brand = target->GetAura(brandId, caster->GetGUID()))
-        {
-            int32 newDur = brand->GetDuration() + aurEff->GetAmount();
-            brand->SetDuration(newDur);
+        ExtendFieryBrand(caster, target);
 
-            // 212818 is the periodic damage component of Fiery Brand - extend it too.
-            if (Aura* periodic = target->GetAura(212818, caster->GetGUID()))
-                periodic->SetDuration(newDur);
-        }
+        if (GetSpellInfo()->Id == SPELL_DH_IMMOLATION_AURA_INITIAL_DAMAGE && caster->HasAura(SPELL_DH_FALLOUT) && roll_chance_i(FalloutChance))
+            caster->CastSpell(caster, SPELL_DH_SHATTER_SOUL, TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
     }
 
     void Register() override
     {
-        OnEffectProc += AuraEffectProcFn(spell_dh_flaming_soul::OnProc, EFFECT_0, SPELL_AURA_DUMMY);
+        OnHit += SpellHitFn(spell_dh_immolation_aura_damage::HandleHit);
+    }
+};
+
+// 207407 - Soul Carver (Vengeance artifact ability)
+// "Immediately shatters $s4 Lesser Soul Fragments from the target and 1 additional Lesser Soul Fragment
+// every $t sec." Its damage also counts for Flaming Soul.
+class spell_dh_soul_carver : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_SHATTER_SOUL })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_3 } });
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        ExtendFieryBrand(caster, GetHitUnit());
+
+        int32 fragments = GetEffectInfo(EFFECT_3).CalcValue(caster);
+        for (int32 i = 0; i < fragments; ++i)
+            caster->CastSpell(caster, SPELL_DH_SHATTER_SOUL, TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dh_soul_carver::HandleHit, EFFECT_2, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+    }
+};
+
+class spell_dh_soul_carver_AuraScript : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_SHATTER_SOUL });
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        ExtendFieryBrand(caster, GetTarget());
+        caster->CastSpell(caster, SPELL_DH_SHATTER_SOUL, TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dh_soul_carver_AuraScript::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
     }
 };
 
 // 213017 - Fueled by Pain
-// Each time the Vengeance DH takes sufficient damage, extends (or starts) Metamorphosis.
+// The trait activates Metamorphosis from consumed Soul Fragments only, which is rolled where the
+// fragments are consumed (spell_dh_consume_soul_vengeance). Whatever else its client proc data
+// reacts to must not transform the Demon Hunter.
 class spell_dh_fueled_by_pain : public AuraScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
     {
-        return ValidateSpellInfo({ SPELL_DH_METAMORPHOSIS_VENGEANCE_TRANSFORM });
-    }
-
-    void OnProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo) const
-    {
-        Unit* caster = eventInfo.GetActor();
-        if (!caster)
-            return;
-
-        int32 extension = aurEff->GetAmount() * IN_MILLISECONDS;
-        if (AuraEffect const* lingering = caster->GetAuraEffect(SPELL_DH_FUELED_BY_PAIN_LINGERING_ORDEAL, EFFECT_0))
-            extension += lingering->GetAmount();
-
-        if (Aura* meta = caster->GetAura(SPELL_DH_METAMORPHOSIS_VENGEANCE_TRANSFORM))
-        {
-            meta->SetDuration(meta->GetDuration() + extension, true);
-        }
-        else
-        {
-            caster->CastSpell(caster, SPELL_DH_METAMORPHOSIS_VENGEANCE_TRANSFORM, CastSpellExtraArgsInit{
-                .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
-                .SpellValueOverrides = { { SPELLVALUE_DURATION, extension } }
-            });
-        }
+        return false;
     }
 
     void Register() override
     {
-        OnEffectProc += AuraEffectProcFn(spell_dh_fueled_by_pain::OnProc, EFFECT_0, SPELL_AURA_DUMMY);
+        DoCheckProc += AuraCheckProcFn(spell_dh_fueled_by_pain::CheckProc);
     }
 };
 
@@ -2929,10 +3360,414 @@ class spell_dh_metamorphosis_impact : public SpellScript
     }
 };
 
+// 206649 - Eye of Leotheras (Honor Talent)
+// "Whenever they cast a harmful spell, they suffer $206650m1% of their health in Shadow damage and
+// refresh the duration of Eye of Leotheras." The mark is a dummy on the enemy: its proc has the Demon
+// Hunter cast the damage spell (206650), which also refreshes the mark.
+class spell_dh_eye_of_leotheras_mark : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_EYE_OF_LEOTHERAS_DMG });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && !spellInfo->IsPositive() && eventInfo.GetActor() == GetTarget();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), SPELL_DH_EYE_OF_LEOTHERAS_DMG, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringAura(aurEff));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_dh_eye_of_leotheras_mark::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_dh_eye_of_leotheras_mark::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 211509 - Solitude (Honor Talent)
+// "Increases your Fury / Pain generation and attack speed when there are no allies within $m2 yards."
+// EFFECT_0 ticks every second without a spell to trigger; the tick grants or removes the buff (211510).
+// Allies are friendly players other than the Demon Hunter.
+class spell_dh_solitude : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_SOLITUDE_BUFF })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+
+        Unit* target = GetTarget();
+        float range = float(GetEffectInfo(EFFECT_1).CalcValue(target));
+
+        std::list<Unit*> allies;
+        Trinity::AnyFriendlyUnitInObjectRangeCheck check(target, target, range, true);
+        Trinity::UnitListSearcher<Trinity::AnyFriendlyUnitInObjectRangeCheck> searcher(target, allies, check);
+        Cell::VisitWorldObjects(target, searcher, range);
+        allies.remove(target);
+
+        if (!allies.empty())
+            target->RemoveAurasDueToSpell(SPELL_DH_SOLITUDE_BUFF);
+        else if (!target->HasAura(SPELL_DH_SOLITUDE_BUFF))
+            target->CastSpell(target, SPELL_DH_SOLITUDE_BUFF, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringAura(aurEff));
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_DH_SOLITUDE_BUFF);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dh_solitude::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dh_solitude::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 205598 - Awaken the Demon Within (Honor Talent)
+// "If you reach $m1% health, you automatically gain Metamorphosis for $m3 sec. This effect has a
+// $207128d cooldown. In addition, the duration of Metamorphosis will be refreshed up to a maximum of
+// $m3 sec while at or below $m2% health." Checked each time the aura procs (damage taken).
+class spell_dh_awaken_the_demon_within : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_METAMORPHOSIS_TRANSFORM, SPELL_DH_AWAKEN_THE_DEMON_WITHIN_CD })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        Unit* target = GetTarget();
+        if (!target->IsAlive())
+            return;
+
+        int32 duration = GetEffectInfo(EFFECT_2).CalcValue(target) * IN_MILLISECONDS;
+
+        if (Aura* metamorphosis = target->GetAura(SPELL_DH_METAMORPHOSIS_TRANSFORM))
+        {
+            if (target->GetHealthPct() <= float(GetEffectInfo(EFFECT_1).CalcValue(target)) && metamorphosis->GetDuration() < duration)
+            {
+                if (metamorphosis->GetMaxDuration() < duration)
+                    metamorphosis->SetMaxDuration(duration);
+                metamorphosis->SetDuration(duration);
+            }
+            return;
+        }
+
+        if (target->GetHealthPct() > float(aurEff->GetAmount()) || target->HasAura(SPELL_DH_AWAKEN_THE_DEMON_WITHIN_CD))
+            return;
+
+        target->CastSpell(target, SPELL_DH_METAMORPHOSIS_TRANSFORM, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .TriggeringAura = aurEff,
+            .SpellValueOverrides = { { SPELLVALUE_DURATION, duration } }
+        });
+        target->CastSpell(target, SPELL_DH_AWAKEN_THE_DEMON_WITHIN_CD, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringAura(aurEff));
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_dh_awaken_the_demon_within::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 235893 - Demonic Origins (Honor Talent)
+// "While not in Metamorphosis, your damage is increased by $m5%" - the buff 235894, kept on the Demon
+// Hunter whenever the Havoc transformation (162264) is not active.
+class spell_dh_demonic_origins : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_DEMONIC_ORIGINS_BUFF, SPELL_DH_METAMORPHOSIS_TRANSFORM });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        if (!target->HasAura(SPELL_DH_METAMORPHOSIS_TRANSFORM))
+            target->AddAura(SPELL_DH_DEMONIC_ORIGINS_BUFF, target);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_DH_DEMONIC_ORIGINS_BUFF);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_dh_demonic_origins::HandleApply,
+            EFFECT_0, SPELL_AURA_MOD_SPELL_CATEGORY_COOLDOWN, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dh_demonic_origins::HandleRemove,
+            EFFECT_0, SPELL_AURA_MOD_SPELL_CATEGORY_COOLDOWN, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 162264 - Metamorphosis (Havoc transformation)
+// Demonic Origins (Honor Talent): its damage buff is off while transformed and back afterwards.
+class spell_dh_metamorphosis_buff : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_DEMONIC_ORIGINS, SPELL_DH_DEMONIC_ORIGINS_BUFF });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_DH_DEMONIC_ORIGINS_BUFF);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        if (target->HasAura(SPELL_DH_DEMONIC_ORIGINS))
+            target->AddAura(SPELL_DH_DEMONIC_ORIGINS_BUFF, target);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_dh_metamorphosis_buff::HandleApply, EFFECT_0, SPELL_AURA_TRANSFORM, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dh_metamorphosis_buff::HandleRemove, EFFECT_0, SPELL_AURA_TRANSFORM, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 189112 - Infernal Strike (impact damage)
+// Rain of Chaos (Honor Talent): "all enemies struck have their movement speed reduced" (232538).
+class spell_dh_infernal_strike_damage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_RAIN_OF_CHAOS_IMPACT });
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->HasAura(SPELL_DH_RAIN_OF_CHAOS);
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_DH_RAIN_OF_CHAOS_IMPACT, TRIGGERED_FULL_MASK);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dh_infernal_strike_damage::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 183752 - Consume Magic
+// "Generates Fury / Pain on a successful interrupt": 218903 carries both energize effects. The check
+// is the one the interrupt effect itself makes right after this hook.
+class spell_dh_consume_magic : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_CONSUME_MAGIC_ENERGIZE });
+    }
+
+    void HandleInterrupt(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        for (CurrentSpellTypes spellType : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
+        {
+            Spell const* spell = target->GetCurrentSpell(spellType);
+            if (!spell)
+                continue;
+
+            if (spell->getState() != SPELL_STATE_CHANNELING && (spell->getState() != SPELL_STATE_PREPARING || spell->GetCastTime() <= 0))
+                continue;
+
+            if (!spell->GetSpellInfo()->CanBeInterrupted(caster, target))
+                continue;
+
+            caster->CastSpell(caster, SPELL_DH_CONSUME_MAGIC_ENERGIZE, CastSpellExtraArgsInit{
+                .TriggerFlags = TRIGGERED_FULL_MASK,
+                .TriggeringSpell = GetSpell()
+            });
+            return;
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget += SpellEffectFn(spell_dh_consume_magic::HandleInterrupt, EFFECT_0, SPELL_EFFECT_INTERRUPT_CAST);
+    }
+};
+
+// 179057 - Chaos Nova
+// Overwhelming Power (201464, artifact trait): "When Chaos Nova stuns a target, it has a $s1% chance
+// to generate a Lesser Soul Fragment."
+class spell_dh_overwhelming_power : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_SHATTERED_SOUL_LESSER_SOUL_FRAGMENT_1 });
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->HasAuraEffect(SPELL_DH_OVERWHELMING_POWER, EFFECT_0);
+    }
+
+    void HandleStun(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        AuraEffect const* overwhelmingPower = caster->GetAuraEffect(SPELL_DH_OVERWHELMING_POWER, EFFECT_0);
+        if (overwhelmingPower && roll_chance_i(overwhelmingPower->GetAmount()))
+            caster->CastSpell(caster, SPELL_DH_SHATTERED_SOUL_LESSER_SOUL_FRAGMENT_1, TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dh_overwhelming_power::HandleStun, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
+    }
+};
+
+// 201463 - Deceiver's Fury (artifact trait)
+// "You generate $s1 Fury each time you dodge an attack or spell." The energize (202120) gets the
+// trait's amount; the dodge requirement is in spell_proc.
+class spell_dh_deceivers_fury : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_DECEIVERS_FURY_ENERGIZE });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        GetTarget()->CastSpell(GetTarget(), SPELL_DH_DECEIVERS_FURY_ENERGIZE,
+            CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringAura(aurEff).AddSpellBP0(aurEff->GetAmount()));
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_dh_deceivers_fury::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 201467 - Fury of the Illidari (Havoc artifact ability)
+// Id: 5758
+// "Causing ${7*($201628sw1+$201789sw1)} Chaos damage over $d to all nearby enemies": seven pairs of
+// main hand (201628) and off hand (201789) hits around the area trigger, spread evenly over the
+// duration of the spell.
+// Rage of the Illidari (201472, artifact trait): "When Fury of the Illidari ends, $s1% of the damage
+// it dealt erupts in an explosion of fel energy, dividing that Chaos damage among all nearby enemies"
+// (217070). The damage is reported by spell_dh_fury_of_the_illidari_damage.
+struct areatrigger_dh_fury_of_the_illidari : AreaTriggerAI
+{
+    static constexpr int32 Pulses = 7;
+
+    areatrigger_dh_fury_of_the_illidari(AreaTrigger* areaTrigger) : AreaTriggerAI(areaTrigger),
+        _interval(std::max(sSpellMgr->AssertSpellInfo(SPELL_DH_FURY_OF_THE_ILLIDARI, DIFFICULTY_NONE)->GetDuration() / Pulses, 1)),
+        _timer(_interval) { }
+
+    void OnUpdate(uint32 diff) override
+    {
+        Unit* caster = at->GetCaster();
+        if (!caster)
+            return;
+
+        _timer += int32(diff);
+        while (_timer >= _interval && _pulsesDone < Pulses)
+        {
+            _timer -= _interval;
+            ++_pulsesDone;
+            caster->CastSpell(at->GetPosition(), SPELL_DH_FURY_OF_THE_ILLIDARI_MH, TRIGGERED_FULL_MASK);
+            caster->CastSpell(at->GetPosition(), SPELL_DH_FURY_OF_THE_ILLIDARI_OH, TRIGGERED_FULL_MASK);
+        }
+    }
+
+    void SetData(uint32 id, uint32 value) override
+    {
+        if (id == DATA_DH_FURY_OF_THE_ILLIDARI_DAMAGE)
+            _damageDealt += value;
+    }
+
+    void OnRemove() override
+    {
+        Unit* caster = at->GetCaster();
+        if (!caster || !_damageDealt)
+            return;
+
+        AuraEffect const* rageOfTheIllidari = caster->GetAuraEffect(SPELL_DH_RAGE_OF_THE_ILLIDARI, EFFECT_0);
+        if (!rageOfTheIllidari)
+            return;
+
+        int32 damage = int32(std::min<uint64>(CalculatePct(_damageDealt, rageOfTheIllidari->GetAmount()), uint64(std::numeric_limits<int32>::max())));
+        caster->CastSpell(at->GetPosition(), SPELL_DH_RAGE_OF_THE_ILLIDARI_DAMAGE,
+            CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, damage));
+    }
+
+private:
+    int32 _interval;
+    int32 _timer;
+    int32 _pulsesDone = 0;
+    uint64 _damageDealt = 0;
+};
+
+// 201628, 201789 - Fury of the Illidari (main hand / off hand damage)
+// Tells the area trigger how much damage it dealt, for Rage of the Illidari.
+class spell_dh_fury_of_the_illidari_damage : public SpellScript
+{
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        int32 damage = GetHitDamage();
+        if (damage <= 0)
+            return;
+
+        AreaTrigger* areaTrigger = caster->GetAreaTrigger(SPELL_DH_FURY_OF_THE_ILLIDARI);
+        if (!areaTrigger || !areaTrigger->AI() || caster->GetMap()->IsUnsafeForCurrentThreadToTouch(areaTrigger))
+            return;
+
+        areaTrigger->AI()->SetData(DATA_DH_FURY_OF_THE_ILLIDARI_DAMAGE, uint32(damage));
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_dh_fury_of_the_illidari_damage::HandleAfterHit);
+    }
+};
+
+// 217070 - Rage of the Illidari
+// EFFECT_0 arrives holding the whole amount, which is divided among the enemies hit.
+class spell_dh_rage_of_the_illidari : public SpellScript
+{
+    void HandleDamage(SpellEffIndex /*effIndex*/)
+    {
+        int64 targets = GetUnitTargetCountForEffect(EFFECT_0);
+        if (targets > 0)
+            SetHitDamage(int32(GetSpellValue()->EffectBasePoints[EFFECT_0] / targets));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dh_rage_of_the_illidari::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
 void AddSC_demon_hunter_spell_scripts()
 {
     RegisterSpellScript(spell_dh_annihilation);
     RegisterSpellScript(spell_dh_annihilation_damage);
+    RegisterSpellScript(spell_dh_chaotic_onslaught);
     RegisterSpellScript(spell_dh_blade_turning);
     RegisterSpellScript(spell_dh_chaos_cleave);
     RegisterSpellScript(spell_dh_chaos_strike);
@@ -2944,6 +3779,7 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(spell_dh_demon_blades);
     RegisterSpellScript(spell_dh_demon_spikes);
     RegisterSpellScript(spell_dh_demon_spikes_buff);
+    RegisterSpellScript(spell_dh_jagged_spikes);
     RegisterSpellScript(spell_dh_vengeful_retreat);
     RegisterSpellScript(spell_dh_vengeful_retreat_trigger);
     RegisterSpellScript(spell_dh_razor_spikes);
@@ -2952,6 +3788,7 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(spell_dh_nether_bond);
     RegisterSpellScript(spell_dh_nether_bond_periodic);
     RegisterSpellScript(spell_dh_eye_beam);
+    RegisterSpellScript(spell_dh_eye_beam_damage);
     RegisterSpellScript(spell_dh_feast_of_souls);
     RegisterSpellScript(spell_dh_fel_devastation);
     RegisterSpellScript(spell_dh_fel_devastation_damage);
@@ -2972,6 +3809,7 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(spell_dh_fel_barrage_damage);
     RegisterSpellScript(spell_dh_fel_barrage_proc);
     RegisterSpellScript(spell_dh_consume_soul_vengeance);
+    RegisterSpellScript(spell_dh_consume_soul_havoc);
     RegisterSpellScript(spell_dh_burning_alive);
     RegisterSpellScript(spell_dh_burning_alive_talent);
     RegisterSpellScript(spell_dh_soul_barrier);
@@ -3028,9 +3866,22 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(aura_dh_frailty);
     RegisterSpellScript(spell_dh_soul_cleave);
     RegisterSpellScript(spell_dh_soul_cleave_damage);
-    RegisterSpellScript(spell_dh_flaming_soul);
+    RegisterSpellScript(spell_dh_immolation_aura_damage);
+    RegisterSpellAndAuraScriptPair(spell_dh_soul_carver, spell_dh_soul_carver_AuraScript);
     RegisterSpellScript(spell_dh_fueled_by_pain);
     RegisterSpellScript(spell_dh_metamorphosis);
     RegisterSpellAndAuraScriptPair(spell_dh_metamorphosis_immunity, spell_dh_metamorphosis_immunity_AuraScript);
     RegisterSpellScript(spell_dh_metamorphosis_impact);
+    RegisterSpellScript(spell_dh_eye_of_leotheras_mark);
+    RegisterSpellScript(spell_dh_solitude);
+    RegisterSpellScript(spell_dh_awaken_the_demon_within);
+    RegisterSpellScript(spell_dh_demonic_origins);
+    RegisterSpellScript(spell_dh_metamorphosis_buff);
+    RegisterSpellScript(spell_dh_infernal_strike_damage);
+    RegisterSpellScript(spell_dh_consume_magic);
+    RegisterSpellScript(spell_dh_overwhelming_power);
+    RegisterSpellScript(spell_dh_deceivers_fury);
+    RegisterAreaTriggerAI(areatrigger_dh_fury_of_the_illidari);
+    RegisterSpellScript(spell_dh_fury_of_the_illidari_damage);
+    RegisterSpellScript(spell_dh_rage_of_the_illidari);
 }
