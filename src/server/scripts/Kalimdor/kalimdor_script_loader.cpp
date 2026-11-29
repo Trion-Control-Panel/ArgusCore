@@ -124,6 +124,9 @@ void AddSC_npc_anubisath_sentinel();
 void AddSC_instance_temple_of_ahnqiraj();
 // Throne of the Four Winds
 void AddSC_instance_throne_of_the_four_winds();
+void AddSC_boss_conclave_of_wind();
+void AddSC_boss_alakir();
+void AddSC_throne_of_the_four_winds();
 // The Lost City of the Tol'vir
 void AddSC_boss_general_husam();
 void AddSC_boss_lockmaw();
@@ -295,6 +298,9 @@ void AddKalimdorScripts()
     AddSC_instance_temple_of_ahnqiraj();
     // Throne of the Four Winds
     AddSC_instance_throne_of_the_four_winds();
+    AddSC_boss_conclave_of_wind();
+    AddSC_boss_alakir();
+    AddSC_throne_of_the_four_winds();
     // The Lost City of the Tol'vir
     AddSC_boss_general_husam();
     AddSC_boss_lockmaw();
