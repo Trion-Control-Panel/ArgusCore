@@ -19,10 +19,22 @@
 #include "Containers.h"
 #include "CreatureAIImpl.h"
 #include "CreatureGroups.h"
+#include "CrossPartitionGuard.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
+#include "TemporarySummon.h"
+#include "ThreatManager.h"
+
+// Runs `action` now, or at the map's serial barrier when `a` and `b` belong to different partitions
+template <typename Action>
+static void ElwynnDoWithPair(WorldObject* a, WorldObject* b, Action action)
+{
+    if (!Trinity::MapPartitioning::GuardAndDeferCrossPartitionPair(a->GetMap(), a, b, false, action))
+        action(a, b);
+}
 
 enum COG_Paths
 {
@@ -482,9 +494,465 @@ private:
     bool _isAttackingInfantry;
 };
 
+// Northshire Abbey: Brother Paxton heals the infantry fighting the Blackrock worgs
+enum BrotherPaxton
+{
+    SPELL_PAXTON_PRAYER_OF_HEALING  = 93091,
+    SPELL_PAXTON_RENEW              = 93094,
+    SPELL_PAXTON_FLASH_HEAL         = 17843,
+
+    SAY_PAXTON_HEAL                 = 0,
+
+    EVENT_PAXTON_HEAL               = 1
+};
+
+// 951 - Brother Paxton
+struct npc_brother_paxton : public ScriptedAI
+{
+    npc_brother_paxton(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _events.ScheduleEvent(EVENT_PAXTON_HEAL, 2s, 4s);
+        _talkCooldown = 0;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+        _talkCooldown = _talkCooldown > diff ? _talkCooldown - diff : 0;
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            if (eventId != EVENT_PAXTON_HEAL)
+                continue;
+
+            _events.Repeat(3s, 5s);
+
+            Unit* target = DoSelectBelowHpPctFriendlyWithEntry(NPC_STORMWIND_INFANTRY_E, 30.0f, 85);
+            if (!target)
+                continue;
+
+            uint32 spellId = SPELL_PAXTON_FLASH_HEAL;
+            if (!target->HasAura(SPELL_PAXTON_RENEW, me->GetGUID()))
+                spellId = SPELL_PAXTON_RENEW;
+            else if (roll_chance_i(25))
+                spellId = SPELL_PAXTON_PRAYER_OF_HEALING;
+
+            if (spellId == SPELL_PAXTON_PRAYER_OF_HEALING)
+                DoCastSelf(spellId);
+            else
+                ElwynnDoWithPair(me, target, [spellId](WorldObject* paxton, WorldObject* infantry)
+                {
+                    paxton->ToCreature()->CastSpell(infantry->ToUnit(), spellId);
+                });
+
+            if (!_talkCooldown && roll_chance_i(30))
+            {
+                Talk(SAY_PAXTON_HEAL, target);
+                _talkCooldown = 15 * IN_MILLISECONDS;
+            }
+        }
+
+        UpdateVictim();
+    }
+
+private:
+    EventMap _events;
+    uint32 _talkCooldown = 0;
+};
+
+// Quest 176 - Wanted: Hogger
+enum WantedHogger
+{
+    NPC_HOGGER                      = 448,
+    NPC_GENERAL_HAMMOND_CLAY        = 65153,
+    NPC_HIGH_SORCERER_ANDROMATH     = 46941,
+    NPC_RAGAMUFFIN                  = 46943,
+
+    SPELL_RUSHING_CHARGE            = 6268,
+    SPELL_HEAD_BUTT                 = 6730,
+    SPELL_PIERCE_ARMOR              = 6016,
+    SPELL_VICIOUS_SLICE             = 87337,
+    SPELL_SUMMON_MINIONS            = 87366,
+    SPELL_EATING                    = 87351,
+    SPELL_UPSET_STOMACH             = 87352,
+    SPELL_TELEPORT_VISUAL_ONLY_1    = 64446,
+    SPELL_TELEPORT_VISUAL_ONLY_2    = 87459,
+
+    DISPLAYID_HAMMOND_CLAY_MOUNT    = 2410,
+
+    // Hogger
+    SAY_HOGGER_AGGRO                = 0,
+    SAY_HOGGER_HELP                 = 1,
+    SAY_HOGGER_SURRENDER            = 2,
+    SAY_HOGGER_STUNNED              = 3,
+    SAY_HOGGER_EATING               = 4,
+    SAY_HOGGER_GRR                  = 5,
+    SAY_HOGGER_NO                   = 6,
+
+    // General Hammond Clay
+    SAY_HAMMOND_HOLD_YOUR_BLADE     = 0,
+    SAY_HAMMOND_EXPLANATION         = 1,
+    SAY_HAMMOND_CUSTODY             = 2,
+    SAY_HAMMOND_STOCKADES           = 3,
+
+    // Ragamuffin
+    SAY_RAGAMUFFIN_CLAY             = 0,
+    SAY_RAGAMUFFIN_WOW              = 1,
+
+    EVENT_HOGGER_HEAD_BUTT          = 1,
+    EVENT_HOGGER_PIERCE_ARMOR       = 2,
+    EVENT_HOGGER_VICIOUS_SLICE      = 3,
+    EVENT_HOGGER_MOVE_TO_MEAT       = 4,
+    EVENT_HOGGER_MAKE_AGGRESSIVE    = 5,
+    EVENT_HOGGER_FACE_HAMMOND       = 6,
+    EVENT_HOGGER_GRR                = 7,
+    EVENT_HOGGER_NO                 = 8,
+    EVENT_HOGGER_TELEPORT           = 9,
+    EVENT_HOGGER_DESPAWN            = 10,
+
+    EVENT_HAMMOND_WALK              = 1,
+    EVENT_HAMMOND_RAGAMUFFIN_CLAY   = 2,
+    EVENT_HAMMOND_RAGAMUFFIN_WOW    = 3,
+    EVENT_HAMMOND_DISMOUNT          = 4,
+    EVENT_HAMMOND_EXPLANATION       = 5,
+    EVENT_HAMMOND_CUSTODY           = 6,
+    EVENT_HAMMOND_STOCKADES         = 7,
+    EVENT_HAMMOND_TELEPORT          = 8,
+
+    POINT_HOGGER_EAT_MEAT           = 1,
+    POINT_HOGGER_SURRENDER          = 2
+};
+
+Position const HoggerMeatPos = { -10145.12f, 667.582f, 37.53608f };
+Position const HoggerSurrenderPos = { -10136.9f, 670.009f, 36.03682f };
+Position const HammondClaySpawnPos = { -10125.35f, 650.7324f, 36.05776f, 2.0420f };
+Position const HammondClayRidePos = { -10131.25f, 662.1973f, 36.05776f };
+Position const HammondClayWalkPos = { -10135.73f, 668.389f, 35.74807f };
+
+// 448 - Hogger
+struct npc_hogger : public ScriptedAI
+{
+    npc_hogger(Creature* creature) : ScriptedAI(creature), _summons(creature), _calledForHelp(false), _defeated(false) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+        _calledForHelp = false;
+        _defeated = false;
+        me->SetReactState(REACT_AGGRESSIVE);
+        me->SetImmuneToPC(false);
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        // the surrender scene keeps running out of combat
+        if (_defeated)
+            return;
+
+        ScriptedAI::EnterEvadeMode(why);
+    }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        Talk(SAY_HOGGER_AGGRO);
+        DoCast(who, SPELL_RUSHING_CHARGE);
+        _events.ScheduleEvent(EVENT_HOGGER_HEAD_BUTT, 1300ms, 3700ms);
+        _events.ScheduleEvent(EVENT_HOGGER_PIERCE_ARMOR, 4800ms, 6s);
+        _events.ScheduleEvent(EVENT_HOGGER_VICIOUS_SLICE, 5s);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
+    {
+        if (_defeated)
+        {
+            damage = 0;
+            return;
+        }
+
+        // Hogger is never killed: he surrenders at 1 HP and the general takes him away
+        if (damage >= me->GetHealth())
+        {
+            damage = me->GetHealth() - 1;
+            Surrender();
+            return;
+        }
+
+        if (!_calledForHelp && me->HealthBelowPctDamaged(50, damage))
+        {
+            _calledForHelp = true;
+            Talk(SAY_HOGGER_HELP);
+            DoCastSelf(SPELL_SUMMON_MINIONS);
+            _events.ScheduleEvent(EVENT_HOGGER_MOVE_TO_MEAT, 4s);
+        }
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        // Eating procs Upset Stomach when Hogger is hit while eating
+        if (spellInfo->Id != SPELL_UPSET_STOMACH || _defeated)
+            return;
+
+        _events.CancelEvent(EVENT_HOGGER_MAKE_AGGRESSIVE);
+        me->RemoveAurasDueToSpell(SPELL_EATING);
+        me->SetReactState(REACT_AGGRESSIVE);
+        Talk(SAY_HOGGER_STUNNED);
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type != POINT_MOTION_TYPE)
+            return;
+
+        switch (pointId)
+        {
+            case POINT_HOGGER_EAT_MEAT:
+                if (_defeated)
+                    break;
+                DoCastSelf(SPELL_EATING);
+                _events.ScheduleEvent(EVENT_HOGGER_MAKE_AGGRESSIVE, 12s);
+                break;
+            case POINT_HOGGER_SURRENDER:
+                StartCustodyScene();
+                break;
+            default:
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_defeated && !UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_HOGGER_HEAD_BUTT:
+                    DoCastVictim(SPELL_HEAD_BUTT);
+                    _events.Repeat(12s, 16s);
+                    break;
+                case EVENT_HOGGER_PIERCE_ARMOR:
+                    DoCastVictim(SPELL_PIERCE_ARMOR);
+                    _events.Repeat(15s, 20s);
+                    break;
+                case EVENT_HOGGER_VICIOUS_SLICE:
+                    DoCastVictim(SPELL_VICIOUS_SLICE);
+                    _events.Repeat(11s, 12s);
+                    break;
+                case EVENT_HOGGER_MOVE_TO_MEAT:
+                    me->AttackStop();
+                    me->SetReactState(REACT_PASSIVE);
+                    Talk(SAY_HOGGER_EATING);
+                    me->GetMotionMaster()->MovePoint(POINT_HOGGER_EAT_MEAT, HoggerMeatPos);
+                    break;
+                case EVENT_HOGGER_MAKE_AGGRESSIVE:
+                    me->SetReactState(REACT_AGGRESSIVE);
+                    break;
+                case EVENT_HOGGER_FACE_HAMMOND:
+                    if (Creature* hammond = me->FindNearestCreature(NPC_GENERAL_HAMMOND_CLAY, 30.0f, true))
+                        me->SetFacingToObject(hammond);
+                    break;
+                case EVENT_HOGGER_GRR:
+                    Talk(SAY_HOGGER_GRR);
+                    break;
+                case EVENT_HOGGER_NO:
+                    Talk(SAY_HOGGER_NO);
+                    break;
+                case EVENT_HOGGER_TELEPORT:
+                    DoCastSelf(SPELL_TELEPORT_VISUAL_ONLY_1, true);
+                    _events.ScheduleEvent(EVENT_HOGGER_DESPAWN, 1s);
+                    break;
+                case EVENT_HOGGER_DESPAWN:
+                    me->DespawnOrUnsummon();
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+    }
+
+private:
+    void Surrender()
+    {
+        _defeated = true;
+        CreditAttackers();
+
+        _events.Reset();
+        _summons.DespawnAll();
+        me->RemoveAllAuras();
+        me->SetRegenerateHealth(false);
+        me->SetReactState(REACT_PASSIVE);
+        me->SetImmuneToPC(true);
+        me->CombatStop(true);
+
+        Talk(SAY_HOGGER_SURRENDER);
+        me->SetWalk(true);
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MovePoint(POINT_HOGGER_SURRENDER, HoggerSurrenderPos);
+    }
+
+    // Hogger is never killed, so everyone fighting him gets the kill credit by hand
+    void CreditAttackers()
+    {
+        std::vector<ObjectGuid> players;
+        for (ThreatReference const* ref : me->GetThreatManager().GetUnsortedThreatList())
+            if (Player* player = ref->GetVictim()->GetCharmerOrOwnerPlayerOrPlayerItself())
+                players.push_back(player->GetGUID());
+
+        for (ObjectGuid const& guid : players)
+            if (Player* player = ObjectAccessor::GetPlayer(*me, guid))
+                ElwynnDoWithPair(me, player, [](WorldObject* hogger, WorldObject* target)
+                {
+                    target->ToPlayer()->KilledMonsterCredit(NPC_HOGGER, hogger->GetGUID());
+                });
+    }
+
+    // General Hammond Clay runs his own half of the scene (npc_general_hammond_clay)
+    void StartCustodyScene()
+    {
+        me->SummonCreature(NPC_GENERAL_HAMMOND_CLAY, HammondClaySpawnPos, TEMPSUMMON_TIMED_DESPAWN, 45s);
+
+        _events.ScheduleEvent(EVENT_HOGGER_FACE_HAMMOND, 9500ms);
+        _events.ScheduleEvent(EVENT_HOGGER_GRR, 12500ms);
+        _events.ScheduleEvent(EVENT_HOGGER_NO, 25s);
+        _events.ScheduleEvent(EVENT_HOGGER_TELEPORT, 35s);
+    }
+
+    EventMap _events;
+    SummonList _summons;
+    bool _calledForHelp;
+    bool _defeated;
+};
+
+// 65153 - General Hammond Clay (summoned by Hogger)
+struct npc_general_hammond_clay : public ScriptedAI
+{
+    npc_general_hammond_clay(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(WorldObject* summoner) override
+    {
+        _hoggerGUID = summoner->GetGUID();
+
+        me->SetReactState(REACT_PASSIVE);
+        me->SetImmuneToAll(true);
+        DoCastSelf(SPELL_TELEPORT_VISUAL_ONLY_1, true);
+        me->Mount(DISPLAYID_HAMMOND_CLAY_MOUNT);
+        me->HandleEmoteCommand(EMOTE_ONESHOT_SHOUT);
+        Talk(SAY_HAMMOND_HOLD_YOUR_BLADE);
+
+        _events.ScheduleEvent(EVENT_HAMMOND_WALK, 1s);
+        _events.ScheduleEvent(EVENT_HAMMOND_RAGAMUFFIN_CLAY, 3s);
+        _events.ScheduleEvent(EVENT_HAMMOND_RAGAMUFFIN_WOW, 5500ms);
+        _events.ScheduleEvent(EVENT_HAMMOND_DISMOUNT, 9500ms);
+        _events.ScheduleEvent(EVENT_HAMMOND_EXPLANATION, 15500ms);
+        _events.ScheduleEvent(EVENT_HAMMOND_CUSTODY, 23s);
+        _events.ScheduleEvent(EVENT_HAMMOND_STOCKADES, 28s);
+        _events.ScheduleEvent(EVENT_HAMMOND_TELEPORT, 35s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_HAMMOND_WALK:
+                    me->SetWalk(true);
+                    me->GetMotionMaster()->MovePoint(0, HammondClayRidePos);
+                    break;
+                case EVENT_HAMMOND_RAGAMUFFIN_CLAY:
+                    RagamuffinTalk(SAY_RAGAMUFFIN_CLAY, 0);
+                    break;
+                case EVENT_HAMMOND_RAGAMUFFIN_WOW:
+                    RagamuffinTalk(SAY_RAGAMUFFIN_WOW, 1);
+                    break;
+                case EVENT_HAMMOND_DISMOUNT:
+                    me->Dismount();
+                    me->GetMotionMaster()->MovePoint(0, HammondClayWalkPos);
+                    break;
+                case EVENT_HAMMOND_EXPLANATION:
+                    if (Creature* hogger = ObjectAccessor::GetCreature(*me, _hoggerGUID))
+                        me->SetFacingToObject(hogger);
+                    Talk(SAY_HAMMOND_EXPLANATION);
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_POINT);
+                    break;
+                case EVENT_HAMMOND_CUSTODY:
+                    Talk(SAY_HAMMOND_CUSTODY);
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_TALK);
+                    break;
+                case EVENT_HAMMOND_STOCKADES:
+                    if (Creature* andromath = me->FindNearestCreature(NPC_HIGH_SORCERER_ANDROMATH, 30.0f, true))
+                        me->SetFacingToObject(andromath);
+                    Talk(SAY_HAMMOND_STOCKADES);
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_POINT);
+                    break;
+                case EVENT_HAMMOND_TELEPORT:
+                    DoCastSelf(SPELL_TELEPORT_VISUAL_ONLY_2, true);
+                    me->DespawnOrUnsummon(1s);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    // the two Ragamuffins watching the scene are static spawns next to the cage
+    void RagamuffinTalk(uint8 textGroup, size_t index)
+    {
+        std::list<Creature*> ragamuffins;
+        me->GetCreatureListWithEntryInGrid(ragamuffins, NPC_RAGAMUFFIN, 30.0f);
+        if (ragamuffins.size() <= index)
+            return;
+
+        Creature* ragamuffin = *std::next(ragamuffins.begin(), index);
+        ElwynnDoWithPair(me, ragamuffin, [textGroup](WorldObject* hammond, WorldObject* target)
+        {
+            Creature* child = target->ToCreature();
+            child->SetFacingToObject(hammond);
+            if (CreatureAI* ai = child->AI())
+                ai->Talk(textGroup);
+        });
+    }
+
+    EventMap _events;
+    ObjectGuid _hoggerGUID;
+};
+
 void AddSC_elwynn_forest()
 {
     RegisterCreatureAI(npc_cameron);
     RegisterCreatureAI(npc_stormwind_infantry_northshire);
     RegisterCreatureAI(npc_blackrock_battle_worg);
+    RegisterCreatureAI(npc_brother_paxton);
+    RegisterCreatureAI(npc_hogger);
+    RegisterCreatureAI(npc_general_hammond_clay);
 }
