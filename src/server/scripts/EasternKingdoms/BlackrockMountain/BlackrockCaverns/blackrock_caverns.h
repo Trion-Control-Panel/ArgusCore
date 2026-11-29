@@ -40,15 +40,46 @@ enum BRCDataTypes
 
 enum BRCCreatureIds
 {
+    // Bosses
+    NPC_ROMOGG_BONECRUSHER              = 39665,
+    NPC_CORLA                           = 39679,
+    NPC_KARSH_STEELBENDER               = 39698,
+    NPC_BEAUTY                          = 39700,
+    NPC_ASCENDANT_LORD_OBSIDIUS         = 39705,
+
+    // Rom'ogg Bonecrusher
+    NPC_CHAINS_OF_WOE                   = 40447,
+    NPC_ANGERED_EARTH                   = 50376,
+    NPC_QUAKE                           = 40401,
+
+    // Corla, Herald of Twilight
+    NPC_TWILIGHT_ZEALOT                 = 50284,
+    NPC_EVOLVED_TWILIGHT_ZEALOT         = 39987,
+
+    // Karsh Steelbender
+    NPC_INVISIBLE_STALKER               = 39842,
+    NPC_BOUND_FLAMES                    = 50417,
+
+    // Beauty
+    NPC_LUCKY                           = 40008,
+    NPC_SPOT                            = 40011,
+    NPC_BUSTER                          = 40013,
+    NPC_RUNTY                           = 40015,
+
+    // Ascendant Lord Obsidius
+    NPC_SHADOW_OF_OBSIDIUS              = 40817,
+
+    // Generic
     NPC_TWILIGHT_FLAME_CALLER           = 39708,
-    NPC_RAZ_THE_CRAZED                  = 39670,
-    NPC_ROMOGG_BONECRUSHER              = 39665
+    NPC_RAZ_THE_CRAZED                  = 39670
 };
 
-template<typename AI>
-inline AI* GetBlackrockCavernsAI(Creature* creature)
+template <class AI, class T>
+inline AI* GetBlackrockCavernsAI(T* obj)
 {
-    return GetInstanceAI<AI>(creature, BCScriptName);
+    return GetInstanceAI<AI>(obj, BCScriptName);
 }
+
+#define RegisterBlackrockCavernsCreatureAI(ai_name) RegisterCreatureAIWithFactory(ai_name, GetBlackrockCavernsAI)
 
 #endif // BLACKROCKCAVERNS_H_

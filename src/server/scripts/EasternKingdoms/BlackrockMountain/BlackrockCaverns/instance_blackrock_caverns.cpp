@@ -17,12 +17,19 @@
 
 #include "ScriptMgr.h"
 #include "blackrock_caverns.h"
+#include "Creature.h"
+#include "CreatureAI.h"
 #include "InstanceScript.h"
 
 ObjectData const creatureData[] =
 {
-    { NPC_RAZ_THE_CRAZED, DATA_RAZ_THE_CRAZED },
-    { 0,                  0                   }
+    { NPC_ROMOGG_BONECRUSHER,       DATA_ROMOGG_BONECRUSHER         },
+    { NPC_CORLA,                    DATA_CORLA                      },
+    { NPC_KARSH_STEELBENDER,        DATA_KARSH_STEELBENDER          },
+    { NPC_BEAUTY,                   DATA_BEAUTY                     },
+    { NPC_ASCENDANT_LORD_OBSIDIUS,  DATA_ASCENDANT_LORD_OBSIDIUS    },
+    { NPC_RAZ_THE_CRAZED,           DATA_RAZ_THE_CRAZED             },
+    { 0,                            0                               }
 };
 
 DungeonEncounterData const encounters[] =
@@ -49,24 +56,28 @@ class instance_blackrock_caverns : public InstanceMapScript
                 LoadDungeonEncounterData(encounters);
             }
 
-            bool SetBossState(uint32 type, EncounterState state) override
+            void OnCreatureCreate(Creature* creature) override
             {
-                if (!InstanceScript::SetBossState(type, state))
-                    return false;
+                InstanceScript::OnCreatureCreate(creature);
 
-                switch (type)
+                // These adds are summoned by players (Quake) or by invisible stalkers (Angered Earth, Bound Flames), never by the
+                // boss itself, so hand them to the boss to be tracked and despawned with the encounter.
+                switch (creature->GetEntry())
                 {
-                    case DATA_ROMOGG_BONECRUSHER:
-                    case DATA_CORLA:
-                    case DATA_KARSH_STEELBENDER:
-                    case DATA_BEAUTY:
-                    case DATA_ASCENDANT_LORD_OBSIDIUS:
+                    case NPC_QUAKE:
+                    case NPC_ANGERED_EARTH:
+                        if (Creature* romogg = GetCreature(DATA_ROMOGG_BONECRUSHER))
+                            if (romogg->IsAIEnabled())
+                                romogg->AI()->JustSummoned(creature);
+                        break;
+                    case NPC_BOUND_FLAMES:
+                        if (Creature* karsh = GetCreature(DATA_KARSH_STEELBENDER))
+                            if (karsh->IsAIEnabled())
+                                karsh->AI()->JustSummoned(creature);
                         break;
                     default:
                         break;
                 }
-
-                return true;
             }
         };
 
