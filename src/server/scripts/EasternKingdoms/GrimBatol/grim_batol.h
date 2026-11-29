@@ -31,7 +31,10 @@ enum GBDataTypes
     BOSS_GENERAL_UMBRISS        = 0,
     BOSS_FORGEMASTER_THRONGUS   = 1,
     BOSS_DRAHGA_SHADOWBURNER    = 2,
-    BOSS_ERUDAX                 = 3
+    BOSS_ERUDAX                 = 3,
+
+    // Additional data
+    DATA_VALIONA
 };
 
 enum GBCreatureIds
@@ -40,7 +43,36 @@ enum GBCreatureIds
     NPC_GENERAL_UMBRISS         = 39625,
     NPC_FORGEMASTER_THRONGUS    = 40177,
     NPC_DRAHGA_SHADOWBURNER     = 40319,
-    NPC_ERUDAX                  = 40484
+    NPC_ERUDAX                  = 40484,
+
+    // General Umbriss
+    NPC_BLITZ_STALKER           = 40040,
+    NPC_GROUND_SIEGE_STALKER    = 40030,
+    NPC_MALIGNANT_TROGG         = 39984,
+    NPC_TROGG_DWELLER           = 45467,
+
+    // Forgemaster Throngus
+    NPC_CAVE_IN_STALKER         = 40228,
+    NPC_FIXATE_STALKER          = 40255,
+
+    // Drahga Shadowburner
+    NPC_INVOCATION_OF_FLAME_STALKER = 40355,
+    NPC_INVOKED_FLAMING_SPIRIT  = 40357,
+    NPC_SEEPING_TWILIGHT        = 40365,
+    NPC_DEVOURING_FLAMES        = 48798,
+    NPC_VALIONA                 = 40320,
+
+    // Erudax
+    NPC_ALEXSTRASZAS_EGG        = 40486,
+    NPC_SHADOW_GALE_STALKER     = 40567,
+    NPC_FACELESS_CORRUPTOR_1    = 40600,
+    NPC_FACELESS_CORRUPTOR_2    = 48844,
+    NPC_TWILIGHT_HATCHLING      = 39388
+};
+
+enum GBWorldStates
+{
+    WORLD_STATE_DONT_NEED_TO_BREAK_EGGS = 5117 // Eligibility of "Don't Need to Break Eggs to Make an Omelet", must stay 0
 };
 
 template <class AI, class T>
