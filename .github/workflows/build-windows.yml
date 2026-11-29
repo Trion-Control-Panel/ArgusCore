@@ -49,7 +49,9 @@ jobs:
       # MySQL 8.4 connector - download the server ZIP which contains the
       # client headers and libmysql.dll needed to build against.
       # cdn.mysql.com is the direct-download CDN (no Oracle redirect chain).
-      # dev.mysql.com/get/Downloads/... is kept as a fallback.
+      # Once a newer 8.4.x ships, Oracle moves the old ZIP from Downloads/ to
+      # archives/, so the archive path is tried first and Downloads/ second.
+      # dev.mysql.com/get/Downloads/... is kept as a last fallback.
       # -UseBasicParsing is required on headless Windows Server runners.
       # After download, verify the file is a ZIP (not an HTML error page).
       # -------------------------------------------------------------------
@@ -66,7 +68,9 @@ jobs:
           $ver  = "${{ env.MYSQL_VERSION }}"
           $file = "mysql-${ver}-winx64.zip"
           $urls = @(
+            "https://cdn.mysql.com/archives/mysql-8.4/${file}",
             "https://cdn.mysql.com/Downloads/MySQL-8.4/${file}",
+            "https://downloads.mysql.com/archives/get/p/23/file/${file}",
             "https://dev.mysql.com/get/Downloads/MySQL-8.4/${file}"
           )
           $downloaded = $false
