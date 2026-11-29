@@ -18,6 +18,7 @@
 // This is where scripts' loading functions should be declared:
 void AddSC_kezan();
 void AddSC_lost_isles();
+void AddSC_lost_isles_main();
 void AddSC_deepholm();
 void AddSC_instance_stonecore(); // Stonecore
 void AddSC_stonecore();
@@ -32,6 +33,7 @@ void AddMaelstromScripts()
 {
     AddSC_kezan();
     AddSC_lost_isles();
+    AddSC_lost_isles_main();
     AddSC_deepholm();
     AddSC_instance_stonecore(); // Stonecore
     AddSC_stonecore();
