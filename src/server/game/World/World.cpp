@@ -710,6 +710,8 @@ void World::LoadConfigSettings(bool reload)
         // Map.Partitioning.MapIds, so this is a true zero-behavior-change default.
         // MP-047: not reloadable, like every Map.Partitioning.* key - a running Map froze it.
         { .Name = "Map.Partitioning.Enabled"sv, .DefaultValue = false, .Index = CONFIG_MAP_PARTITIONING_ENABLED, .Reloadable = false },
+        { .Name = "LegacyScaling.Enable"sv, .DefaultValue = false, .Index = CONFIG_LEGACY_SCALING_ENABLE },
+        { .Name = "LegacyScaling.Taken.Enable"sv, .DefaultValue = false, .Index = CONFIG_LEGACY_SCALING_TAKEN_ENABLE },
     } };
 
     static constexpr ConfigOptionLoadDefinitionArray<uint32, INT_CONFIG_VALUE_COUNT> ints =
@@ -944,6 +946,8 @@ void World::LoadConfigSettings(bool reload)
         // re-check (f).
         { .Name = "Map.Partitioning.MinPopulationForFanout"sv, .DefaultValue = 50, .Index = CONFIG_MAP_PARTITIONING_MIN_POPULATION_FOR_FANOUT, .Min = 0,
             .Reloadable = false },
+        { .Name = "LegacyScaling.MaxExpansion"sv, .DefaultValue = 3, .Index = CONFIG_LEGACY_SCALING_MAX_EXPANSION, .Min = 0, .Max = 6 },
+        { .Name = "LegacyScaling.InstancesOnly"sv, .DefaultValue = 0, .Index = CONFIG_LEGACY_SCALING_INSTANCES_ONLY, .Min = 0, .Max = 1 },
     } };
 
     static constexpr ConfigOptionLoadDefinitionArray<uint64, INT64_CONFIG_VALUE_COUNT> int64s =
@@ -991,6 +995,8 @@ void World::LoadConfigSettings(bool reload)
         // than that regardless of override.
         { .Name = "Map.Partitioning.HaloWidth"sv, .DefaultValue = VISIBILITY_DISTANCE_GIGANTIC, .Index = CONFIG_MAP_PARTITIONING_HALO_WIDTH,
             .Min = 0.0f, .Max = MAX_VISIBILITY_DISTANCE, .Reloadable = false },
+        { .Name = "LegacyScaling.Dealt.Max"sv, .DefaultValue = 16.5f, .Index = CONFIG_LEGACY_SCALING_DEALT_MAX, .Min = 1.0f },
+        { .Name = "LegacyScaling.Taken.Min"sv, .DefaultValue = 0.1f, .Index = CONFIG_LEGACY_SCALING_TAKEN_MIN, .Min = 0.01f, .Max = 1.0f },
     } };
 
     static constexpr ConfigOptionLoadDefinitionArray<float, MAX_RATES> rates =
