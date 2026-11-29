@@ -1627,6 +1627,18 @@ void Spell::EffectEnergize()
             break;
     }
 
+    // "Gain a Rune" / "Immediately activates a Rune": adding to the power value alone readies nothing (see Spell::ReadyRunes)
+    if (power == POWER_RUNES && damage > 0)
+    {
+        if (Player* runeOwner = unitTarget->ToPlayer())
+        {
+            int32 gain = ReadyRunes(runeOwner, damage);
+            unitTarget->GetThreatManager().ForwardThreatForAssistingMe(unitCaster, float(damage) / 2, m_spellInfo, true);
+            unitCaster->SendEnergizeSpellLog(unitTarget, m_spellInfo->Id, gain, damage - gain, power);
+            return;
+        }
+    }
+
     unitCaster->EnergizeBySpell(unitTarget, m_spellInfo, damage, power);
 }
 

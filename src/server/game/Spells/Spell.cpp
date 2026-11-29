@@ -5821,6 +5821,31 @@ void Spell::RefundRunePower()
             player->SetRuneCooldown(i, 0);
 }
 
+// Runes are cooldowns: POWER_RUNES only mirrors how many of them are ready and Player::SetRuneCooldown writes that count
+// over anything else put into the power. Gaining runes therefore means finishing the recharge of that many.
+int32 Spell::ReadyRunes(Player* player, int32 count)
+{
+    uint8 maxRunes = uint8(std::min<int32>(player->GetMaxPower(POWER_RUNES), MAX_RUNES));
+    int32 readied = 0;
+    for (; readied < count; ++readied)
+    {
+        Optional<uint8> best;
+        for (uint8 i = 0; i < maxRunes; ++i)
+            if (player->GetRuneCooldown(i) && (!best || player->GetRuneCooldown(i) < player->GetRuneCooldown(*best)))
+                best = i;
+
+        if (!best)
+            break;
+
+        player->SetRuneCooldown(*best, 0);
+    }
+
+    if (readied)
+        player->ResyncRunes();
+
+    return readied;
+}
+
 void Spell::TakeReagents()
 {
     if (m_caster->GetTypeId() != TYPEID_PLAYER)

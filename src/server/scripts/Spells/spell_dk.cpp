@@ -181,34 +181,13 @@ enum Misc
     NPC_DK_DANCING_RUNE_WEAPON                  = 27893
 };
 
-// Readies up to `count` depleted runes, the ones closest to finishing their recharge first.
-// SPELL_EFFECT_ENERGIZE / SPELL_AURA_PERIODIC_ENERGIZE with POWER_RUNES only change the power value,
-// which Player::SetRuneCooldown overwrites again with the number of runes that are off cooldown, so
-// every "gain a Rune" effect has to go through the rune cooldowns themselves.
+// Readies up to `count` depleted runes. Spells whose effect energizes Runes get this from the engine
+// (Spell::EffectEnergize); this is for the gains that are not a spell effect, and for the periodic one.
 static void GainRunes(Unit* unit, int32 count)
 {
-    Player* player = unit->ToPlayer();
-    if (!player || count <= 0)
-        return;
-
-    uint8 maxRunes = uint8(std::min<int32>(player->GetMaxPower(POWER_RUNES), MAX_RUNES));
-    bool changed = false;
-    for (; count > 0; --count)
-    {
-        Optional<uint8> best;
-        for (uint8 i = 0; i < maxRunes; ++i)
-            if (player->GetRuneCooldown(i) && (!best || player->GetRuneCooldown(i) < player->GetRuneCooldown(*best)))
-                best = i;
-
-        if (!best)
-            break;
-
-        player->SetRuneCooldown(*best, 0);
-        changed = true;
-    }
-
-    if (changed)
-        player->ResyncRunes();
+    if (Player* player = unit->ToPlayer())
+        if (count > 0)
+            Spell::ReadyRunes(player, count);
 }
 
 // Bursts `count` of the caster's Festering Wounds on the target (194310 tooltip: each burst deals
@@ -3072,25 +3051,10 @@ class spell_dk_scourge_strike : public SpellScript
     }
 };
 
-// 57330 - Horn of Winter, 207062 - Murderous Efficiency, 221699 - Blood Tap
-// Their EFFECT_0 energizes Runes, see GainRunes.
-class spell_dk_gain_runes : public SpellScript
-{
-    void HandleEnergize(SpellEffIndex effIndex)
-    {
-        PreventHitDefaultEffect(effIndex);
-        GainRunes(GetCaster(), GetEffectValue());
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_dk_gain_runes::HandleEnergize, EFFECT_0, SPELL_EFFECT_ENERGIZE);
-    }
-};
-
 // 207127 - Hungering Rune Weapon
 // "Gaining $s1 Runes and ${$m2/10} Runic Power [...] every $t1 sec": EFFECT_0 is a periodic
-// energize of Runes, see GainRunes. The Runic Power effect (EFFECT_1) works as it is.
+// energize of Runes, which the engine's periodic tick does not turn into ready runes (only the
+// direct energize effect does), see GainRunes. The Runic Power effect (EFFECT_1) works as it is.
 class spell_dk_hungering_rune_weapon : public AuraScript
 {
     void HandlePeriodic(AuraEffect const* aurEff)
@@ -3231,7 +3195,6 @@ void AddSC_deathknight_spell_scripts()
     RegisterSpellScript(spell_dk_frostscythe);
     RegisterSpellScript(spell_dk_icecap);
     RegisterSpellScript(spell_dk_remorseless_winter_damage);
-    RegisterSpellScript(spell_dk_gain_runes);
     RegisterSpellScript(spell_dk_hungering_rune_weapon);
     RegisterSpellScript(spell_dk_frozen_pulse);
     RegisterSpellScript(spell_dk_glacial_advance);

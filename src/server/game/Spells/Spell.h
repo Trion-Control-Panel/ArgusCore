@@ -478,6 +478,8 @@ class TC_GAME_API Spell
 
         void TakeRunePower(bool didHit);
         void RefundRunePower();
+        // Readies up to count depleted runes (the ones closest to ready first) and resyncs the client, returns how many
+        static int32 ReadyRunes(Player* player, int32 count);
         void TakeReagents();
         void TakeCastItem();
 
