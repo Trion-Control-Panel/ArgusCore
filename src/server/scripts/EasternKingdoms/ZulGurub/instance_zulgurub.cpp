@@ -17,8 +17,11 @@
 
 #include "zulgurub.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "ScriptMgr.h"
+#include "TemporarySummon.h"
 
 DoorData const doorData[] =
 {
@@ -92,6 +95,34 @@ class instance_zulgurub : public InstanceMapScript
                     case NPC_JINDO_TRIGGER:
                         jindoTiggerGUID = creature->GetGUID();
                         break;
+                    case NPC_SPIRIT_OF_HAKKAR:
+                        spiritOfHakkarGUID = creature->GetGUID();
+                        break;
+                    case NPC_SHADOW_OF_HAKKAR:
+                        shadowOfHakkarGUID = creature->GetGUID();
+                        break;
+                    case NPC_VENOMOUS_EFFUSION:
+                    case NPC_BLOODVENOM:
+                        // Summoned by the effusion stalkers and by players (Bloodvenom force cast), not by Venoxis himself
+                        if (Creature* venoxis = instance->GetCreature(venoxisGUID))
+                            if (venoxis->IsAIEnabled())
+                                venoxis->AI()->JustSummoned(creature);
+                        break;
+                    case NPC_TOXIC_VENOMSPITTER:
+                    case NPC_MUTATED_OVERGROWTH:
+                        poisonPlantGUIDs.push_back(creature->GetGUID());
+                        if (GetBossState(DATA_VENOXIS) != DONE)
+                            creature->CastSpell(creature, SPELL_POISON_CLOUD, true);
+                        break;
+                    case NPC_TWISTED_SPIRIT:
+                        // Only the spirits called by the Spirit Portals during Jin'do's spirit phase belong to the encounter
+                        if (TempSummon* summon = creature->ToTempSummon())
+                            if (Creature* summoner = summon->GetSummonerCreatureBase())
+                                if (summoner->GetEntry() == NPC_SPIRIT_PORTAL)
+                                    if (Creature* jindo = instance->GetCreature(jindoGUID))
+                                        if (jindo->IsAIEnabled())
+                                            jindo->AI()->JustSummoned(creature);
+                        break;
                     default:
                         break;
                 }
@@ -105,14 +136,18 @@ class instance_zulgurub : public InstanceMapScript
                 switch (type)
                 {
                     case DATA_VENOXIS:
+                        if (state == DONE)
+                            for (ObjectGuid const& guid : poisonPlantGUIDs)
+                                if (Creature* plant = instance->GetCreature(guid))
+                                    plant->RemoveAurasDueToSpell(SPELL_POISON_CLOUD);
+                        [[fallthrough]];
                     case DATA_MANDOKIR:
                     case DATA_KILNARA:
                     case DATA_ZANZIL:
-                    case DATA_JINDO:
-                    case DATA_HAZZARAH:
-                    case DATA_RENATAKI:
-                    case DATA_WUSHOOLAY:
-                    case DATA_GRILEK:
+                        if (state == DONE && GetData(DATA_DEFEATED_HIGH_PRIESTS) >= 2)
+                            if (Creature* jindo = instance->GetCreature(jindoGUID))
+                                if (jindo->IsAIEnabled())
+                                    jindo->AI()->DoAction(ACTION_TRIGGER_JINDO_INTRO);
                         break;
                     default:
                         break;
@@ -121,23 +156,24 @@ class instance_zulgurub : public InstanceMapScript
                 return true;
             }
 
-            /*
-            void SetData(uint32 type, uint32 data) override
-            {
-                switch (type)
-                {
-                }
-            }
-
             uint32 GetData(uint32 type) const override
             {
                 switch (type)
                 {
+                    case DATA_DEFEATED_HIGH_PRIESTS:
+                    {
+                        uint32 count = 0;
+                        for (uint32 boss : { DATA_VENOXIS, DATA_MANDOKIR, DATA_KILNARA, DATA_ZANZIL })
+                            if (GetBossState(boss) == DONE)
+                                ++count;
+                        return count;
+                    }
+                    default:
+                        break;
                 }
 
                 return 0;
             }
-            */
 
             ObjectGuid GetGuidData(uint32 type) const override
             {
@@ -163,6 +199,10 @@ class instance_zulgurub : public InstanceMapScript
                         return grilekGUID;
                     case DATA_JINDOR_TRIGGER:
                         return jindoTiggerGUID;
+                    case DATA_SPIRIT_OF_HAKKAR:
+                        return spiritOfHakkarGUID;
+                    case DATA_SHADOW_OF_HAKKAR:
+                        return shadowOfHakkarGUID;
                     default:
                         break;
                 }
@@ -181,6 +221,9 @@ class instance_zulgurub : public InstanceMapScript
             ObjectGuid wushoolayGUID;
             ObjectGuid grilekGUID;
             ObjectGuid jindoTiggerGUID;
+            ObjectGuid spiritOfHakkarGUID;
+            ObjectGuid shadowOfHakkarGUID;
+            GuidVector poisonPlantGUIDs;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

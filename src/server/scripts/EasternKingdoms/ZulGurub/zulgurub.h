@@ -41,6 +41,22 @@ enum ZGDataTypes
 
     // Jin'do the Godbreaker
     DATA_JINDOR_TRIGGER,
+    DATA_SPIRIT_OF_HAKKAR,
+    DATA_SHADOW_OF_HAKKAR,
+
+    // Number of defeated high priests (Venoxis, Mandokir, Kilnara, Zanzil), unlocks Jin'do at 2
+    DATA_DEFEATED_HIGH_PRIESTS
+};
+
+enum ZGActions
+{
+    ACTION_TRIGGER_JINDO_INTRO      = 1
+};
+
+enum ZGSharedSpells
+{
+    SPELL_POISON_CLOUD              = 96729,
+    SPELL_COSMETIC_ALPHA_STATE_25   = 82978
 };
 
 enum ZGCreatureIds
@@ -64,7 +80,29 @@ enum ZGCreatureIds
     // Jin'do the Godbreaker
     NPC_JINDO_TRIGGER               = 52150,
     NPC_SPIRIT_OF_HAKKAR            = 52222,
-    NPC_SHADOW_OF_HAKKAR            = 52650
+    NPC_SHADOW_OF_HAKKAR            = 52650,
+    NPC_HAKKARS_CHAINS              = 52430,
+    NPC_SPIRIT_PORTAL               = 52532,
+    NPC_TWISTED_SPIRIT              = 52624,
+
+    // High Priest Venoxis
+    NPC_GENERAL_PURPOSE_DUMMY_JMF   = 45979,
+    NPC_VENOMOUS_EFFUSION_STALKER   = 52302,
+    NPC_VENOMOUS_EFFUSION           = 52288,
+    NPC_POOL_OF_ACRID_TEARS         = 52197,
+    NPC_BLOODVENOM                  = 52525,
+    NPC_TOXIC_VENOMSPITTER          = 52332,
+    NPC_MUTATED_OVERGROWTH          = 52331,
+
+    // High Priestess Kilnara
+    NPC_WAVE_OF_AGONY_STALKER       = 52160,
+    NPC_WAVE_OF_AGONY               = 52147,
+    NPC_PRIDE_OF_BETHEKK            = 52061,
+
+    // Zanzil
+    NPC_ZANZILI_BERSERKER           = 52054,
+    NPC_ZANZILI_ZOMBIE              = 52055,
+    NPC_ZANZILS_TOXIC_GAS           = 52062
 };
 
 enum ZGGameObjectIds
