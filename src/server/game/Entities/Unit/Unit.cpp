@@ -14455,10 +14455,17 @@ int32 Unit::RewardRage(uint32 baseRage, bool attacker)
         // talent who gave more rage on attack
         AddPct(addRage, GetTotalAuraModifier(SPELL_AURA_MOD_RAGE_FROM_DAMAGE_DEALT));
     }
-    // TODO: use expected max health, not actual
-    else if (Player const* player = ToPlayer())
-        if (player->GetPrimarySpecialization() == ChrSpecialization::WarriorProtection)
-            addRage = 50.0f * baseRage / static_cast<float>(GetMaxHealth());
+    else
+    {
+        // Rage from damage taken is the Protection warrior's Defensive Stance (71) only. Nobody else gains Rage
+        // for being hit (Bristling Fur 155835 grants its Rage from its own script).
+        Player const* player = ToPlayer();
+        if (!player || player->GetPrimarySpecialization() != ChrSpecialization::WarriorProtection)
+            return 0;
+
+        // TODO: use expected max health, not actual
+        addRage = 50.0f * baseRage / static_cast<float>(GetMaxHealth());
+    }
 
     addRage *= sWorld->getRate(RATE_POWER_RAGE_INCOME);
 
