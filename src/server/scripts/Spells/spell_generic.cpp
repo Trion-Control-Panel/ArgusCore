@@ -5380,6 +5380,312 @@ struct at_gen_spatial_rift : AreaTriggerAI
     }
 };
 
+enum RacialSpells
+{
+    SPELL_NO_FEATHER_FALL               = 79636,
+    SPELL_ARCANE_TORRENT_MONK           = 129597,
+    SPELL_ARCANE_TORRENT_PALADIN        = 155145,
+    SPELL_ARCANE_TORRENT_DEMON_HUNTER   = 202719,
+    SPELL_ARCANE_TORRENT_PRIEST         = 232633,
+    SPELL_TOUCH_OF_ELUNE_DAY            = 154796,
+    SPELL_TOUCH_OF_ELUNE_NIGHT          = 154797,
+    SPELL_ENTROPIC_EMBRACE_DAMAGE       = 259756,
+    SPELL_ENTROPIC_EMBRACE_HEAL         = 259760
+};
+
+// 127802 - Touch of the Grave (Undead, triggered by 5227)
+// 256893 - Light's Judgment (Lightforged Draenei, triggered by 255647)
+// 260364 - Arcane Pulse (Nightborne)
+// These have no base points in the client data: the amount is the description variable of the spell,
+//   127802: $max($AP * 1.25, $SPH)
+//   256893: $cond($gt($SP, $AP), $SP * 5, $AP * 6.25)
+//   260364: $cond($gt($SP, $AP), $SP * 0.75, $AP * 2)
+// (percent damage done and versatility are applied afterwards by the regular damage bonus calculation)
+class spell_gen_racial_ap_sp_damage : public SpellScript
+{
+public:
+    spell_gen_racial_ap_sp_damage(float apCoefficient, float spCoefficient, bool useHighest) :
+        _apCoefficient(apCoefficient), _spCoefficient(spCoefficient), _useHighest(useHighest) { }
+
+private:
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit const* /*victim*/, int32& damage, int32& /*flatMod*/, float& /*pctMod*/) const
+    {
+        Unit* caster = GetCaster();
+        float attackPower = caster->GetTotalAttackPowerValue(BASE_ATTACK);
+        float spellPower = float(caster->SpellBaseDamageBonusDone(GetSpellInfo()->GetSchoolMask()));
+
+        if (_useHighest)
+            damage = int32(std::max(attackPower * _apCoefficient, spellPower * _spCoefficient));
+        else
+            damage = int32(spellPower > attackPower ? spellPower * _spCoefficient : attackPower * _apCoefficient);
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_gen_racial_ap_sp_damage::CalculateDamage);
+    }
+
+    float _apCoefficient;
+    float _spCoefficient;
+    bool _useHighest;
+};
+
+// 69070 - Rocket Jump
+class spell_gen_rocket_jump : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_NO_FEATHER_FALL });
+    }
+
+    void HandleAfterCast() const
+    {
+        // slow fall effects exclude this aura, see the Rocket Jump description
+        GetCaster()->CastSpell(GetCaster(), SPELL_NO_FEATHER_FALL, true);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_gen_rocket_jump::HandleAfterCast);
+    }
+};
+
+// 129597 - Arcane Torrent (Monk)
+// 155145 - Arcane Torrent (Paladin)
+// 202719 - Arcane Torrent (Demon Hunter)
+// 232633 - Arcane Torrent (Priest)
+// One spell carries the resource of every specialization of the class, the description picks one of them by specialization
+class spell_gen_arcane_torrent_resource : public SpellScript
+{
+    static bool IsEffectForSpecialization(uint32 spellId, SpellEffIndex effIndex, ChrSpecialization specialization)
+    {
+        switch (spellId)
+        {
+            case SPELL_ARCANE_TORRENT_MONK:
+                switch (effIndex)
+                {
+                    case EFFECT_1: // Chi
+                        return specialization == ChrSpecialization::MonkWindwalker;
+                    case EFFECT_2: // Mana
+                        return specialization == ChrSpecialization::MonkMistweaver;
+                    case EFFECT_3: // Energy
+                        return specialization == ChrSpecialization::MonkBrewmaster;
+                    default:
+                        break;
+                }
+                break;
+            case SPELL_ARCANE_TORRENT_PALADIN:
+                // Holy Power for Retribution, mana otherwise
+                return (effIndex == EFFECT_1) == (specialization == ChrSpecialization::PaladinRetribution);
+            case SPELL_ARCANE_TORRENT_DEMON_HUNTER:
+                // Pain for Vengeance, Fury otherwise
+                return (effIndex == EFFECT_2) == (specialization == ChrSpecialization::DemonHunterVengeance);
+            case SPELL_ARCANE_TORRENT_PRIEST:
+                // Insanity for Shadow, mana otherwise
+                return (effIndex == EFFECT_2) == (specialization == ChrSpecialization::PriestShadow);
+            default:
+                break;
+        }
+
+        return true;
+    }
+
+    void HandleEnergize(SpellEffIndex effIndex)
+    {
+        Player* player = GetHitPlayer();
+        if (!player)
+            return;
+
+        if (!IsEffectForSpecialization(GetSpellInfo()->Id, effIndex, player->GetPrimarySpecialization()))
+            PreventHitDefaultEffect(effIndex);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_gen_arcane_torrent_resource::HandleEnergize, EFFECT_1, SPELL_EFFECT_ANY);
+        OnEffectHitTarget += SpellEffectFn(spell_gen_arcane_torrent_resource::HandleEnergize, EFFECT_2, SPELL_EFFECT_ANY);
+        if (m_scriptSpellId == SPELL_ARCANE_TORRENT_MONK)
+            OnEffectHitTarget += SpellEffectFn(spell_gen_arcane_torrent_resource::HandleEnergize, EFFECT_3, SPELL_EFFECT_ANY);
+    }
+};
+
+// 154748 - Touch of Elune
+class spell_gen_touch_of_elune : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_TOUCH_OF_ELUNE_DAY, SPELL_TOUCH_OF_ELUNE_NIGHT });
+    }
+
+    static uint32 GetBonusSpellId()
+    {
+        // server time, the same clock the client shows; day lasts from 6:00 to 18:00
+        int32 hour = GameTime::GetDateAndTime()->tm_hour;
+        return (hour >= 6 && hour < 18) ? SPELL_TOUCH_OF_ELUNE_DAY : SPELL_TOUCH_OF_ELUNE_NIGHT;
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
+    {
+        // each of the two removes the other one with its own effect
+        GetTarget()->CastSpell(GetTarget(), GetBonusSpellId(), true);
+    }
+
+    void HandleHeartbeat() const
+    {
+        Unit* target = GetTarget();
+        uint32 spellId = GetBonusSpellId();
+        if (!target->IsAlive() || target->HasAura(spellId))
+            return;
+
+        // not from here: the heartbeat walks the applied auras of the target and the cast removes the other bonus
+        target->m_Events.AddEventAtOffset([target, spellId, racialId = GetId()]()
+        {
+            if (target->IsAlive() && target->HasAura(racialId) && !target->HasAura(spellId))
+                target->CastSpell(target, spellId, true);
+        }, 0ms);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_TOUCH_OF_ELUNE_DAY);
+        GetTarget()->RemoveAurasDueToSpell(SPELL_TOUCH_OF_ELUNE_NIGHT);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_gen_touch_of_elune::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_gen_touch_of_elune::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnHeartbeat += AuraHeartbeatFn(spell_gen_touch_of_elune::HandleHeartbeat);
+    }
+};
+
+// 255659 - Rugged Tenacity
+class spell_gen_rugged_tenacity : public AuraScript
+{
+    // $reduction=${$STA*0.0003*60}
+    static int32 CalculateReduction(Unit const* owner)
+    {
+        return -int32(owner->GetStat(STAT_STAMINA) * 0.0003f * 60.0f);
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated) const
+    {
+        canBeRecalculated = false;
+        amount = CalculateReduction(GetUnitOwner());
+    }
+
+    void HandleHeartbeat() const
+    {
+        // follow stamina changes
+        if (AuraEffect* reduction = GetEffect(EFFECT_0))
+        {
+            int32 amount = CalculateReduction(GetUnitOwner());
+            if (reduction->GetAmount() != amount)
+                reduction->ChangeAmount(amount);
+        }
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_gen_rugged_tenacity::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_DAMAGE_TAKEN);
+        OnHeartbeat += AuraHeartbeatFn(spell_gen_rugged_tenacity::HandleHeartbeat);
+    }
+};
+
+// 256374 - Entropic Embrace
+class spell_gen_entropic_embrace : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ENTROPIC_EMBRACE_DAMAGE, SPELL_ENTROPIC_EMBRACE_HEAL });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        if (eventInfo.GetActor() != GetTarget())
+            return false;
+
+        if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
+            if (spellInfo->Id == SPELL_ENTROPIC_EMBRACE_DAMAGE || spellInfo->Id == SPELL_ENTROPIC_EMBRACE_HEAL)
+                return false;
+
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        HealInfo const* healInfo = eventInfo.GetHealInfo();
+        return (damageInfo && damageInfo->GetDamage()) || (healInfo && healInfo->GetHeal());
+    }
+
+    void HandleProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* target = nullptr;
+        uint32 spellId = 0;
+        uint32 amount = 0;
+        if (DamageInfo const* damageInfo = eventInfo.GetDamageInfo(); damageInfo && damageInfo->GetDamage())
+        {
+            target = damageInfo->GetVictim();
+            spellId = SPELL_ENTROPIC_EMBRACE_DAMAGE;
+            amount = damageInfo->GetDamage();
+        }
+        else if (HealInfo const* healInfo = eventInfo.GetHealInfo())
+        {
+            target = healInfo->GetTarget();
+            spellId = SPELL_ENTROPIC_EMBRACE_HEAL;
+            amount = healInfo->GetHeal();
+        }
+
+        int32 bonus = int32(CalculatePct(amount, aurEff->GetAmount()));
+        if (!target || bonus <= 0)
+            return;
+
+        GetTarget()->CastSpell(target, spellId, CastSpellExtraArgs(aurEff).AddSpellBP0(bonus));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_gen_entropic_embrace::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_gen_entropic_embrace::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 255652 - Light's Reckoning
+class spell_gen_lights_reckoning : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_0 } }) && ValidateSpellInfo({ spellInfo->GetEffect(EFFECT_0).TriggerSpell });
+    }
+
+    void HandleProc(AuraEffect* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        // procs on the death of the owner (spell_proc), not linked to the aura so the cast is not refused for a dead caster
+        Unit* target = GetTarget();
+        target->CastSpell(target, aurEff->GetSpellEffectInfo().TriggerSpell, TRIGGERED_FULL_MASK);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_gen_lights_reckoning::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 256896 - Light's Reckoning
+class spell_gen_lights_reckoning_eruption : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets) const
+    {
+        // the caster is dying
+        targets.remove(GetCaster());
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_gen_lights_reckoning_eruption::FilterTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ALLY);
+    }
+};
+
 class spell_gen_force_phase_update : public AuraScript
 {
     void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
@@ -5623,6 +5929,16 @@ void AddSC_generic_spell_scripts()
     RegisterSpellAndAuraScriptPair(spell_bg_defending_cart_aura, spell_bg_defending_cart_aura_AuraScript);
     RegisterSpellScript(spell_gen_spatial_rift);
     RegisterAreaTriggerAI(at_gen_spatial_rift);
+    RegisterSpellScriptWithArgs(spell_gen_racial_ap_sp_damage, "spell_gen_touch_of_the_grave", 1.25f, 1.0f, true);
+    RegisterSpellScriptWithArgs(spell_gen_racial_ap_sp_damage, "spell_gen_lights_judgment", 6.25f, 5.0f, false);
+    RegisterSpellScriptWithArgs(spell_gen_racial_ap_sp_damage, "spell_gen_arcane_pulse", 2.0f, 0.75f, false);
+    RegisterSpellScript(spell_gen_rocket_jump);
+    RegisterSpellScript(spell_gen_arcane_torrent_resource);
+    RegisterSpellScript(spell_gen_touch_of_elune);
+    RegisterSpellScript(spell_gen_rugged_tenacity);
+    RegisterSpellScript(spell_gen_entropic_embrace);
+    RegisterSpellScript(spell_gen_lights_reckoning);
+    RegisterSpellScript(spell_gen_lights_reckoning_eruption);
     RegisterSpellScript(spell_gen_force_phase_update);
     RegisterSpellScriptWithArgs(spell_gen_no_npc_damage_below_override, "spell_gen_no_npc_damage_below_override_70", 70.0f);
     RegisterSpellScript(spell_gen_abandon_vehicle);
