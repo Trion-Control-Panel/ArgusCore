@@ -38,15 +38,18 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
-#include <unordered_map>
 
 enum MonkSpells
 {
+    SPELL_MONK_BLACK_OX_BREW                            = 115399,
+    SPELL_MONK_BLACKOUT_KICK_FREE                       = 116768,
     SPELL_MONK_BLACKOUT_STRIKE                          = 205523,
+    SPELL_MONK_BREWMASTER_MONK                          = 137023,
     SPELL_MONK_BREATH_OF_FIRE                           = 115181,
     SPELL_MONK_BREATH_OF_FIRE_DOT                       = 123725,
     SPELL_MONK_DISABLE                                  = 116095,
     SPELL_MONK_DISABLE_ROOT                             = 116706,
+    SPELL_MONK_EFFUSE                                   = 116694,
     SPELL_MONK_ELUSIVE_BRAWLER                          = 195630,
     SPELL_MONK_EXPEL_HARM_DAMAGE                        = 115129,
     SPELL_MONK_MEDITATE_VISUAL                          = 124416,
@@ -87,21 +90,27 @@ enum MonkSpells
     SPELL_MONK_FLYING_SERPENT_KICK_AOE                  = 123586,
     SPELL_MONK_FLYING_SERPENT_KICK_NEW                  = 115057,
     SPELL_MONK_FORTIFYING_BREW                          = 120954,
+    SPELL_MONK_FORTIFYING_BREW_CAST                     = 115203,
     SPELL_MONK_GIFT_OF_THE_OX_AURA                       = 124502,
     SPELL_MONK_GIFT_OF_THE_OX_AT_RIGHT                   = 124503,
     SPELL_MONK_GIFT_OF_THE_OX_AT_LEFT                    = 124506,
-    SPELL_MONK_GIFT_OF_THE_OX_HEAL                       = 178173,
+    SPELL_MONK_GIFT_OF_THE_OX_HEAL                       = 124507,
+    SPELL_MONK_GUST_OF_MISTS                             = 191894,
     SPELL_MONK_HEALING_ELIXIRS_RESTORE_HEALTH            = 122281,
-    SPELL_MONK_HEALING_SPHERE_COOLDOWN                   = 224863,
+    SPELL_MONK_HEALING_SPHERE_COUNTER                    = 224863,
+    SPELL_MONK_HIGH_TOLERANCE                            = 196737,
     SPELL_MONK_HIT_COMBO                                = 196740,
     SPELL_MONK_HIT_COMBO_AURA                           = 196741,
+    SPELL_MONK_IRONSKIN_BREW_AURA                       = 215479,
     SPELL_MONK_ITEM_PVP_GLOVES_BONUS                    = 124489,
     SPELL_MONK_KEG_SMASH_AURA                           = 121253,
     SPELL_MONK_KEG_SMASH_VISUAL                         = 123662,
+    SPELL_MONK_LIFE_COCOON                              = 116849,
     SPELL_MONK_LIFECYCLES_ENVELOPING_MIST               = 197919,
     SPELL_MONK_LIFECYCLES_VIVIFY                        = 197916,
     SPELL_MONK_MASTERY_COMBO_STRIKES                    = 115636,
-    SPELL_MONK_MISTS_OF_LIFE                            = 199563, // real Legion talent id (388548 is a later-expansion drift id; confirmed via SpellEffect.db2 - EFFECT_0 is a plain DUMMY aura, matching this class's HasAuraEffect(..., EFFECT_0) check)
+    SPELL_MONK_MASTERY_GUST_OF_MISTS                    = 117907,
+    SPELL_MONK_MISTS_OF_LIFE                            = 199563, // EFFECT_0 is a plain DUMMY aura (388548 is a later-expansion id)
     SPELL_MONK_MORTAL_WOUNDS                            = 115804,
     SPELL_MONK_POWER_STRIKE_PROC                        = 129914,
     SPELL_MONK_POWER_STRIKE_ENERGIZE                    = 121283,
@@ -110,17 +119,16 @@ enum MonkSpells
     SPELL_MONK_NO_FEATHER_FALL                          = 79636,
     SPELL_MONK_PURIFYING_BREW                           = 119582,
     SPELL_MONK_RENEWING_MIST                            = 119611,
-    SPELL_MONK_RING_OF_PEACE_DISARM                     = 137461,
-    SPELL_MONK_RING_OF_PEACE_SILENCE                    = 137460,
+    SPELL_MONK_RENEWING_MIST_CAST                       = 115151,
     SPELL_MONK_RISING_SUN_KICK                          = 107428,
     SPELL_MONK_RISING_THUNDER                           = 210804,
     SPELL_MONK_ROLL_BACKWARD                            = 109131,
     SPELL_MONK_ROLL_FORWARD                             = 107427,
     SPELL_MONK_SONG_OF_CHI_JI_STUN                      = 198909,
     SPELL_MONK_SOOTHING_MIST                            = 115175,
+    SPELL_MONK_SPECIAL_DELIVERY                         = 196733,
     SPELL_MONK_SPINNING_CRANE_KICK                      = 101546,
     SPELL_MONK_SPINNING_CRANE_KICK_DAMAGE               = 107270,
-    SPELL_MONK_SOOTHING_MIST_VISUAL                     = 125955,
     SPELL_MONK_SPIRIT_OF_THE_CRANE_AURA                 = 210802,
     SPELL_MONK_SPIRIT_OF_THE_CRANE_MANA                 = 210803,
     SPELL_MONK_STAGGER_DAMAGE_AURA                      = 124255,
@@ -132,10 +140,13 @@ enum MonkSpells
     SPELL_MONK_TEACHINGS_OF_THE_MONASTERY_AURA          = 202090,
     SPELL_MONK_TIGER_PALM                               = 100780,
     SPELL_MONK_TOUCH_OF_DEATH                           = 115080,
+    SPELL_MONK_TOUCH_OF_DEATH_DAMAGE                    = 229980,
+    SPELL_MONK_TOUCH_OF_KARMA                           = 122470,
     SPELL_MONK_TOUCH_OF_KARMA_REDIRECT_DAMAGE           = 124280,
     SPELL_MONK_VIVIFY                                   = 116670,
     SPELL_MONK_WHIRLING_DRAGON_PUNCH                    = 152175,
     SPELL_MONK_WHIRLING_DRAGON_PUNCH_DAMAGE             = 158221,
+    SPELL_MONK_WHIRLING_DRAGON_PUNCH_USABLE             = 196742,
     SPELL_MONK_ZEN_PILGRIMAGE                           = 126892,
     SPELL_MONK_ZEN_PILGRIMAGE_RETURN                    = 126895,
     SPELL_MONK_ZEN_PILGRIMAGE_RETURN_AURA               = 126896,
@@ -152,8 +163,10 @@ enum MonkSpells
 // damage-dealing pattern has no precedent anywhere in ArgusCore's engine and couldn't be
 // verified to behave correctly here, so this instead multiplies the single hit's damage by
 // (stacks + 1), which delivers the same total damage as one combat-log entry rather than N.
-// The RSK-reset percentage (15%) is the reference's own value, not independently verified
-// against Legion 7.3.5 client data - flagged the same way Tactician's proc-chance was earlier.
+// The RSK-reset percentage is read from Teachings of the Monastery's own EFFECT_0 (15 in 7.3.5).
+// Spirit of the Crane's refund is 210803's EFFECT_0 / 100 percent of maximum mana per additional
+// strike (tooltip: "${$210803m1/100}.2% mana"); 210803 itself is an ENERGIZE_PCT effect whose raw
+// value would be read as whole percents, so the mana is granted directly instead of casting it.
 
 // 115399 - Black Ox Brew
 // Resets Purifying Brew's charges.
@@ -189,7 +202,8 @@ class spell_monk_blackout_kick : public SpellScript
         if (!caster || !target)
             return;
 
-        if (caster->HasAura(SPELL_MONK_TEACHINGS_OF_THE_MONASTERY) && roll_chance_i(15))
+        AuraEffect const* teachingsPassive = caster->GetAuraEffect(SPELL_MONK_TEACHINGS_OF_THE_MONASTERY, EFFECT_0);
+        if (teachingsPassive && roll_chance_i(teachingsPassive->GetAmount()))
         {
             caster->GetSpellHistory()->ResetCooldown(SPELL_MONK_RISING_SUN_KICK, true);
             if (SpellInfo const* risingSunKick = sSpellMgr->GetSpellInfo(SPELL_MONK_RISING_SUN_KICK, DIFFICULTY_NONE))
@@ -205,9 +219,13 @@ class spell_monk_blackout_kick : public SpellScript
 
             if (caster->HasAura(SPELL_MONK_SPIRIT_OF_THE_CRANE_AURA))
             {
-                CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
-                args.AddSpellBP0(int32(0.65f * float(stacks)));
-                caster->CastSpell(caster, SPELL_MONK_SPIRIT_OF_THE_CRANE_MANA, args);
+                if (SpellInfo const* manaSpell = sSpellMgr->GetSpellInfo(SPELL_MONK_SPIRIT_OF_THE_CRANE_MANA, DIFFICULTY_NONE))
+                {
+                    float manaPct = float(manaSpell->GetEffect(EFFECT_0).CalcValue(caster)) / 100.0f * float(stacks);
+                    int32 mana = int32(CalculatePct(float(caster->GetMaxPower(POWER_MANA)), manaPct));
+                    if (mana > 0)
+                        caster->EnergizeBySpell(caster, manaSpell, mana, POWER_MANA);
+                }
             }
         }
     }
@@ -279,7 +297,8 @@ class spell_monk_breath_of_fire : public SpellScript
         if (!caster || !target)
             return;
 
-        if (target->HasAura(SPELL_MONK_KEG_SMASH_AURA))
+        // Special Delivery's keg (196733) leaves the same "vulnerable to Breath of Fire" mark
+        if (target->HasAura(SPELL_MONK_KEG_SMASH_AURA) || target->HasAura(SPELL_MONK_SPECIAL_DELIVERY, caster->GetGUID()))
             caster->CastSpell(target, SPELL_MONK_BREATH_OF_FIRE_DOT, true);
     }
 
@@ -332,41 +351,76 @@ class spell_monk_elusive_brawler_stacks : public AuraScript
     }
 };
 
-// 115072 - Expel Harm (baseline, level 26): heals the caster and discharges half the amount
-// healed as damage to nearby attackable enemies. Confirmed via two independent reference sources
-// (identical implementations). Id corrected from 322101 (this doc's originally-recorded id,
-// which is a much later/modern-retail id per Wowhead) to 115072, the id both reference cores
-// agree on and the one that has existed since Mists of Pandaria through Legion.
-// Player::GetAttackableUnitListInRange doesn't exist in ArgusCore - translated to the
-// established Trinity::AnyUnfriendlyUnitInObjectRangeCheck/UnitListSearcher/
-// Cell::VisitAllObjects idiom already used elsewhere in this codebase (e.g. spell_warlock.cpp).
+// 115072 - Expel Harm
+// Legion version (tooltip: "Draw in the positive chi of all your Healing Spheres, and expel negative chi,
+// damaging the nearest enemy for $s2% of the amount healed"): every Gift of the Ox sphere the caster owns is
+// consumed for its normal heal (124507), then 115129 strikes one enemy near the caster for EFFECT_1 percent of
+// the total. The cast is only allowed while the sphere counter (224863) is up - a caster aura restriction in
+// the spell data, checked by the engine. The older "heal yourself, splash half of it on everything within 10
+// yards" design read the hit heal of a spell that has no heal effect in this build, so it always dealt zero.
 class spell_monk_expel_harm : public SpellScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo({ SPELL_MONK_EXPEL_HARM_DAMAGE });
+        return ValidateSpellInfo(
+        {
+            SPELL_MONK_EXPEL_HARM_DAMAGE,
+            SPELL_MONK_GIFT_OF_THE_OX_HEAL,
+            SPELL_MONK_GIFT_OF_THE_OX_AT_RIGHT,
+            SPELL_MONK_GIFT_OF_THE_OX_AT_LEFT
+        }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
     }
 
-    void HandleOnHit()
+    void HandleDummy(SpellEffIndex /*effIndex*/)
     {
-        Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
-        if (!caster)
+        Unit* caster = GetCaster();
+        SpellInfo const* healInfo = sSpellMgr->AssertSpellInfo(SPELL_MONK_GIFT_OF_THE_OX_HEAL, GetCastDifficulty());
+        SpellEffectInfo const& healEffect = healInfo->GetEffect(EFFECT_0);
+
+        // what one sphere heals for, to size the damage (the heals themselves go through the normal cast)
+        int32 healPerSphere = caster->SpellHealingBonusDone(caster, healInfo, healEffect.CalcValue(caster), HEAL, healEffect);
+        healPerSphere = caster->SpellHealingBonusTaken(caster, healInfo, healPerSphere, HEAL);
+
+        int32 totalHeal = 0;
+        for (uint32 sphereSpell : { uint32(SPELL_MONK_GIFT_OF_THE_OX_AT_RIGHT), uint32(SPELL_MONK_GIFT_OF_THE_OX_AT_LEFT) })
+        {
+            for (AreaTrigger* sphere : caster->GetAreaTriggers(sphereSpell))
+            {
+                caster->CastSpell(caster, SPELL_MONK_GIFT_OF_THE_OX_HEAL, true);
+                sphere->Remove();
+                totalHeal += healPerSphere;
+            }
+        }
+
+        if (totalHeal <= 0)
             return;
 
-        std::list<Unit*> enemies;
-        Trinity::AnyUnfriendlyUnitInObjectRangeCheck checker(caster, caster, 10.0f);
-        Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(caster, enemies, checker);
-        Cell::VisitAllObjects(caster, searcher, 10.0f);
-
-        int32 bp = CalculatePct(-GetHitDamage(), 50);
-        for (Unit* enemy : enemies)
-            if (caster->IsValidAttackTarget(enemy))
-                caster->CastSpell(enemy, SPELL_MONK_EXPEL_HARM_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, bp));
+        int32 damage = CalculatePct(totalHeal, GetEffectInfo(EFFECT_1).CalcValue(caster));
+        caster->CastSpell(caster, SPELL_MONK_EXPEL_HARM_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, damage));
     }
 
     void Register() override
     {
-        OnHit += SpellHitFn(spell_monk_expel_harm::HandleOnHit);
+        OnEffectHitTarget += SpellEffectFn(spell_monk_expel_harm::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 115129 - Expel Harm (damage)
+// Area effect around the caster limited to one target: keep the nearest one instead of a random one.
+class spell_monk_expel_harm_damage : public SpellScript
+{
+    void SelectNearest(std::list<WorldObject*>& targets)
+    {
+        if (targets.size() <= 1)
+            return;
+
+        targets.sort(Trinity::ObjectDistanceOrderPred(GetCaster()));
+        targets.resize(1);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_monk_expel_harm_damage::SelectNearest, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
     }
 };
 
@@ -419,7 +473,8 @@ class spell_monk_transcendence : public SpellScript
         if (!caster)
             return;
 
-        for (SpellLogEffectGenericVictimParams const& summoned : GetSpell()->GetExecuteLogEffectTargets(SPELL_EFFECT_SUMMON, &SpellLogEffect::GenericVictimTargets))
+        for (SpellLogEffectGenericVictimParams const& summoned :
+            GetSpell()->GetExecuteLogEffectTargets(SPELL_EFFECT_SUMMON, &SpellLogEffect::GenericVictimTargets))
         {
             if (Unit* spirit = ObjectAccessor::GetUnit(*caster, summoned.Victim))
             {
@@ -496,34 +551,9 @@ class spell_monk_transcendence_transfer : public SpellScript
 // Spell.db2 (no "Burst of Life" entry anywhere in logs/Spell.csv) - a Dragonflight-era Mistweaver
 // talent-tree name/id range, not Legion content.
 
-// 130654 - Chi Burst (heal)
-// The heal payload needs its own attack-power-scaled formula rather than relying on the base
-// spell data's default scaling - ported the reference's own coefficient (4.125x attack power)
-// verbatim, not independently re-derived.
-class spell_monk_chi_burst_heal : public SpellScript
-{
-    void HandleHeal(SpellEffIndex /*effIndex*/)
-    {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
-        if (!caster || !target)
-            return;
-
-        SpellInfo const* spellInfo = GetSpellInfo();
-        SpellEffectInfo const& effectInfo = spellInfo->GetEffect(EFFECT_0);
-
-        int32 healing = int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * 4.125f);
-        healing = caster->SpellDamageBonusDone(target, spellInfo, healing, HEAL, effectInfo);
-        healing = target->SpellDamageBonusTaken(caster, spellInfo, healing, HEAL);
-
-        SetHitHeal(healing);
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_monk_chi_burst_heal::HandleHeal, EFFECT_0, SPELL_EFFECT_HEAL);
-    }
-};
+// 130654 - Chi Burst (heal): no script. Its EFFECT_0 already carries the 4.125 attack power coefficient
+// in the client data and the engine applies it; the former spell_monk_chi_burst_heal computed AP * 4.125
+// itself and then ran that through the bonus pipeline, which added the coefficient a second time.
 
 // 115008 - Chi Torpedo: real data is 6 movement-only effects, no damage/heal component.
 class spell_monk_chi_torpedo : public SpellScript
@@ -783,43 +813,43 @@ class spell_monk_crackling_jade_lightning_knockback_proc_aura : public AuraScrip
 };
 
 // 122278 - Dampen Harm
-// Charge-based defensive: absorbs a percentage of any single hit large enough to exceed a
-// health-percentage threshold, consuming one charge per triggered absorb.
-// NOTE: the reference implementation computes the absorb as
-// "dmgInfo.GetDamage() * (CalcValue(EFFECT_0) / 100)" - since CalcValue returns int32, that
-// inner division truncates to 0 for any percentage under 100 (integer division), making the
-// absorb always zero. Used CalculatePct (float-based, matching the convention already used
-// throughout this codebase) instead of porting that division verbatim.
+// Legion version (tooltip: "Reduces all damage you take by $m2% to $m3% for $d, with larger attacks being
+// reduced by more"): two unlimited absorbs (EFFECT_0 physical, EFFECT_3 magic) and the two bounds as dummies
+// (EFFECT_1 = 20, EFFECT_2 = 50). The pre-Legion "three charges, only hits above a health threshold" logic
+// read EFFECT_0 (value 1) as both threshold and percentage, so it absorbed 1% of each hit.
+// The curve between the bounds is server-side and not in the client data: it is interpolated linearly on the
+// size of the hit relative to maximum health, reaching the upper bound at a hit worth all of it.
 class spell_monk_dampen_harm : public AuraScript
 {
-    int32 _healthPct = 0;
-
-    bool Load() override
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        _healthPct = GetEffectInfo(EFFECT_0).CalcValue(GetCaster());
-        return GetUnitOwner()->ToPlayer() != nullptr;
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_3 } });
     }
 
-    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
     {
         amount = -1;
+        canBeRecalculated = false;
     }
 
-    void Absorb(AuraEffect* aurEff, DamageInfo& dmgInfo, uint32& absorbAmount)
+    void Absorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
     {
         Unit* target = GetTarget();
-        uint32 threshold = target->CountPctFromMaxHealth(_healthPct);
-        if (dmgInfo.GetDamage() < threshold)
-            return;
+        float minPct = float(GetEffectInfo(EFFECT_1).CalcValue(GetCaster()));
+        float maxPct = float(GetEffectInfo(EFFECT_2).CalcValue(GetCaster()));
 
-        absorbAmount = uint32(CalculatePct(dmgInfo.GetDamage(), _healthPct));
-        aurEff->GetBase()->DropCharge();
+        float hitSize = target->GetMaxHealth() ? float(dmgInfo.GetDamage()) / float(target->GetMaxHealth()) : 1.0f;
+        float pct = minPct + (maxPct - minPct) * std::min(hitSize, 1.0f);
+
+        absorbAmount = uint32(CalculatePct(float(dmgInfo.GetDamage()), pct));
     }
 
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_monk_dampen_harm::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_monk_dampen_harm::CalculateAmount, EFFECT_3, SPELL_AURA_SCHOOL_ABSORB);
         OnEffectAbsorb += AuraEffectAbsorbFn(spell_monk_dampen_harm::Absorb, EFFECT_0);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_monk_dampen_harm::Absorb, EFFECT_3);
     }
 };
 
@@ -906,12 +936,16 @@ class spell_monk_fists_of_fury : public AuraScript
 };
 
 // 117418 - Fists of Fury (damage)
-// Manual damage formula (AttackPower * 5.25, then the normal damage-bonus-done/taken pipeline)
-// since this coefficient isn't expressible via a plain weapon-percent-damage effect. The
-// coefficient itself is the reference implementation's own value, not independently verified
-// against Legion 7.3.5 client data.
+// The damage effect of 117418 carries no coefficient of its own: the per-hit attack power coefficient is the
+// value holder on the channel, 113656 EFFECT_4 (5.734 in 7.3.5; its tooltip reads "${5*$s5} damage"). It then
+// goes through the normal damage-bonus-done/taken pipeline.
 class spell_monk_fists_of_fury_damage : public SpellScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_MONK_FISTS_OF_FURY, EFFECT_4 } });
+    }
+
     void HandleDamage(SpellEffIndex /*effIndex*/)
     {
         Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
@@ -919,7 +953,8 @@ class spell_monk_fists_of_fury_damage : public SpellScript
         if (!caster || !target)
             return;
 
-        int32 damage = int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * 5.25f);
+        float coefficient = sSpellMgr->AssertSpellInfo(SPELL_MONK_FISTS_OF_FURY, GetCastDifficulty())->GetEffect(EFFECT_4).BonusCoefficientFromAP;
+        int32 damage = int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * coefficient);
         damage = caster->SpellDamageBonusDone(target, GetSpellInfo(), damage, SPELL_DIRECT_DAMAGE, GetEffectInfo(EFFECT_0));
         damage = target->SpellDamageBonusTaken(caster, GetSpellInfo(), damage, SPELL_DIRECT_DAMAGE);
 
@@ -949,7 +984,8 @@ class spell_monk_fists_of_fury_visual_filter : public SpellScript
 
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_monk_fists_of_fury_visual_filter::RemoveInvalidTargets, EFFECT_1, TARGET_UNIT_CONE_ENEMY_24);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_monk_fists_of_fury_visual_filter::RemoveInvalidTargets,
+            EFFECT_1, TARGET_UNIT_CONE_ENEMY_24);
     }
 };
 
@@ -1021,6 +1057,26 @@ class spell_monk_fortifying_brew : public SpellScript
     }
 };
 
+// 120954 - Fortifying Brew (buff)
+// EFFECT_0 (SPELL_AURA_MOD_INCREASE_HEALTH) has no value in the client data: "increasing your current and
+// maximum health by $<health>%" is a tooltip variable (SpellDescriptionVariables 261: 20, the other branch
+// belongs to a removed glyph). The damage reduction and the Stagger bonus need nothing here.
+class spell_monk_fortifying_brew_aura : public AuraScript
+{
+    static constexpr int32 HealthPct = 20;
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
+    {
+        canBeRecalculated = false;
+        amount = int32(GetUnitOwner()->CountPctFromMaxHealth(HealthPct));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_monk_fortifying_brew_aura::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_INCREASE_HEALTH);
+    }
+};
+
 // Jade Walk (spell_monk_jade_walk, ids 450552/450553) removed: both the bound id and the target
 // id are confirmed completely absent from this build (no Spell record at all, local dump or live
 // wago.tools query), and the "Jade Walk" name doesn't exist under any id in this build either.
@@ -1028,31 +1084,47 @@ class spell_monk_fortifying_brew : public SpellScript
 // 7.3.5. The class's own Validate() already made it permanently inert (silently never loads),
 // so this was already harmless dead code - removed rather than left as unreachable.
 
+// Tiger Palm and Keg Smash "reduce the remaining cooldown on your Brews": Ironskin Brew and Purifying Brew
+// share charge category 1562 (taken from Purifying Brew's own data), Fortifying Brew and Black Ox Brew have
+// plain cooldowns. Which spells count as a Brew is not in the client data; this is the Legion set.
+void ReduceBrewCooldowns(Unit* monk, int32 seconds)
+{
+    if (seconds <= 0)
+        return;
+
+    SpellHistory* history = monk->GetSpellHistory();
+    if (SpellInfo const* purifyingBrew = sSpellMgr->GetSpellInfo(SPELL_MONK_PURIFYING_BREW, DIFFICULTY_NONE))
+        history->ModifyChargeRecoveryTime(purifyingBrew->ChargeCategoryId, -Seconds(seconds));
+
+    history->ModifyCooldown(SPELL_MONK_FORTIFYING_BREW_CAST, -Seconds(seconds));
+    history->ModifyCooldown(SPELL_MONK_BLACK_OX_BREW, -Seconds(seconds));
+}
+
 // 121253 - Keg Smash: real data has no Chi/Weakened Blows/Dizzying Haze; movement slow is native.
-// Reduces Ironskin/Purifying Brew's shared charge cooldown by 4 sec instead (ChargeCategory 1562).
+// EFFECT_3 (a dummy on the caster, value 4) is the brew cooldown reduction. Both hooks sit on single-target
+// effects: Keg Smash is an area spell, and a per-target hit hook would repeat them for every enemy struck.
 class spell_monk_keg_smash : public SpellScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo({ SPELL_MONK_PURIFYING_BREW });
+        return ValidateSpellInfo({ SPELL_MONK_PURIFYING_BREW, SPELL_MONK_KEG_SMASH_VISUAL })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_3 } });
     }
 
-    void HandleOnHit()
+    void HandleVisual(SpellEffIndex /*effIndex*/)
     {
-        Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
-        Unit* target = GetHitUnit();
-        if (!caster || !target)
-            return;
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_MONK_KEG_SMASH_VISUAL, true);
+    }
 
-        caster->CastSpell(target, SPELL_MONK_KEG_SMASH_VISUAL, true);
-
-        if (SpellInfo const* purifyingBrew = sSpellMgr->GetSpellInfo(SPELL_MONK_PURIFYING_BREW, DIFFICULTY_NONE))
-            caster->GetSpellHistory()->ModifyChargeRecoveryTime(purifyingBrew->ChargeCategoryId, -Seconds(4));
+    void HandleBrewCooldown(SpellEffIndex /*effIndex*/)
+    {
+        ReduceBrewCooldowns(GetCaster(), GetEffectValue());
     }
 
     void Register() override
     {
-        OnHit += SpellHitFn(spell_monk_keg_smash::HandleOnHit);
+        OnEffectHitTarget += SpellEffectFn(spell_monk_keg_smash::HandleVisual, EFFECT_0, SPELL_EFFECT_DUMMY);
+        OnEffectHitTarget += SpellEffectFn(spell_monk_keg_smash::HandleBrewCooldown, EFFECT_3, SPELL_EFFECT_DUMMY);
     }
 };
 
@@ -1067,27 +1139,29 @@ class spell_monk_keg_smash : public SpellScript
 // this with in Legion.
 
 // 116849 - Life Cocoon
-// Real 116849 has only 2 effects (EFFECT_0/1, both APPLY_AURA), no EFFECT_2 - hook moved to
-// EFFECT_0/SPELL_EFFECT_APPLY_AURA to match, and the dead Calming Coalescence (388220,
-// Dragonflight-only) bonus branch removed.
-// FIXME (still open): real EFFECT_0 has a 1.1 BonusCoefficient and EffectBasePoints=1, i.e. it
-// scales off healing power like a normal spell, not the flat "% of caster max health" formula
-// CalculateAbsorb() below still uses - that formula itself may be outdated for this build's real
-// Life Cocoon design; left as-is pending tooltip verification of the correct scaling.
-class spell_monk_life_cocoon : public SpellScript
+// The absorb is the tooltip's own $<shield> variable (SpellDescriptionVariables 260):
+// (($SP * 42) + $m1) * (1 + $@versadmg). The former script shielded for EFFECT_0 percent of the caster's
+// maximum health, and EFFECT_0 is 1.
+class spell_monk_life_cocoon : public AuraScript
 {
-    void CalculateAbsorb(SpellEffIndex /*effIndex*/)
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
     {
-        int32 absorb = GetCaster()->CountPctFromMaxHealth(GetEffectValue());
-        if (Player* player = GetCaster()->ToPlayer())
-            AddPct(absorb, player->GetRatingBonusValue(CR_VERSATILITY_HEALING_DONE));
+        canBeRecalculated = false;
 
-        GetSpell()->SetSpellValue({ SPELLVALUE_BASE_POINT0, absorb });
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        float absorb = float(caster->SpellBaseHealingBonusDone(GetSpellInfo()->GetSchoolMask())) * 42.0f + float(amount);
+        if (Player* player = caster->ToPlayer())
+            AddPct(absorb, player->GetRatingBonusValue(CR_VERSATILITY_HEALING_DONE) + float(player->GetTotalAuraModifier(SPELL_AURA_MOD_VERSATILITY)));
+
+        amount = int32(absorb);
     }
 
     void Register() override
     {
-        OnEffectLaunch += SpellEffectFn(spell_monk_life_cocoon::CalculateAbsorb, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_monk_life_cocoon::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
     }
 };
 
@@ -1136,7 +1210,8 @@ class spell_monk_mists_of_life : public SpellScript
         Unit* target = GetHitUnit();
 
         CastSpellExtraArgs args;
-        args.SetTriggerFlags(TRIGGERED_IGNORE_GCD | TRIGGERED_IGNORE_POWER_COST | TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_IGNORE_CAST_TIME | TRIGGERED_DONT_REPORT_CAST_ERROR);
+        args.SetTriggerFlags(TRIGGERED_IGNORE_GCD | TRIGGERED_IGNORE_POWER_COST | TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_IGNORE_CAST_TIME |
+            TRIGGERED_DONT_REPORT_CAST_ERROR);
         args.SetTriggeringSpell(GetSpell());
 
         caster->CastSpell(target, SPELL_MONK_RENEWING_MIST, args);
@@ -1271,31 +1346,32 @@ class spell_monk_renewing_mist : public SpellScript
 };
 
 // 119611 - Renewing Mist (periodic)
-// Legion's signature Renewing Mist redesign: when the current target reaches full health, the
-// HoT jumps to the most injured ally within 25 yards instead of just falling off, carrying its
-// remaining duration with it.
+// Legion's signature Renewing Mist redesign: when the current target is at full health, the HoT travels to
+// another injured ally instead of overhealing, carrying its remaining duration with it. The range is the
+// tooltip's $<range> variable (SpellDescriptionVariables 257: 20 yards). Only an injured group member that
+// does not already carry this caster's Renewing Mist is a valid destination; with none in range it stays.
 class spell_monk_renewing_mist_periodic : public AuraScript
 {
+    static constexpr float JumpRange = 20.0f;
+
     void OnTick(AuraEffect const* /*aurEff*/)
     {
         Unit* caster = GetCaster();
         Unit* target = GetTarget();
-        if (!caster || !target)
+        if (!caster || !target->IsFullHealth())
             return;
-
-        if (target->GetHealthPct() < 100.0f)
-            return;
-
-        Aura* thisAura = target->GetAura(SPELL_MONK_RENEWING_MIST);
-        if (!thisAura)
-            return;
-
-        int32 remainingDuration = thisAura->GetDuration();
 
         std::list<Unit*> targets;
-        Trinity::AnyFriendlyUnitInObjectRangeCheck check(target, target, 25.0f);
+        Trinity::AnyFriendlyUnitInObjectRangeCheck check(target, target, JumpRange);
         Trinity::UnitListSearcher<Trinity::AnyFriendlyUnitInObjectRangeCheck> searcher(target, targets, check);
-        Cell::VisitAllObjects(target, searcher, 25.0f);
+        Cell::VisitAllObjects(target, searcher, JumpRange);
+
+        ObjectGuid casterGuid = caster->GetGUID();
+        targets.remove_if([&](Unit const* unit)
+        {
+            return unit == target || !unit->IsAlive() || unit->IsFullHealth() || !caster->IsInRaidWith(unit)
+                || unit->HasAura(SPELL_MONK_RENEWING_MIST, casterGuid);
+        });
 
         if (targets.empty())
             return;
@@ -1303,12 +1379,13 @@ class spell_monk_renewing_mist_periodic : public AuraScript
         targets.sort(Trinity::Predicates::HealthPctOrderPred());
 
         Unit* newTarget = targets.front();
+        int32 remainingDuration = GetDuration();
         caster->CastSpell(newTarget, SPELL_MONK_RENEWING_MIST, true);
 
-        if (Aura* newAura = newTarget->GetAura(SPELL_MONK_RENEWING_MIST))
+        if (Aura* newAura = newTarget->GetAura(SPELL_MONK_RENEWING_MIST, casterGuid))
         {
             newAura->SetDuration(remainingDuration);
-            target->RemoveAura(SPELL_MONK_RENEWING_MIST);
+            Remove();
         }
     }
 
@@ -1318,41 +1395,10 @@ class spell_monk_renewing_mist_periodic : public AuraScript
     }
 };
 
-// 140023 - Ring of Peace
-// FIXME: SPELL_MONK_RING_OF_PEACE_DISARM/_SILENCE (137461/137460) and the bound id itself
-// (140023) are all confirmed completely absent from this build. Real Legion Ring of Peace is id
-// 116844 (confirmed via name search + tooltip: "Form a Ring of Peace at the target location...
-// Enemies that enter will be ejected from the Ring") - a completely different mechanic shape
-// than what this class implements. Real 116844's EFFECT_1 is SPELL_EFFECT_CREATE_AREATRIGGER
-// (MiscValue 718, confirmed via SpellEffect.db2), the same native pattern already used
-// correctly elsewhere in this codebase for Ring of Frost/traps/etc. - the real ability needs a
-// dedicated AreaTriggerAI (eject-on-enter, not a proc-driven silence+disarm), not a fix to this
-// class's hook/id. Left unresolved rather than guess at the AreaTrigger's real radius/knockback
-// parameters; this class is currently fully non-functional either way (bound to an absent id).
-// Proc-driven: applies a silence and a disarm to whoever triggers the effect.
-class spell_monk_ring_of_peace_aura : public AuraScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_MONK_RING_OF_PEACE_SILENCE, SPELL_MONK_RING_OF_PEACE_DISARM });
-    }
-
-    void HandleDummyProc(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
-    {
-        Unit* caster = GetCaster();
-        Unit* target = GetTarget();
-        if (!caster)
-            return;
-
-        caster->CastSpell(target, SPELL_MONK_RING_OF_PEACE_SILENCE, true);
-        caster->CastSpell(target, SPELL_MONK_RING_OF_PEACE_DISARM, true);
-    }
-
-    void Register() override
-    {
-        OnEffectProc += AuraEffectProcFn(spell_monk_ring_of_peace_aura::HandleDummyProc, EFFECT_0, SPELL_AURA_DUMMY);
-    }
-};
+// Ring of Peace: spell_monk_ring_of_peace_aura removed. It was bound to 140023 and cast 137460/137461, the
+// pre-Legion silence/disarm version; none of the three ids exists in this build. The Legion spell is 116844,
+// whose EFFECT_1 creates area trigger 718 that ejects enemies entering it - that needs an AreaTriggerAI and
+// an areatrigger_create_properties row, and is still to do.
 
 // 107428 - Rising Sun Kick
 // NOTE: previously gated its entire HandleOnHit behind Load() requiring Combat Conditioning,
@@ -1484,8 +1530,10 @@ class spell_monk_roll_aura : public AuraScript
         // here either - removed, matching the Fel Rush precedent exactly.
 
         // This is a special aura that sets backward run speed equal to forward speed
-        AfterEffectApply += AuraEffectApplyFn(spell_monk_roll_aura::ChangeRunBackSpeed, EFFECT_4, SPELL_AURA_USE_NORMAL_MOVEMENT_SPEED, AURA_EFFECT_HANDLE_REAL);
-        AfterEffectRemove += AuraEffectApplyFn(spell_monk_roll_aura::RestoreRunBackSpeed, EFFECT_4, SPELL_AURA_USE_NORMAL_MOVEMENT_SPEED, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply += AuraEffectApplyFn(spell_monk_roll_aura::ChangeRunBackSpeed,
+            EFFECT_4, SPELL_AURA_USE_NORMAL_MOVEMENT_SPEED, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectApplyFn(spell_monk_roll_aura::RestoreRunBackSpeed,
+            EFFECT_4, SPELL_AURA_USE_NORMAL_MOVEMENT_SPEED, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -1527,8 +1575,9 @@ struct at_monk_song_of_chi_ji : AreaTriggerAI
 };
 
 // Gift of the Ox healing sphere - spawned by 124503/124506
-// Heals the caster on pickup (after a short delay to avoid instant self-pickup) and clears the
-// spawn cooldown marker when the sphere expires/is removed.
+// Heals the caster on pickup (after a short delay to avoid instant self-pickup) with 124507, the spell the
+// tooltip of 124502 names, and takes one stack off the sphere counter (224863, "$s1 Healing Spheres active",
+// the aura Expel Harm requires) however the sphere goes away: pickup, Expel Harm or expiry.
 struct at_monk_gift_of_the_ox_sphere : AreaTriggerAI
 {
     using AreaTriggerAI::AreaTriggerAI;
@@ -1553,8 +1602,7 @@ struct at_monk_gift_of_the_ox_sphere : AreaTriggerAI
     void OnRemove() override
     {
         if (Unit* caster = at->GetCaster())
-            if (caster->HasAura(SPELL_MONK_HEALING_SPHERE_COOLDOWN))
-                caster->RemoveAura(SPELL_MONK_HEALING_SPHERE_COOLDOWN);
+            caster->RemoveAuraFromStack(SPELL_MONK_HEALING_SPHERE_COUNTER);
     }
 };
 
@@ -1615,12 +1663,10 @@ class spell_monk_gift_of_the_ox_aura : public AuraScript
 
     void HandleProc(ProcEventInfo& /*eventInfo*/)
     {
+        // 224863 is a stacking counter of the spheres on the ground, not a cooldown: each sphere adds one
         Unit* victim = GetTarget();
-        if (!victim || victim->HasAura(SPELL_MONK_HEALING_SPHERE_COOLDOWN))
-            return;
-
         static constexpr uint32 SpellsToCast[] = { SPELL_MONK_GIFT_OF_THE_OX_AT_RIGHT, SPELL_MONK_GIFT_OF_THE_OX_AT_LEFT };
-        victim->CastSpell(victim, SPELL_MONK_HEALING_SPHERE_COOLDOWN, true);
+        victim->CastSpell(victim, SPELL_MONK_HEALING_SPHERE_COUNTER, true);
         victim->CastSpell(victim, SpellsToCast[urand(0, 1)], true);
     }
 
@@ -1632,11 +1678,11 @@ class spell_monk_gift_of_the_ox_aura : public AuraScript
 };
 
 // 122280 - Healing Elixirs
-// Proc-driven self-heal when damage taken drops the caster below 35% health, gated by a
-// charge system (consuming one charge of the heal spell's own charge category per trigger).
+// Proc-driven self-heal when damage taken drops the caster below EFFECT_0 (35) percent health, gated by a
+// charge system: it only fires while the heal spell (122281) has a charge, and consumes one per trigger.
 class spell_monk_healing_elixirs_aura : public AuraScript
 {
-    void OnProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+    void OnProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
         PreventDefaultAction();
 
@@ -1645,13 +1691,16 @@ class spell_monk_healing_elixirs_aura : public AuraScript
         if (!caster || !dmgInfo || !dmgInfo->GetDamage())
             return;
 
-        if (!caster->HealthBelowPctDamaged(35, dmgInfo->GetDamage()))
+        if (!caster->IsAlive() || !caster->HealthBelowPctDamaged(aurEff->GetAmount(), dmgInfo->GetDamage()))
+            return;
+
+        // "will automatically trigger if you drop below $122280s1% health, and a charge is available"
+        SpellInfo const* healSpell = sSpellMgr->GetSpellInfo(SPELL_MONK_HEALING_ELIXIRS_RESTORE_HEALTH, DIFFICULTY_NONE);
+        if (!healSpell || !caster->GetSpellHistory()->HasCharge(healSpell->ChargeCategoryId))
             return;
 
         caster->CastSpell(caster, SPELL_MONK_HEALING_ELIXIRS_RESTORE_HEALTH, true);
-
-        if (SpellInfo const* healSpell = sSpellMgr->GetSpellInfo(SPELL_MONK_HEALING_ELIXIRS_RESTORE_HEALTH, DIFFICULTY_NONE))
-            caster->GetSpellHistory()->ConsumeCharge(healSpell->ChargeCategoryId);
+        caster->GetSpellHistory()->ConsumeCharge(healSpell->ChargeCategoryId);
     }
 
     void Register() override
@@ -1724,25 +1773,127 @@ void AddAndRefreshStagger(Unit* target, float amount)
         AddNewStagger(target, GetStaggerSpellId(target, amount), amount);
 }
 
+// 137384 - Combo Breaker
+// "You have a $m1% chance when you Tiger Palm to cause your next Blackout Kick to cost no Chi": EFFECT_0 is
+// only a dummy holding the chance (8); the buff is 116768, which nothing in the client data triggers.
+class spell_monk_combo_breaker : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MONK_BLACKOUT_KICK_FREE });
+    }
+
+    bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* procSpell = eventInfo.GetSpellInfo();
+        return procSpell && procSpell->Id == SPELL_MONK_TIGER_PALM && roll_chance_i(aurEff->GetAmount());
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_MONK_BLACKOUT_KICK_FREE, aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_monk_combo_breaker::CheckProc, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectProc += AuraEffectProcFn(spell_monk_combo_breaker::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 117907 - Mastery: Gust of Mists
+// "Effuse, Renewing Mist, Enveloping Mist, and Vivify also cause a gust of healing mists, instantly healing
+// the primary target for $191894s1". 191894 carries no usable coefficient (0.0001); the heal is spell power
+// times the mastery percentage, which is EFFECT_0's coefficient (13) per point of Mastery - the same way
+// Combo Strikes reads its own below.
+class spell_monk_mastery_gust_of_mists : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MONK_GUST_OF_MISTS });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Spell const* procSpell = eventInfo.GetProcSpell();
+        Unit* target = eventInfo.GetActionTarget();
+        if (!procSpell || !target || !GetTarget()->IsPlayer())
+            return false;
+
+        switch (procSpell->GetSpellInfo()->Id)
+        {
+            case SPELL_MONK_EFFUSE:
+            case SPELL_MONK_RENEWING_MIST_CAST:
+            case SPELL_MONK_ENVELOPING_MIST:
+            case SPELL_MONK_VIVIFY:
+                break;
+            default:
+                return false;
+        }
+
+        // only the primary target: Vivify also heals the allies around it
+        return procSpell->m_targets.GetUnitTarget() == target;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* caster = GetTarget();
+        SpellInfo const* gust = sSpellMgr->AssertSpellInfo(SPELL_MONK_GUST_OF_MISTS, GetCastDifficulty());
+        float masteryPct = caster->GetFloatValue(PLAYER_MASTERY) * aurEff->GetSpellEffectInfo().BonusCoefficient;
+        int32 heal = int32(CalculatePct(float(caster->SpellBaseHealingBonusDone(gust->GetSchoolMask())), masteryPct));
+        if (heal <= 0)
+            return;
+
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(heal);
+        caster->CastSpell(eventInfo.GetActionTarget(), SPELL_MONK_GUST_OF_MISTS, args);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_monk_mastery_gust_of_mists::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_monk_mastery_gust_of_mists::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
 // Mastery: Combo Strikes (115636) - shared infrastructure.
 // Windwalker's core mastery: consecutive uses of the *same* ability deal no bonus damage;
 // alternating between different abilities grants a damage bonus scaling with Mastery rating.
-// The reference implementation tracks "last ability used" per player via a `PlayerStorage` system
-// that does not exist anywhere in ArgusCore's engine (the same category of gap as Execute's
-// missing OnTakePower and Gift of the Ox's missing OnTakeDamage earlier this session). Rather
-// than requiring a new engine-wide storage system, this uses a lightweight file-scope
-// std::unordered_map keyed by player GUID instead - functionally equivalent for this single
-// purpose (remembering one spell id per player) without needing broader engine changes.
-// Entries are small (one int32 each) and only accumulate for players who have actually used a
-// Combo-Strikes-tracked ability at least once; not cleared on logout, which is an accepted
-// minor memory-retention tradeoff for this workaround, not a functional issue.
+// The "last ability used" is kept on the mastery aura itself (one script instance per player, reached
+// through Aura::GetScript), not in a file-scope container: spell scripts run on several map threads at once
+// and a shared mutable map would be written concurrently. It needs the 115636 binding to this class; without
+// it there is no state and the abilities simply get no bonus.
+class spell_monk_mastery_combo_strikes_aura : public AuraScript
+{
+public:
+    bool HasLastAbility() const { return _hasLastAbility; }
+    int32 GetLastAbility() const { return _lastAbility; }
+
+    void SetLastAbility(int32 spellId)
+    {
+        _lastAbility = spellId;
+        _hasLastAbility = true;
+    }
+
+private:
+    void Register() override { }
+
+    int32 _lastAbility = 0;
+    bool _hasLastAbility = false;
+};
+
 namespace MonkComboStrikes
 {
-    std::unordered_map<ObjectGuid, int32> lastAbilityUsed;
+    spell_monk_mastery_combo_strikes_aura* GetState(Unit const* caster)
+    {
+        if (Aura* mastery = caster->GetAura(SPELL_MONK_MASTERY_COMBO_STRIKES))
+            return mastery->GetScript<spell_monk_mastery_combo_strikes_aura>();
 
-    bool HasEntry(ObjectGuid guid) { return lastAbilityUsed.contains(guid); }
-    int32 GetEntry(ObjectGuid guid) { auto itr = lastAbilityUsed.find(guid); return itr != lastAbilityUsed.end() ? itr->second : 0; }
-    void SetEntry(ObjectGuid guid, int32 spellId) { lastAbilityUsed[guid] = spellId; }
+        return nullptr;
+    }
 
     // Applies/removes the "Hit Combo" talent's stacking haste buff (196740/196741) alongside
     // Combo Strikes tracking, matching the reference implementation's structure exactly.
@@ -1760,7 +1911,7 @@ namespace MonkComboStrikes
     // Central Combo Strikes logic shared by all three binding classes below. Returns true (and
     // applies the damage bonus in-place) if this cast counts as "different from the last
     // ability used"; false if it was a repeat (no bonus) or the very first tracked cast since
-    // login/death (nothing to compare against yet).
+    // the mastery aura was applied (nothing to compare against yet).
     bool TryToHandleDamage(Player* caster, int32 spellId, int32& damage, bool repeated = false)
     {
         if (!caster || !damage)
@@ -1770,23 +1921,25 @@ namespace MonkComboStrikes
         if (!comboStrikes)
             return false;
 
-        ObjectGuid guid = caster->GetGUID();
+        spell_monk_mastery_combo_strikes_aura* state = GetState(caster);
+        if (!state)
+            return false;
 
-        // Don't handle first cast after login or death
-        if (!MonkComboStrikes::HasEntry(guid))
+        // Don't handle the first tracked cast: there is nothing to compare it against yet
+        if (!state->HasLastAbility())
         {
-            MonkComboStrikes::SetEntry(guid, spellId);
+            state->SetLastAbility(spellId);
             return false;
         }
 
-        if (!repeated && MonkComboStrikes::GetEntry(guid) == spellId)
+        if (!repeated && state->GetLastAbility() == spellId)
         {
             HandleHitCombo(caster, false);
             return false;
         }
 
         AddPct(damage, caster->GetFloatValue(PLAYER_MASTERY) * comboStrikes->GetSpellEffectInfo().BonusCoefficient);
-        MonkComboStrikes::SetEntry(guid, spellId);
+        state->SetLastAbility(spellId);
 
         if (!repeated)
             HandleHitCombo(caster);
@@ -1859,19 +2012,19 @@ class spell_monk_mastery_combo_strikes_periodic_auras : public AuraScript
         if (!caster)
             return;
 
-        ObjectGuid guid = caster->GetGUID();
+        spell_monk_mastery_combo_strikes_aura* state = MonkComboStrikes::GetState(caster);
         int32 spellId = int32(GetSpellInfo()->Id);
 
-        if (!MonkComboStrikes::HasEntry(guid))
+        if (!state || !state->HasLastAbility())
             return;
 
-        if (MonkComboStrikes::GetEntry(guid) == spellId + 1)
+        if (state->GetLastAbility() == spellId + 1)
         {
             MonkComboStrikes::HandleHitCombo(caster, false);
             return;
         }
 
-        MonkComboStrikes::SetEntry(guid, spellId);
+        state->SetLastAbility(spellId);
         MonkComboStrikes::HandleHitCombo(caster);
     }
 
@@ -1882,23 +2035,29 @@ class spell_monk_mastery_combo_strikes_periodic_auras : public AuraScript
             return;
 
         // Prevent handling next cast
-        MonkComboStrikes::SetEntry(caster->GetGUID(), int32(GetSpellInfo()->Id) + 1);
+        if (spell_monk_mastery_combo_strikes_aura* state = MonkComboStrikes::GetState(caster))
+            state->SetLastAbility(int32(GetSpellInfo()->Id) + 1);
     }
 
     void Register() override
     {
+        // one effect per spell, so a cast is counted once: Spinning Crane Kick's driver is a periodic trigger
+        // at EFFECT_0, Fists of Fury has two periodic dummies (EFFECT_1 visual, EFFECT_2 damage) and Whirling
+        // Dragon Punch one at EFFECT_0
         if (m_scriptSpellId == SPELL_MONK_SPINNING_CRANE_KICK)
         {
-            AfterEffectApply += AuraEffectApplyFn(spell_monk_mastery_combo_strikes_periodic_auras::HandleApply, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
-            AfterEffectRemove += AuraEffectRemoveFn(spell_monk_mastery_combo_strikes_periodic_auras::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+            AfterEffectApply += AuraEffectApplyFn(spell_monk_mastery_combo_strikes_periodic_auras::HandleApply,
+                EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+            AfterEffectRemove += AuraEffectRemoveFn(spell_monk_mastery_combo_strikes_periodic_auras::HandleRemove,
+                EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
         }
         else
         {
-            // this branch covers several different spells sharing this scriptname; EFFECT_1 is
-            // wrong for at least 152175 (its real PERIODIC_DUMMY effect is at EFFECT_0) - use
-            // EFFECT_ALL so it matches whichever index actually holds it per spell
-            AfterEffectApply += AuraEffectApplyFn(spell_monk_mastery_combo_strikes_periodic_auras::HandleApply, EFFECT_ALL, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
-            AfterEffectRemove += AuraEffectRemoveFn(spell_monk_mastery_combo_strikes_periodic_auras::HandleRemove, EFFECT_ALL, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+            SpellEffIndex effIndex = m_scriptSpellId == SPELL_MONK_FISTS_OF_FURY ? EFFECT_2 : EFFECT_0;
+            AfterEffectApply += AuraEffectApplyFn(spell_monk_mastery_combo_strikes_periodic_auras::HandleApply,
+                effIndex, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+            AfterEffectRemove += AuraEffectRemoveFn(spell_monk_mastery_combo_strikes_periodic_auras::HandleRemove,
+                effIndex, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
         }
     }
 };
@@ -1955,80 +2114,54 @@ class spell_monk_mastery_combo_strikes_periodic_triggers : public SpellScript
     }
 };
 
-// 115175 - Soothing Mist
-// Mistweaver's healing channel: applies a visual on the target while channeling, has a 25%
-// chance per tick to generate a Chi, and cleans up the visual when the channel ends.
-// NOTE: the reference implementation also crosses over into the Jade Serpent Statue mechanic here
-// (redirecting the channel through a summoned totem, creature entry 60849) - not ported, since
-// that requires a creature_template row this repo's SQL has no record of (the same kind of
-// unverified NPC data dependency that blocked Ravager earlier this session). The core
-// player-facing healing channel and Chi generation are unaffected by omitting it.
-// Real Soothing Mist has no chance-based resource generation; vestigial MoP-era logic removed.
-class spell_monk_soothing_mist : public AuraScript
-{
-    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        if (Unit* target = GetTarget())
-            target->CastSpell(target, SPELL_MONK_SOOTHING_MIST_VISUAL, true);
-    }
+// 115175 - Soothing Mist: no script. The former spell_monk_soothing_mist only cast and removed a "visual"
+// (125955) that does not exist in this build; the channel and its periodic heal are native. The Jade Serpent
+// Statue crossover (the statue mirroring the channel, creature 60849) is not implemented.
 
-    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        if (Unit* target = GetTarget())
-            target->RemoveAura(SPELL_MONK_SOOTHING_MIST_VISUAL);
-    }
-
-    void Register() override
-    {
-        AfterEffectApply += AuraEffectApplyFn(spell_monk_soothing_mist::OnApply, EFFECT_0, SPELL_AURA_PERIODIC_HEAL, AURA_EFFECT_HANDLE_REAL);
-        AfterEffectRemove += AuraEffectRemoveFn(spell_monk_soothing_mist::OnRemove, EFFECT_0, SPELL_AURA_PERIODIC_HEAL, AURA_EFFECT_HANDLE_REAL);
-    }
-};
-
-// 193884 - Soothing Mist (redirect)
-// Lets other instant Mistweaver spells cast while channeling Soothing Mist without breaking
-// the channel, by re-casting Soothing Mist on the same target when this driver aura procs.
+// 193884 - Soothing Mist (passive)
+// "Effuse, Enveloping Mist, Vivify, and Life Cocoon also trigger Soothing Mist": after one of those four
+// casts the Monk starts channeling Soothing Mist (115175) on its target.
 class spell_monk_soothing_mist_aura : public AuraScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MONK_SOOTHING_MIST });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* procSpell = eventInfo.GetSpellInfo();
+        if (!procSpell || !eventInfo.GetActionTarget())
+            return false;
+
+        switch (procSpell->Id)
+        {
+            case SPELL_MONK_EFFUSE:
+            case SPELL_MONK_ENVELOPING_MIST:
+            case SPELL_MONK_VIVIFY:
+            case SPELL_MONK_LIFE_COCOON:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
-        Unit* caster = GetCaster();
-        if (!caster || !eventInfo.GetProcTarget())
-            return;
-
-        caster->CastSpell(eventInfo.GetActionTarget(), SPELL_MONK_SOOTHING_MIST, true);
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(eventInfo.GetActionTarget(), SPELL_MONK_SOOTHING_MIST, true);
     }
 
     void Register() override
     {
+        DoCheckProc += AuraCheckProcFn(spell_monk_soothing_mist_aura::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_monk_soothing_mist_aura::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
-// 116694 - Surging Mist
-// Redirects to whoever the caster is currently channeling Soothing Mist on, if any; the heal
-// itself is native (real EFFECT_0 is SPELL_EFFECT_HEAL, confirmed via SpellEffect.db2 - not a
-// DUMMY that casts a separate SPELL_MONK_SURGING_MIST_HEAL, which is itself confirmed absent from
-// this build), so only the target-redirect hook is needed.
-class spell_monk_surging_mist : public SpellScript
-{
-    void SelectTarget(WorldObject*& target)
-    {
-        Unit* caster = GetCaster();
-        if (!caster || caster->GetChannelSpellId() != SPELL_MONK_SOOTHING_MIST)
-            return;
-
-        DynamicFieldStructuredView<ObjectGuid> channelObjects = caster->GetChannelObjects();
-        if (channelObjects.size() == 1)
-            if (Unit* soothingMistTarget = ObjectAccessor::GetUnit(*caster, *channelObjects.begin()))
-                target = soothingMistTarget;
-    }
-
-    void Register() override
-    {
-        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_monk_surging_mist::SelectTarget, EFFECT_0, TARGET_UNIT_TARGET_ALLY);
-    }
-};
+// 116694 - Effuse: spell_monk_surging_mist removed. It redirected the heal to whoever the caster was
+// channeling Soothing Mist on, which was Surging Mist's behaviour before Legion; in 7.3.5 Soothing Mist is a
+// follow-up channel that ends on the next action, and Effuse heals the unit it is cast on.
 
 // Removed spell_monk_surging_mist_glyphed: bound to 123273, a MoP-era "Glyph of Surging Mist" id -
 // the Glyph system doesn't exist in Legion and 123273 is confirmed absent from this build's
@@ -2059,24 +2192,84 @@ class spell_monk_spear_hand_strike : public SpellScript
 };
 
 // 119582 - Purifying Brew
-// Halves whatever Stagger DoT is currently active (Light/Moderate/Heavy), using the existing
-// FindExistingStaggerEffect helper shared with the other Stagger scripts in this file.
+// "Clears $s1% of your damage delayed with Stagger": EFFECT_0 is 40 in 7.3.5 (Elusive Dance adds to it through
+// a native spell modifier), not a flat half. The pool is changed with a reapply so the per-tick amount is
+// recomputed, and the Light/Moderate/Heavy debuff is swapped when the smaller pool falls into another tier.
 class spell_monk_purifying_brew : public SpellScript
 {
-    void HandleOnHit()
+    void HandleDummy(SpellEffIndex /*effIndex*/)
     {
-        Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
-        if (!caster)
+        Unit* caster = GetCaster();
+        Aura* staggerAura = FindExistingStaggerEffect(caster);
+        if (!staggerAura)
             return;
 
-        if (Aura* staggerAura = FindExistingStaggerEffect(caster))
-            if (AuraEffect* total = staggerAura->GetEffect(AuraStaggerEffectTotal))
-                total->ChangeAmount(total->GetAmount() / 2);
+        AuraEffect* total = staggerAura->GetEffect(AuraStaggerEffectTotal);
+        if (!total)
+            return;
+
+        int32 clearedPct = std::clamp(GetEffectValue(), 0, 100);
+        float newAmount = float(total->GetAmount()) * float(100 - clearedPct) / 100.0f;
+        if (newAmount < 1.0f)
+        {
+            caster->RemoveAura(staggerAura);
+            return;
+        }
+
+        uint32 spellId = GetStaggerSpellId(caster, newAmount);
+        if (spellId == staggerAura->GetId())
+            total->ChangeAmount(int32(newAmount), false, true /* reapply */);
+        else
+        {
+            caster->RemoveAura(staggerAura);
+            AddNewStagger(caster, spellId, newAmount);
+        }
     }
 
     void Register() override
     {
-        OnHit += SpellHitFn(spell_monk_purifying_brew::HandleOnHit);
+        OnEffectHitTarget += SpellEffectFn(spell_monk_purifying_brew::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 115308 - Ironskin Brew
+// The castable spell is a bare dummy; the buff is 215479 ("Your Stagger amount is increased by an additional
+// $w1%", read by spell_monk_stagger). Drinking again while it is up adds a full duration on top of what is
+// left instead of overwriting it, up to 215479 EFFECT_1 (3) times the base duration.
+class spell_monk_ironskin_brew : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MONK_IRONSKIN_BREW_AURA })
+            && ValidateSpellEffect({ { SPELL_MONK_IRONSKIN_BREW_AURA, EFFECT_1 } });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+
+        int32 remaining = 0;
+        if (Aura const* current = caster->GetAura(SPELL_MONK_IRONSKIN_BREW_AURA, caster->GetGUID()))
+            remaining = current->GetDuration();
+
+        caster->CastSpell(caster, SPELL_MONK_IRONSKIN_BREW_AURA, true);
+
+        if (remaining <= 0)
+            return;
+
+        if (Aura* ironskin = caster->GetAura(SPELL_MONK_IRONSKIN_BREW_AURA, caster->GetGUID()))
+        {
+            int32 baseDuration = ironskin->CalcMaxDuration();
+            int32 maxStacked = baseDuration * std::max(ironskin->GetSpellInfo()->GetEffect(EFFECT_1).CalcValue(caster), 1);
+            int32 duration = std::min(remaining + baseDuration, maxStacked);
+            ironskin->SetMaxDuration(duration);
+            ironskin->SetDuration(duration);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_monk_ironskin_brew::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
 
@@ -2125,57 +2318,82 @@ class spell_monk_guard : public AuraScript
 };
 
 // 115069 - Stagger
+// Legion's Stagger is a flat percentage, all of it in the client data: EFFECT_8 is the base (40, the tooltip's
+// "delaying $s9% of Physical damage"), High Tolerance adds its EFFECT_0, Ironskin Brew adds 215479 EFFECT_0
+// and Fortifying Brew adds 115203 EFFECT_0 while its buff is up; magic is staggered at EFFECT_0 percent of
+// that ("Affects magical attacks at $s1% effectiveness"). EFFECT_2 is the physical absorb and EFFECT_3 the
+// magic one. Both are scripted and unlimited: left to the engine, EFFECT_3's nominal amount (10) is used up
+// by the first spell that lands and the whole passive is removed with it.
 class spell_monk_stagger : public AuraScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo({ SPELL_MONK_STAGGER_LIGHT, SPELL_MONK_STAGGER_MODERATE, SPELL_MONK_STAGGER_HEAVY });
+        return ValidateSpellInfo({ SPELL_MONK_STAGGER_LIGHT, SPELL_MONK_STAGGER_MODERATE, SPELL_MONK_STAGGER_HEAVY })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_8 }, { SPELL_MONK_FORTIFYING_BREW_CAST, EFFECT_0 } });
     }
 
-    void AbsorbNormal(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& /*absorbAmount*/)
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
     {
-        Absorb(dmgInfo, 1.0f);
+        amount = -1;
+        canBeRecalculated = false;
     }
 
-    void AbsorbMagic(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& /*absorbAmount*/)
+    float GetStaggerPct() const
     {
-        AuraEffect const* effect = GetEffect(EFFECT_4);
-        if (!effect)
-            return;
+        Unit* target = GetTarget();
+        int32 pct = GetEffectInfo(EFFECT_8).CalcValue(target);
 
-        Absorb(dmgInfo, float(effect->GetAmount()) / 100.0f);
+        if (AuraEffect const* highTolerance = target->GetAuraEffect(SPELL_MONK_HIGH_TOLERANCE, EFFECT_0))
+            pct += highTolerance->GetAmount();
+
+        if (AuraEffect const* ironskinBrew = target->GetAuraEffect(SPELL_MONK_IRONSKIN_BREW_AURA, EFFECT_0))
+            pct += ironskinBrew->GetAmount();
+
+        if (target->HasAura(SPELL_MONK_FORTIFYING_BREW))
+            pct += sSpellMgr->AssertSpellInfo(SPELL_MONK_FORTIFYING_BREW_CAST, DIFFICULTY_NONE)->GetEffect(EFFECT_0).CalcValue(target);
+
+        return float(std::clamp(pct, 0, 100));
     }
 
-    void Absorb(DamageInfo& dmgInfo, float multiplier)
+    void AbsorbNormal(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
     {
-        // Prevent default action (which would remove the aura)
+        Absorb(dmgInfo, absorbAmount, GetStaggerPct());
+    }
+
+    void AbsorbMagic(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        AuraEffect const* effectiveness = GetEffect(EFFECT_0);
+        Absorb(dmgInfo, absorbAmount, effectiveness ? CalculatePct(GetStaggerPct(), float(effectiveness->GetAmount())) : 0.0f);
+    }
+
+    void Absorb(DamageInfo& dmgInfo, uint32& absorbAmount, float pct)
+    {
+        // Prevent default action (which would use up and remove the aura)
         PreventDefaultAction();
+        absorbAmount = 0;
 
         // make sure damage doesn't come from stagger damage spell SPELL_MONK_STAGGER_DAMAGE_AURA
         if (SpellInfo const* dmgSpellInfo = dmgInfo.GetSpellInfo())
             if (dmgSpellInfo->Id == SPELL_MONK_STAGGER_DAMAGE_AURA)
                 return;
 
-        AuraEffect const* effect = GetEffect(AuraStaggerEffectTick);
-        if (!effect)
+        uint32 staggered = uint32(CalculatePct(float(dmgInfo.GetDamage()), pct));
+        if (!staggered)
             return;
 
-        // Absorb X percentage of the damage
-        float absorbAmount = float(dmgInfo.GetDamage()) * multiplier;
-        if (absorbAmount > 0)
-        {
-            dmgInfo.AbsorbDamage(absorbAmount);
+        dmgInfo.AbsorbDamage(staggered);
+        absorbAmount = staggered;
 
-            // Cast stagger and make it tick on each tick
-            AddAndRefreshStagger(GetTarget(), absorbAmount);
-        }
+        // Cast stagger and make it tick on each tick
+        AddAndRefreshStagger(GetTarget(), float(staggered));
     }
 
     void Register() override
     {
-        // real Stagger (115069) has only 1 SCHOOL_ABSORB effect (EFFECT_2), not one at EFFECT_1
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_monk_stagger::CalculateAmount, EFFECT_2, SPELL_AURA_SCHOOL_ABSORB);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_monk_stagger::CalculateAmount, EFFECT_3, SPELL_AURA_SCHOOL_ABSORB);
         OnEffectAbsorb += AuraEffectAbsorbFn(spell_monk_stagger::AbsorbNormal, EFFECT_2);
-        OnEffectAbsorb += AuraEffectAbsorbFn(spell_monk_stagger::AbsorbMagic, EFFECT_2);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_monk_stagger::AbsorbMagic, EFFECT_3);
     }
 };
 
@@ -2294,6 +2512,22 @@ class spell_monk_teachings_of_the_monastery : public AuraScript
     }
 };
 
+// 100780 - Tiger Palm
+// "$?a137023[Reduces the remaining cooldown on your Brews by $s3 sec.]": EFFECT_2 (value 1), Brewmaster only.
+class spell_monk_tiger_palm : public SpellScript
+{
+    void HandleBrewCooldown(SpellEffIndex /*effIndex*/)
+    {
+        if (GetCaster()->HasAura(SPELL_MONK_BREWMASTER_MONK))
+            ReduceBrewCooldowns(GetCaster(), GetEffectValue());
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_monk_tiger_palm::HandleBrewCooldown, EFFECT_2, SPELL_EFFECT_DUMMY);
+    }
+};
+
 // 116841 - Tiger's Lust
 class spell_monk_tigers_lust : public SpellScript
 {
@@ -2309,21 +2543,15 @@ class spell_monk_tigers_lust : public SpellScript
 };
 
 // 115080 - Touch of Death
-// Deals damage equal to a percentage of the caster's (not the target's) max health - halved
-// against player targets, matching Legion's well-known Touch of Death design (execute-style
-// instant kill vs. NPCs, balanced down for PvP). Self-referential: each tick recomputes the
-// damage and re-casts this same spell id on the original target with the new value as a
-// custom base point, rather than driving a separate damage sub-spell.
-// UPDATE: the reference implementation's own CalculateAmount had a Mastery: Combo Strikes integration commented
-// out (with an author TODO note, "need to merge, already did" — never finished). Initially left
-// unported for that reason, but the user asked to complete it, so the full Combo Strikes system
-// (see the "Mastery: Combo Strikes - shared infrastructure" block above) was built and this
-// integration is now wired in below.
+// Deals damage equal to EFFECT_1 percent of the caster's (not the target's) max health when the aura's single
+// tick comes due after 8 sec - halved against player targets ("reduced against players"). The damage itself
+// is 229980; casting 115080 again from its own tick, as was done before, only applied a second copy of the
+// aura (115080 has no damage effect) and dealt nothing. Mastery: Combo Strikes is applied to the amount.
 class spell_monk_touch_of_death : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MONK_TOUCH_OF_DEATH, SPELL_MONK_MASTERY_COMBO_STRIKES });
+        return ValidateSpellInfo({ SPELL_MONK_TOUCH_OF_DEATH_DAMAGE, SPELL_MONK_MASTERY_COMBO_STRIKES });
     }
 
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
@@ -2353,7 +2581,7 @@ class spell_monk_touch_of_death : public AuraScript
 
         CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
         args.AddSpellBP0(aurEff->GetAmount());
-        caster->CastSpell(owner, SPELL_MONK_TOUCH_OF_DEATH, args);
+        caster->CastSpell(owner, SPELL_MONK_TOUCH_OF_DEATH_DAMAGE, args);
     }
 
     void Register() override
@@ -2364,61 +2592,96 @@ class spell_monk_touch_of_death : public AuraScript
 };
 
 // 122470 - Touch of Karma
-// Absorbs damage up to the caster's max health, redirecting 1/16th of total absorbed damage
-// back to the attacker as periodic damage - tracked cumulatively across the aura's duration
-// (each new hit recalculates the redirect from the running total, not just the latest hit).
-class spell_monk_touch_of_karma : public AuraScript
+// The spell puts two auras down: a dummy on the enemy (EFFECT_0) and an absorb on the Monk (EFFECT_1) capped
+// at EFFECT_2 percent of his maximum health ("Damage cannot exceed $s3% of your maximum health"). Everything
+// the shield absorbs goes to the marked enemy - whoever dealt it - as 124280, a Nature DoT; what an earlier
+// redirect still has left to tick is carried into the new application.
+class spell_monk_touch_of_karma_aura : public AuraScript
 {
-    uint32 _totalAbsorbAmount = 0;
+public:
+    void SetKarmaTarget(ObjectGuid guid) { _karmaTarget = guid; }
 
-    bool Load() override
+private:
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        _totalAbsorbAmount = 0;
-        return true;
+        return ValidateSpellInfo({ SPELL_MONK_TOUCH_OF_KARMA_REDIRECT_DAMAGE })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 }, { SPELL_MONK_TOUCH_OF_KARMA_REDIRECT_DAMAGE, EFFECT_0 } });
     }
 
-    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
     {
+        canBeRecalculated = false;
         if (Unit* caster = GetCaster())
-            amount = int32(caster->GetMaxHealth());
+            amount = int32(caster->CountPctFromMaxHealth(GetEffectInfo(EFFECT_2).CalcValue(caster)));
     }
 
-    void OnAbsorb(AuraEffect* aurEff, DamageInfo& dmgInfo, uint32& /*absorbAmount*/)
+    void OnAbsorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
     {
-        Unit* caster = dmgInfo.GetVictim();
-        Unit* attacker = dmgInfo.GetAttacker();
-        if (!caster || !attacker)
+        Unit* monk = GetTarget();
+        int32 absorbed = int32(std::min(absorbAmount, dmgInfo.GetDamage()));
+        if (absorbed <= 0)
             return;
 
-        _totalAbsorbAmount += dmgInfo.GetDamage();
+        Unit* karmaTarget = ObjectAccessor::GetUnit(*monk, _karmaTarget);
+        if (!karmaTarget || !karmaTarget->IsAlive() || !karmaTarget->HasAura(GetId(), monk->GetGUID()))
+            return;
 
-        if (attacker->HasAura(aurEff->GetSpellInfo()->Id, caster->GetGUID()))
-        {
-            CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
-            args.AddSpellBP0(int32(_totalAbsorbAmount / 16));
-            caster->CastSpell(attacker, SPELL_MONK_TOUCH_OF_KARMA_REDIRECT_DAMAGE, args);
-        }
+        SpellInfo const* redirect = sSpellMgr->AssertSpellInfo(SPELL_MONK_TOUCH_OF_KARMA_REDIRECT_DAMAGE, GetCastDifficulty());
+        int32 period = int32(redirect->GetEffect(EFFECT_0).ApplyAuraPeriod);
+        int32 ticks = period > 0 ? std::max(redirect->GetMaxDuration() / period, 1) : 1;
+
+        int32 pending = absorbed;
+        if (AuraEffect const* running = karmaTarget->GetAuraEffect(SPELL_MONK_TOUCH_OF_KARMA_REDIRECT_DAMAGE, EFFECT_0, monk->GetGUID()))
+            pending += running->GetAmount() * int32(running->GetRemainingTicks());
+
+        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+        args.AddSpellBP0(pending / ticks);
+        monk->CastSpell(karmaTarget, SPELL_MONK_TOUCH_OF_KARMA_REDIRECT_DAMAGE, args);
     }
 
     void Register() override
     {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_monk_touch_of_karma::CalculateAmount, EFFECT_1, SPELL_AURA_SCHOOL_ABSORB);
-        OnEffectAbsorb += AuraEffectAbsorbFn(spell_monk_touch_of_karma::OnAbsorb, EFFECT_1);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_monk_touch_of_karma_aura::CalculateAmount, EFFECT_1, SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_monk_touch_of_karma_aura::OnAbsorb, EFFECT_1);
+    }
+
+    ObjectGuid _karmaTarget;
+};
+
+// 122470 - Touch of Karma: tells the Monk's own aura which enemy was marked.
+class spell_monk_touch_of_karma : public SpellScript
+{
+    void HandleAfterHit()
+    {
+        Unit* target = GetExplTargetUnit();
+        if (!target || GetHitUnit() != GetCaster())
+            return;
+
+        if (Aura* shield = GetHitAura())
+            if (spell_monk_touch_of_karma_aura* script = shield->GetScript<spell_monk_touch_of_karma_aura>())
+                script->SetKarmaTarget(target->GetGUID());
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_monk_touch_of_karma::HandleAfterHit);
     }
 };
 
+// Whirling Dragon Punch is "only usable while Fists of Fury and Rising Sun Kick are on cooldown".
+bool AreWhirlingDragonPunchCooldownsRunning(Unit const* monk)
+{
+    SpellInfo const* risingSunKick = sSpellMgr->GetSpellInfo(SPELL_MONK_RISING_SUN_KICK, DIFFICULTY_NONE);
+    if (!risingSunKick)
+        return false;
+
+    SpellHistory const* history = monk->GetSpellHistory();
+    return history->HasCooldown(SPELL_MONK_FISTS_OF_FURY) && !history->HasCharge(risingSunKick->ChargeCategoryId);
+}
+
 // 152175 - Whirling Dragon Punch
-// Periodic driver: each tick casts the actual damage sub-spell (158221). Without this, the
-// spell_monk_mastery_combo_strikes_periodic_auras binding added earlier this session tracks
-// combo state on this aura's apply/remove, but nothing was actually driving its damage - a gap
-// found while investigating this ability further, not caught when Combo Strikes was built.
-// NOTE: a companion PlayerScript in the reference implementation ties Whirling Dragon Punch's
-// "usable window" to Fists of Fury and Rising Sun Kick's cooldowns via
-// PlayerScript::OnCooldownStart/OnChargeRecoveryTimeStart - neither hook exists in ArgusCore's
-// PlayerScript at all (the same category of gap as Execute's missing OnTakePower and Gift of
-// the Ox's missing OnTakeDamage). That gating mechanic is deferred; this fix covers only the
-// actual damage-dealing half, which has no such dependency.
-class spell_monk_whirling_dragon_punch : public AuraScript
+// Periodic driver: each tick casts the actual damage sub-spell (158221).
+class spell_monk_whirling_dragon_punch_aura : public AuraScript
 {
     void OnTick(AuraEffect const* /*aurEff*/)
     {
@@ -2428,7 +2691,77 @@ class spell_monk_whirling_dragon_punch : public AuraScript
 
     void Register() override
     {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_monk_whirling_dragon_punch::OnTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_monk_whirling_dragon_punch_aura::OnTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 152175 - Whirling Dragon Punch
+// The spell data requires the caster aura 196742, which spell_monk_whirling_dragon_punch_enabler grants; that
+// aura can outlast the real window (see there), so the cooldowns are checked again here.
+class spell_monk_whirling_dragon_punch : public SpellScript
+{
+    SpellCastResult CheckCast()
+    {
+        if (!AreWhirlingDragonPunchCooldownsRunning(GetCaster()))
+            return SPELL_FAILED_CASTER_AURASTATE;
+
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_monk_whirling_dragon_punch::CheckCast);
+    }
+};
+
+// 113656 - Fists of Fury, 107428 - Rising Sun Kick
+// Grants 196742, the aura that makes Whirling Dragon Punch castable, once both spells are on cooldown, for
+// as long as both stay there. Nothing in the client data triggers 196742, and there is no cooldown hook to
+// drive it from, so it is applied when either spell is cast. Rising Sun Kick's remaining recharge cannot be
+// read, only its full recovery time: when Fists of Fury is the later cast the aura may run a little long,
+// which the cast check on 152175 covers.
+class spell_monk_whirling_dragon_punch_enabler : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+        {
+            SPELL_MONK_WHIRLING_DRAGON_PUNCH,
+            SPELL_MONK_WHIRLING_DRAGON_PUNCH_USABLE,
+            SPELL_MONK_FISTS_OF_FURY,
+            SPELL_MONK_RISING_SUN_KICK
+        });
+    }
+
+    bool Load() override
+    {
+        Player* player = GetCaster()->ToPlayer();
+        return player && player->HasSpell(SPELL_MONK_WHIRLING_DRAGON_PUNCH);
+    }
+
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        if (!AreWhirlingDragonPunchCooldownsRunning(caster))
+            return;
+
+        SpellHistory* history = caster->GetSpellHistory();
+        int32 window = int32(history->GetRemainingCooldown(sSpellMgr->AssertSpellInfo(SPELL_MONK_FISTS_OF_FURY, DIFFICULTY_NONE)).count());
+        window = std::min(window, history->GetChargeRecoveryTime(sSpellMgr->AssertSpellInfo(SPELL_MONK_RISING_SUN_KICK, DIFFICULTY_NONE)->ChargeCategoryId));
+        if (window <= 0)
+            return;
+
+        caster->CastSpell(caster, SPELL_MONK_WHIRLING_DRAGON_PUNCH_USABLE, true);
+        if (Aura* usable = caster->GetAura(SPELL_MONK_WHIRLING_DRAGON_PUNCH_USABLE))
+        {
+            usable->SetMaxDuration(window);
+            usable->SetDuration(window);
+        }
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_monk_whirling_dragon_punch_enabler::HandleAfterCast);
     }
 };
 
@@ -2497,7 +2830,8 @@ class spell_monk_zen_pilgrimage_return : public SpellScript
 };
 
 // 124081 - Zen Pulse
-// Casts a self-heal (198487) alongside its own damage effect.
+// "Deals $s2 damage to all enemies within $A2 yds of the target. The ally is healed for $198487s1 per enemy
+// damaged": one heal (198487) on the ally the spell was cast on - not on the caster - for each enemy hit.
 class spell_monk_zen_pulse : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2507,8 +2841,8 @@ class spell_monk_zen_pulse : public SpellScript
 
     void OnHit(SpellEffIndex /*effIndex*/)
     {
-        if (Unit* caster = GetCaster())
-            caster->CastSpell(caster, SPELL_MONK_ZEN_PULSE_HEAL, true);
+        if (Unit* ally = GetExplTargetUnit())
+            GetCaster()->CastSpell(ally, SPELL_MONK_ZEN_PULSE_HEAL, true);
     }
 
     void Register() override
@@ -2622,9 +2956,9 @@ void AddSC_monk_spell_scripts()
     RegisterSpellScript(spell_monk_elusive_brawler_mastery);
     RegisterSpellScript(spell_monk_elusive_brawler_stacks);
     RegisterSpellScript(spell_monk_expel_harm);
+    RegisterSpellScript(spell_monk_expel_harm_damage);
     RegisterSpellScript(spell_monk_transcendence);
     RegisterSpellScript(spell_monk_transcendence_transfer);
-    RegisterSpellScript(spell_monk_chi_burst_heal);
     RegisterSpellScript(spell_monk_chi_torpedo);
     RegisterSpellScript(spell_monk_chi_wave);
     RegisterSpellScript(spell_monk_chi_wave_damage_missile);
@@ -2640,11 +2974,15 @@ void AddSC_monk_spell_scripts()
     RegisterSpellScript(spell_monk_fists_of_fury_visual);
     RegisterSpellScript(spell_monk_flying_serpent_kick);
     RegisterSpellScript(spell_monk_fortifying_brew);
+    RegisterSpellScript(spell_monk_fortifying_brew_aura);
     RegisterSpellScript(spell_monk_gift_of_the_ox_aura);
     RegisterSpellScript(spell_monk_healing_elixirs_aura);
     RegisterSpellScript(spell_monk_keg_smash);
     RegisterSpellScript(spell_monk_life_cocoon);
     RegisterSpellScript(spell_monk_lifecycles);
+    RegisterSpellScript(spell_monk_combo_breaker);
+    RegisterSpellScript(spell_monk_mastery_gust_of_mists);
+    RegisterSpellScript(spell_monk_mastery_combo_strikes_aura);
     RegisterSpellScript(spell_monk_mastery_combo_strikes);
     RegisterSpellScript(spell_monk_mastery_combo_strikes_periodic_auras);
     RegisterSpellScript(spell_monk_mastery_combo_strikes_periodic_triggers);
@@ -2653,15 +2991,13 @@ void AddSC_monk_spell_scripts()
     RegisterSpellScript(spell_monk_power_strike_proc);
     RegisterSpellScript(spell_monk_provoke);
     RegisterSpellScript(spell_monk_purifying_brew);
+    RegisterSpellScript(spell_monk_ironskin_brew);
     RegisterSpellScript(spell_monk_spear_hand_strike);
-    RegisterSpellScript(spell_monk_surging_mist);
     RegisterSpellScript(spell_monk_guard);
     RegisterSpellScript(spell_monk_renewing_mist);
     RegisterSpellScript(spell_monk_renewing_mist_periodic);
-    RegisterSpellScript(spell_monk_ring_of_peace_aura);
     RegisterSpellScript(spell_monk_rising_sun_kick);
     RegisterSpellScript(spell_monk_rising_thunder);
-    RegisterSpellScript(spell_monk_soothing_mist);
     RegisterSpellScript(spell_monk_soothing_mist_aura);
     RegisterSpellScript(spell_monk_roll);
     RegisterSpellScript(spell_monk_roll_aura);
@@ -2673,10 +3009,12 @@ void AddSC_monk_spell_scripts()
     RegisterSpellScript(spell_monk_stagger_damage_aura);
     RegisterSpellScript(spell_monk_stagger_debuff_aura);
     RegisterSpellScript(spell_monk_teachings_of_the_monastery);
+    RegisterSpellScript(spell_monk_tiger_palm);
     RegisterSpellScript(spell_monk_tigers_lust);
     RegisterSpellScript(spell_monk_touch_of_death);
-    RegisterSpellScript(spell_monk_touch_of_karma);
-    RegisterSpellScript(spell_monk_whirling_dragon_punch);
+    RegisterSpellAndAuraScriptPair(spell_monk_touch_of_karma, spell_monk_touch_of_karma_aura);
+    RegisterSpellAndAuraScriptPair(spell_monk_whirling_dragon_punch, spell_monk_whirling_dragon_punch_aura);
+    RegisterSpellScript(spell_monk_whirling_dragon_punch_enabler);
     RegisterSpellScript(spell_monk_zen_pilgrimage);
     RegisterSpellScript(spell_monk_zen_pilgrimage_return);
     RegisterSpellScript(spell_monk_zen_pulse);
