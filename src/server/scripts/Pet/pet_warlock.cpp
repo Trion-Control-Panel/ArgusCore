@@ -23,17 +23,20 @@
 #include "ScriptMgr.h"
 #include "CellImpl.h"
 #include "GridNotifiersImpl.h"
+#include "ObjectAccessor.h"
 #include "PetAI.h"
 
 enum WarlockPetSpells
 {
     SPELL_WARLOCK_DOOM          = 603,
+    SPELL_WARLOCK_FEL_FIREBOLT  = 104318,
     SPELL_WARLOCK_EYE_LASER     = 205231
 };
 
 enum WarlockPetMisc
 {
     // How often an idle demon looks for a target again. A server pacing value, not client data.
+    WILD_IMP_RETRY_INTERVAL     = 250,
     DARKGLARE_SEARCH_INTERVAL   = 500
 };
 
@@ -93,7 +96,58 @@ private:
     uint32 _searchTimer = 0;
 };
 
+// 55659 - Wild Imp (Hand of Gul'dan 104317, Impending Doom 196271)
+// 99737 - Wild Imp (Improved Dreadstalkers 196273 / 196274)
+// Casts Fel Firebolt (104318: 2 s cast time, 40 yd, no power cost in SpellPower) at its owner's
+// target for as long as it lives; the lifetime is the duration of the summon spell, nothing here
+// counts casts. Both references have this AI (same code), and like them it does not call
+// PetAI::UpdateAI(): the imp only casts. The owner is the original caster, as in the references
+// and as for the Darkglare, so the bolt uses the owner's spell power (the imp has none of its own
+// here). The imp is a guardian of a player and may live on a partitioned map: the AI only reads
+// its owner's target and casts from itself, it never calls into the owner or the target.
+struct npc_pet_warlock_wild_imp : public PetAI
+{
+    npc_pet_warlock_wild_imp(Creature* creature) : PetAI(creature) { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_retryTimer > diff)
+        {
+            _retryTimer -= diff;
+            return;
+        }
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        _retryTimer = WILD_IMP_RETRY_INTERVAL;
+
+        Unit* owner = me->GetOwner();
+        if (!owner)
+            return;
+
+        // keep the current target until the owner selects another valid one
+        Unit* target = ObjectAccessor::GetUnit(*me, _targetGUID);
+        ObjectGuid ownerTargetGUID = owner->GetTarget();
+        if (!ownerTargetGUID.IsEmpty() && ownerTargetGUID != _targetGUID)
+            if (Unit* ownerTarget = ObjectAccessor::GetUnit(*me, ownerTargetGUID))
+                if (me->IsValidAttackTarget(ownerTarget))
+                    target = ownerTarget;
+
+        if (!target || !me->IsValidAttackTarget(target))
+            return;
+
+        _targetGUID = target->GetGUID();
+        me->CastSpell(target, SPELL_WARLOCK_FEL_FIREBOLT, CastSpellExtraArgs().SetOriginalCaster(owner->GetGUID()));
+    }
+
+private:
+    ObjectGuid _targetGUID;
+    uint32 _retryTimer = 0;
+};
+
 void AddSC_warlock_pet_scripts()
 {
     RegisterCreatureAI(npc_pet_warlock_darkglare);
+    RegisterCreatureAI(npc_pet_warlock_wild_imp);
 }
