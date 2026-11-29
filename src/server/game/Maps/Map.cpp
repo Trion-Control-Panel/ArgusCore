@@ -3980,9 +3980,11 @@ void Map::AddObjectToRemoveList(WorldObject* obj)
     // MP-017: a creature/gameobject teardown must not run on a worker that does not own it (another shard may be
     // inside its Update()). Pets stay synchronous: TempSummon::UnSummon asserts the pet left the world.
     bool const isCreature = obj->GetTypeId() == TYPEID_UNIT && !obj->ToUnit()->IsPet();
-    // In world, or already removed from it this tick by its owner but still in its grid until the barrier.
-    if ((isCreature || obj->GetTypeId() == TYPEID_GAMEOBJECT) && (obj->IsInWorld() || FanOutRegisteredCell(obj))
-        && IsUnsafeForCurrentThreadToTouch(obj))
+    // In its grid (also after its owner removed it from the world this tick: grid removal waits for the barrier), or in
+    // world. The grid cell is only changed by the serial move lists and is read first: IsInWorld() of an object owned by
+    // another slot can be written by that slot right now, so it is read only for objects outside any grid.
+    if ((isCreature || obj->GetTypeId() == TYPEID_GAMEOBJECT) && IsUnsafeForCurrentThreadToTouch(obj)
+        && (FanOutRegisteredCell(obj) || obj->IsInWorld()))
     {
         AddFarSpellCallback([guid = obj->GetGUID(), isCreature](Map* map)
         {
