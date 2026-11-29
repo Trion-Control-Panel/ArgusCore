@@ -54,6 +54,12 @@ void AddSC_culling_of_stratholme();
 void AddSC_instance_culling_of_stratholme();
 // CoT End Time
 void AddSC_instance_end_time();
+void AddSC_end_time();
+void AddSC_boss_echo_of_baine();
+void AddSC_boss_echo_of_jaina();
+void AddSC_boss_echo_of_sylvanas();
+void AddSC_boss_echo_of_tyrande();
+void AddSC_boss_murozond();
 // CoT Hour of Twilight
 void AddSC_instance_hour_of_twilight();
 // CoT Well of Eternity
@@ -211,6 +217,12 @@ void AddKalimdorScripts()
     AddSC_instance_culling_of_stratholme();
     // CoT End Time
     AddSC_instance_end_time();
+    AddSC_end_time();
+    AddSC_boss_echo_of_baine();
+    AddSC_boss_echo_of_jaina();
+    AddSC_boss_echo_of_sylvanas();
+    AddSC_boss_echo_of_tyrande();
+    AddSC_boss_murozond();
     // CoT Hour of Twilight
     AddSC_instance_hour_of_twilight();
     // CoT Well of Eternity

@@ -25,6 +25,16 @@ constexpr char const* ETScriptName = "instance_end_time";
 
 constexpr uint32 const EncounterCount = 5;
 
+// Two of the four echoes are chosen at random for each instance
+constexpr uint32 const EchoCount = 4;
+constexpr uint32 const EchoesPerRun = 2;
+
+// Infinite Wardens and Suppressors guarding the Bronze Dragonshrine
+constexpr uint32 const MurozondTrashCount = 8;
+
+// Fragments of Jaina's Staff to collect before Echo of Jaina appears
+constexpr uint32 const JainaStaffFragmentCount = 16;
+
 enum ETWDataTypes
 {
     // Encounters
@@ -32,13 +42,75 @@ enum ETWDataTypes
     BOSS_ECHO_OF_SYLVANAS   = 1,
     BOSS_ECHO_OF_JAINA      = 2,
     BOSS_ECHO_OF_TYRANDE    = 3,
-    BOSS_MUROZOND           = 4
+    BOSS_MUROZOND           = 4,
+
+    // Additional data
+    DATA_ECHO_CHOSEN,                   // GetData(DATA_ECHO_CHOSEN + bossId) -> 1 if that echo is part of this run
+    DATA_ECHOES_DEFEATED        = DATA_ECHO_CHOSEN + EchoCount,
+    DATA_MUROZOND_TRASH_KILLED,
+    DATA_JAINA_STAFF_FRAGMENT,
+    DATA_HOURGLASS_OF_TIME,
+    DATA_NOZDORMU_BRONZE_SHRINE,
+    DATA_MUROZOND_CACHE
 };
 
 enum ETCreatureIds
 {
     // Bosses
-    NPC_MUROZOND            = 54432
+    NPC_ECHO_OF_BAINE               = 54431,
+    NPC_ECHO_OF_SYLVANAS            = 54123,
+    NPC_ECHO_OF_JAINA               = 54445,
+    NPC_ECHO_OF_TYRANDE             = 54544,
+    NPC_MUROZOND                    = 54432,
+
+    // Murozond
+    NPC_INFINITE_SUPPRESSOR         = 54920,
+    NPC_INFINITE_WARDEN             = 54923,
+    NPC_NOZDORMU_DRAGONSHRINE       = 54751,
+    NPC_MIRROR_IMAGE                = 54435,
+
+    // Echo of Baine
+    NPC_BAINES_TOTEM                = 54434,
+
+    // Echo of Jaina
+    NPC_FROST_BLADE                 = 54494,
+    NPC_BLINK_TARGET                = 54542,
+    NPC_FLARECORE_EMBER             = 54446,
+
+    // Echo of Sylvanas
+    NPC_GHOUL_SUMMONER              = 54197,
+    NPC_RISEN_GHOUL                 = 54191,
+    NPC_BLIGHTED_ARROWS             = 54403,
+
+    // Echo of Tyrande
+    NPC_MOONLANCE                   = 54574,
+    NPC_MOONLANCE_FORK_1            = 54580,
+    NPC_MOONLANCE_FORK_2            = 54582,
+    NPC_MOONLANCE_FORK_3            = 54581,
+    NPC_EYE_OF_ELUNE_1              = 54594,
+    NPC_EYE_OF_ELUNE_2              = 54597
+};
+
+enum ETGameObjectIds
+{
+    GO_HOURGLASS_OF_TIME            = 209249,
+    GO_MUROZONDS_TEMPORAL_CACHE     = 209547,
+    GO_FRAGMENT_OF_JAINAS_STAFF     = 209318
+};
+
+enum ETSharedSpells
+{
+    SPELL_SANDS_OF_THE_HOURGLASS    = 102668
+};
+
+enum ETSharedActions
+{
+    ACTION_MUROZOND_INTRO_1         = 1,
+    ACTION_MUROZOND_INTRO_2,
+    ACTION_REWIND_TIME,
+    ACTION_JAINA_APPEAR,
+    ACTION_NOZDORMU_INTRO,
+    ACTION_NOZDORMU_OUTRO
 };
 
 template <class AI, class T>
@@ -48,5 +120,6 @@ inline AI* GetEndTimeAI(T* obj)
 }
 
 #define RegisterEndTimeCreatureAI(ai_name) RegisterCreatureAIWithFactory(ai_name, GetEndTimeAI)
+#define RegisterEndTimeGameObjectAI(ai_name) RegisterGameObjectAIWithFactory(ai_name, GetEndTimeAI)
 
 #endif // _End_Time_h__
