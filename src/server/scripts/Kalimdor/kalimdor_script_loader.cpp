@@ -119,6 +119,9 @@ void AddSC_lost_city_of_the_tolvir();
 void AddSC_instance_lost_city_of_the_tolvir();
 // The Vortex Pinnacle
 void AddSC_instance_vortex_pinnacle();
+void AddSC_boss_grand_vizier_ertan();
+void AddSC_boss_altairus();
+void AddSC_boss_asaad();
 void AddSC_vortex_pinnacle();
 // Wailing caverns
 void AddSC_boss_kresh();
@@ -273,6 +276,9 @@ void AddKalimdorScripts()
     AddSC_instance_lost_city_of_the_tolvir();
     // The Vortex Pinnacle
     AddSC_instance_vortex_pinnacle();
+    AddSC_boss_grand_vizier_ertan();
+    AddSC_boss_altairus();
+    AddSC_boss_asaad();
     AddSC_vortex_pinnacle();
     // Wailing caverns
     AddSC_boss_kresh();

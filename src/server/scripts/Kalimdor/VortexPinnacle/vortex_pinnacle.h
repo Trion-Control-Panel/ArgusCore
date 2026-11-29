@@ -45,7 +45,21 @@ enum VPreatureIds
     NPC_ASAAD                   = 43875,
 
     // Shortcuts
-    NPC_SLIPSTREAM_LANDING_ZONE = 45504
+    NPC_SLIPSTREAM_LANDING_ZONE = 45504,
+
+    // Grand Vizier Ertan
+    NPC_ERTANS_VORTEX           = 46007,
+
+    // Altairus
+    NPC_INVISIBLE_STALKER       = 42844,
+    NPC_AIR_CURRENT             = 47305,
+    NPC_TWISTER                 = 47342,
+
+    // Asaad
+    NPC_STORM_TARGET            = 46387,
+    NPC_UNSTABLE_GROUNDING_FIELD = 46492,
+    NPC_GROUNDING_FIELD_ASAAD   = 47000,
+    NPC_SKYFALL_STAR            = 52019
 };
 
 template <class AI, class T>
