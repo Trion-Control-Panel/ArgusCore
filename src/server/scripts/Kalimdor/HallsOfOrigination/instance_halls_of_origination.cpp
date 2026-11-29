@@ -46,6 +46,10 @@ ObjectData const creatureData[] =
     { NPC_ANRAPHET,                     BOSS_ANRAPHET               },
     { NPC_EARTHRAGER_PTAH,              BOSS_EARTHRAGER_PTAH        },
     { NPC_BRANN_BRONZEBEARD_0,          DATA_BRANN_BRONZEBEARD      },
+    { NPC_ISISET,                       BOSS_ISISET                 },
+    { NPC_AMMUNAE,                      BOSS_AMMUNAE                },
+    { NPC_SETESH,                       BOSS_SETESH                 },
+    { NPC_RAJH,                         BOSS_RAJH                   },
     { 0,                                0                           } //END
 };
 
@@ -81,6 +85,10 @@ class instance_halls_of_origination : public InstanceMapScript
                 LoadDoorData(doorData);
                 LoadDungeonEncounterData(encounters);
                 _deadElementals = 0;
+                _isisetPhase = 1;
+                _isisetAstralRainAlive = 1;
+                _isisetCelestialCallAlive = 1;
+                _isisetVeilOfSkyAlive = 1;
             }
 
             void OnGameObjectCreate(GameObject* go) override
@@ -152,11 +160,41 @@ class instance_halls_of_origination : public InstanceMapScript
                 {
                     case DATA_DEAD_ELEMENTALS:
                         return _deadElementals;
+                    case DATA_ISISET_PHASE:
+                        return _isisetPhase;
+                    case DATA_ISISET_ASTRAL_RAIN_ALIVE:
+                        return _isisetAstralRainAlive;
+                    case DATA_ISISET_CELESTIAL_CALL_ALIVE:
+                        return _isisetCelestialCallAlive;
+                    case DATA_ISISET_VEIL_OF_SKY_ALIVE:
+                        return _isisetVeilOfSkyAlive;
                     default:
                         break;
                 }
 
                 return 0;
+            }
+
+            // Isiset fight state, shared by the boss, her mirror images and the controller spells. Not saved.
+            void SetData(uint32 type, uint32 data) override
+            {
+                switch (type)
+                {
+                    case DATA_ISISET_PHASE:
+                        _isisetPhase = data;
+                        break;
+                    case DATA_ISISET_ASTRAL_RAIN_ALIVE:
+                        _isisetAstralRainAlive = data;
+                        break;
+                    case DATA_ISISET_CELESTIAL_CALL_ALIVE:
+                        _isisetCelestialCallAlive = data;
+                        break;
+                    case DATA_ISISET_VEIL_OF_SKY_ALIVE:
+                        _isisetVeilOfSkyAlive = data;
+                        break;
+                    default:
+                        break;
+                }
             }
 
             ObjectGuid GetGuidData(uint32 type) const override
@@ -226,6 +264,10 @@ class instance_halls_of_origination : public InstanceMapScript
             ObjectGuid AnraphetDoorGUID;
             ObjectGuid SunMirrorGUID;
             uint32 _deadElementals;
+            uint32 _isisetPhase;
+            uint32 _isisetAstralRainAlive;
+            uint32 _isisetCelestialCallAlive;
+            uint32 _isisetVeilOfSkyAlive;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

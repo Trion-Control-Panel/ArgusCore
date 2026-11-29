@@ -54,7 +54,13 @@ enum HOOData
     DATA_BRANN_BRONZEBEARD,
 
     // Events
-    DATA_LIFT_OF_THE_MAKERS
+    DATA_LIFT_OF_THE_MAKERS,
+
+    // Isiset
+    DATA_ISISET_PHASE,
+    DATA_ISISET_ASTRAL_RAIN_ALIVE,
+    DATA_ISISET_CELESTIAL_CALL_ALIVE,
+    DATA_ISISET_VEIL_OF_SKY_ALIVE
 };
 
 enum HOOCreatures
@@ -79,6 +85,44 @@ enum HOOCreatures
 
     NPC_BRANN_BRONZEBEARD_0         = 39908,
     NPC_OMEGA_STANCE                = 41194,
+
+    NPC_ISISET                      = 39587,
+    NPC_CELESTIAL_FAMILIAR          = 39795,
+    NPC_ASTRAL_RAIN                 = 39720, // Mirror image
+    NPC_CELESTIAL_CALL              = 39721, // Mirror image
+    NPC_VEIL_OF_SKY                 = 39722, // Mirror image
+    NPC_ISISET_SPATIAL_FLUX         = 48707, // Heroic only
+
+    NPC_AMMUNAE                     = 39731,
+    NPC_SEEDLING_POD                = 40550,
+    NPC_SEEDLING_POD_2              = 51329, // Second Seedling Pod entry, also a Bloodpetal / Rampant Growth target
+    NPC_SEEDLING_POD_VISUAL         = 40592,
+    NPC_AMMUNAE_SPORE               = 40585,
+    NPC_BLOODPETAL_BLOSSOM          = 40620,
+    NPC_BLOODPETAL_BLOSSOM_VISUAL   = 40622,
+    NPC_BLOODPETAL_SPROUT           = 40630,
+
+    NPC_SETESH                      = 39732,
+    NPC_SETESH_CHAOS_BLAST          = 41041,
+    NPC_SETESH_CHAOS_PORTAL         = 41055,
+    NPC_SETESH_CHAOS_SEED           = 41126,
+    NPC_SETESH_ADD_STALKER          = 41479,
+    NPC_SETESH_VOID_RIFT            = 39266,
+    NPC_VOID_SENTINEL               = 41208,
+    NPC_VOID_SEEKER                 = 41148,
+    NPC_VOID_WURM                   = 41212,
+
+    NPC_RAJH                        = 39378,
+    NPC_SOLAR_WINDS                 = 39635,
+    NPC_ORB_OF_THE_SUN              = 40835,
+    NPC_BLAZING_INFERNO             = 40927,
+    NPC_INFERNO_LEAP                = 47040,
+    NPC_SUN_TOUCHED_SERVANT         = 39366,
+    NPC_SUN_TOUCHED_SPRITE          = 39369,
+    NPC_SUN_TOUCHED_SPRITELING      = 39370,
+
+    NPC_WHIRLING_WINDS              = 41245, // Air Warden
+    NPC_WATER_BUBBLE                = 41257  // Water Warden
 };
 
 enum HOOGameObjects
@@ -119,6 +163,11 @@ enum HOOGlobalActions
     ACTION_ELEMENTAL_DIED,
     ACTION_ANRAPHET_DIED,
     ACTION_OMEGA_TRIGGER,
+};
+
+enum HOOWorldStates
+{
+    WORLD_STATE_ID_SUN_OF_A         = 5639  // Rajh: set to 1 once Blessing of the Sun has been channeled (fails "Sun of a....")
 };
 
 template <class AI, class T>

@@ -118,8 +118,8 @@ void AddSC_instance_lost_city_of_the_tolvir();
 void AddSC_instance_vortex_pinnacle();
 void AddSC_vortex_pinnacle();
 // Wailing caverns
-void AddSC_wailing_caverns();
 void AddSC_boss_kresh();
+void AddSC_wailing_caverns();
 void AddSC_instance_wailing_caverns();
 // Zul'Farrak
 void AddSC_boss_zum_rah();
@@ -130,6 +130,10 @@ void AddSC_instance_halls_of_origination();
 void AddSC_boss_temple_guardian_anhuur();
 void AddSC_boss_earthrager_ptah();
 void AddSC_boss_anraphet();
+void AddSC_boss_isiset();
+void AddSC_boss_ammunae();
+void AddSC_boss_setesh();
+void AddSC_boss_rajh();
 void AddSC_halls_of_origination();
 // Firelands
 void AddSC_instance_firelands();
@@ -265,8 +269,8 @@ void AddKalimdorScripts()
     AddSC_instance_vortex_pinnacle();
     AddSC_vortex_pinnacle();
     // Wailing caverns
-    AddSC_wailing_caverns();
     AddSC_boss_kresh();
+    AddSC_wailing_caverns();
     AddSC_instance_wailing_caverns();
     // Zul'Farrak
     AddSC_boss_zum_rah();
@@ -299,6 +303,10 @@ void AddKalimdorScripts()
     AddSC_boss_temple_guardian_anhuur();
     AddSC_boss_earthrager_ptah();
     AddSC_boss_anraphet();
+    AddSC_boss_isiset();
+    AddSC_boss_ammunae();
+    AddSC_boss_setesh();
+    AddSC_boss_rajh();
     AddSC_halls_of_origination();
     // Firelands
     AddSC_instance_firelands();
