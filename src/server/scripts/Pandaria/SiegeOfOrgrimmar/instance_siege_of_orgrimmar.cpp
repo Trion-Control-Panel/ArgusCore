@@ -739,7 +739,9 @@ public:
                 return;
 
             _firstGalakrasIntroDone = true;
+            instance->LoadGrid(1391.88f, -4770.86f);
             DoGalakrasFactionLeadersAction(ACTION_FIRST_INTRO_GALAKRAS);
+            DoCreatureAction(DATA_WARLORD_ZAELA, ACTION_FIRST_INTRO_GALAKRAS);
         }
 
         void ProcessCannonDestroyed()
@@ -761,6 +763,8 @@ public:
             // Grids of the faction leaders at the docks
             instance->LoadGrid(1360.0f, -5404.0f);
             instance->LoadGrid(1756.0f, -5258.0f);
+            // Galakras' grid: Warlord Zaela is his passenger and only exists while he is loaded
+            instance->LoadGrid(1391.88f, -4770.86f);
 
             DoGalakrasFactionLeadersAction(ACTION_SECOND_INTRO_GALAKRAS);
             DoCreatureAction(DATA_WARLORD_ZAELA, ACTION_SECOND_INTRO_GALAKRAS);
