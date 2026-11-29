@@ -27,7 +27,9 @@
 #include "CellImpl.h"
 #include "Containers.h"
 #include "DB2Stores.h"
+#include "G3DPosition.hpp"
 #include "GridNotifiersImpl.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "Spell.h"
@@ -41,6 +43,10 @@ enum DruidSpells
 {
     SPELL_DRUID_ABUNDANCE                      = 207383,
     SPELL_DRUID_ABUNDANCE_EFFECT               = 207640,
+    SPELL_DRUID_ASHAMANES_ENERGY               = 210579,
+    SPELL_DRUID_ASHAMANES_ENERGY_PERIODIC      = 210583,
+    SPELL_DRUID_ASHAMANES_FRENZY               = 210722,
+    SPELL_DRUID_ASHAMANES_FRENZY_DAMAGE        = 210723,
     SPELL_DRUID_BALANCE_T10_BONUS              = 70718,
     SPELL_DRUID_BALANCE_T10_BONUS_PROC         = 70721,
     SPELL_DRUID_BEAR_FORM                      = 5487,
@@ -55,6 +61,7 @@ enum DruidSpells
     SPELL_DRUID_BLOOD_FRENZY_RAGE_GAIN         = 203961,
     SPELL_DRUID_BLOODTALONS                    = 155672,
     SPELL_DRUID_BLOODTALONS_AURA               = 145152,
+    SPELL_DRUID_BLOOD_SCENT                    = 202022,
     SPELL_DRUID_BRAMBLES_DAMAGE_AURA           = 213709,
     SPELL_DRUID_BRUTAL_SLASH                   = 202028,
     SPELL_DRUID_BRAMBLES_PASSIVE               = 203953,
@@ -62,15 +69,31 @@ enum DruidSpells
     SPELL_DRUID_BRISTLING_FUR_GAIN_RAGE        = 204031,
     SPELL_DRUID_CAT_FORM                       = 768,
     SPELL_DRUID_CENARION_WARD_HEAL             = 102352,
+    SPELL_DRUID_CIRCADIAN_INVOCATION           = 238119,
+    SPELL_DRUID_CIRCADIAN_INVOCATION_ARCANE    = 240606,
+    SPELL_DRUID_CIRCADIAN_INVOCATION_NATURE    = 240607,
+    SPELL_DRUID_CRESCENT_BURN                  = 200567,
     SPELL_DRUID_CULTIVATION                    = 200390,
     SPELL_DRUID_CULTIVATION_HEAL               = 200389,
+    SPELL_DRUID_DEEP_ROOTED                    = 238122,
+    SPELL_DRUID_DEEP_ROOTS_BALANCE             = 233755,
+    SPELL_DRUID_DEEP_ROOTS_RESTORATION         = 206852,
+    SPELL_DRUID_DYING_STARS                    = 232546,
+    SPELL_DRUID_DYING_STARS_ENERGIZE           = 232549,
     SPELL_DRUID_EARTHWARDEN                    = 203974,
     SPELL_DRUID_EARTHWARDEN_AURA               = 203975,
     SPELL_DRUID_EFFLORESCENCE_AURA             = 81262,
     SPELL_DRUID_EFFLORESCENCE_HEAL             = 81269,
+    SPELL_DRUID_EMBRACE_OF_THE_NIGHTMARE       = 200855,
+    SPELL_DRUID_ENCROACHING_VINES              = 200931,
+    SPELL_DRUID_ENCROACHING_VINES_DEBUFF       = 200947,
     SPELL_DRUID_ENTANGLING_ROOTS               = 339,
     SPELL_DRUID_EXHILARATE                     = 28742,
+    SPELL_DRUID_FERAL_INSTINCT                 = 210631,
+    SPELL_DRUID_FERAL_INSTINCT_BUFF            = 210649,
     SPELL_DRUID_FEROCIOUS_BITE_RANK_2          = 231056,
+    SPELL_DRUID_FEROCIOUS_WOUND                = 236020,
+    SPELL_DRUID_FEROCIOUS_WOUND_DEBUFF         = 236021,
     SPELL_DRUID_FORM_AQUATIC_PASSIVE           = 5421, // real id "Aquatic Form Passive" (276012 is a later-expansion remake id)
     SPELL_DRUID_FORM_AQUATIC                   = 1066,
     SPELL_DRUID_FORM_FLIGHT                    = 33943,
@@ -81,6 +104,9 @@ enum DruidSpells
     SPELL_DRUID_FORMS_TRINKET_MOONKIN          = 37343,
     SPELL_DRUID_FORMS_TRINKET_NONE             = 37344,
     SPELL_DRUID_FORMS_TRINKET_TREE             = 37342,
+    SPELL_DRUID_FREEDOM_OF_THE_HERD            = 213200,
+    SPELL_DRUID_FRENZIED_REGENERATION          = 22842,
+    SPELL_DRUID_FRESH_WOUND                    = 203224,
     // real ids: 274281/274282/274283/274295/274297 are confirmed completely absent from this
     // build (no Spell record at all) - they're the later BfA-talent reintroduction of this
     // mechanic. New Moon/Half Moon/Full Moon is genuine Legion content (added 7.0.3, confirmed
@@ -88,13 +114,17 @@ enum DruidSpells
     // in the local Spell.csv dump ("New Moon"/"Half Moon"/"Full Moon"/"New Moon Override"/
     // "Half Moon Override").
     SPELL_DRUID_FULL_MOON                      = 202771,
+    SPELL_DRUID_FURY_OF_ELUNE                  = 202770,
+    SPELL_DRUID_FURY_OF_ELUNE_DAMAGE           = 211545,
     SPELL_DRUID_GALACTIC_GUARDIAN_AURA         = 213708,
     SPELL_DRUID_GERMINATION                    = 155675,
     SPELL_DRUID_GLYPH_OF_STARS                 = 114301,
     SPELL_DRUID_GLYPH_OF_STARS_VISUAL          = 114302,
     SPELL_DRUID_GORE_PROC                      = 93622,
+    SPELL_DRUID_GUARDIAN_OF_ELUNE_BUFF         = 213680,
     SPELL_DRUID_HALF_MOON                      = 202768,
     SPELL_DRUID_HALF_MOON_OVERRIDE             = 202788,
+    SPELL_DRUID_HARDENED_ROOTS                 = 210638,
     SPELL_DRUID_INCARNATION                    = 117679,
     SPELL_DRUID_INCARNATION_CHOSEN_OF_ELUNE    = 102560,
     SPELL_DRUID_INCARNATION_GUARDIAN_OF_URSOC  = 102558,
@@ -104,10 +134,12 @@ enum DruidSpells
     SPELL_DRUID_INFUSION                       = 37238,
     SPELL_DRUID_KILLER_INSTINCT                = 108299,
     SPELL_DRUID_KILLER_INSTINCT_MOD_STAT       = 108300,
+    SPELL_DRUID_KING_OF_THE_JUNGLE             = 203052,
+    SPELL_DRUID_KING_OF_THE_JUNGLE_BUFF        = 203059,
     SPELL_DRUID_LANGUISH                       = 71023,
     SPELL_DRUID_LIFEBLOOM                      = 33763,
     SPELL_DRUID_LIFEBLOOM_FINAL_HEAL           = 33778,
-    SPELL_DRUID_LIVING_SEED_PROC                = 48504,
+    SPELL_DRUID_LIVING_SEED_PROC               = 48504,
     SPELL_DRUID_LUNAR_BEAM_HEAL                = 204069,
     SPELL_DRUID_LUNAR_INSPIRATION_OVERRIDE     = 155627,
     SPELL_DRUID_LUNAR_STRIKE                   = 194153,
@@ -115,21 +147,40 @@ enum DruidSpells
     SPELL_DRUID_MANGLE_TALENT                  = 231064,
     SPELL_DRUID_MAIM_STUN                      = 203123,
     SPELL_DRUID_MASS_ENTANGLEMENT              = 102359,
+    SPELL_DRUID_MASTERY_HARMONY                = 77495,
     SPELL_DRUID_MOONFIRE_CAT                   = 155625,
     SPELL_DRUID_MOONFIRE_DAMAGE                = 164812,
     SPELL_DRUID_MOONKIN_FORM                   = 24858,
     SPELL_DRUID_NATURES_BALANCE                = 202430,
+    SPELL_DRUID_NATURES_ESSENCE                = 189787,
+    SPELL_DRUID_NATURES_ESSENCE_HEAL           = 189800,
     SPELL_DRUID_NEW_MOON                       = 202767,
     SPELL_DRUID_NEW_MOON_OVERRIDE              = 202787,
+    SPELL_DRUID_OPEN_WOUNDS                    = 210666,
+    SPELL_DRUID_OPEN_WOUNDS_DEBUFF             = 210670,
+    SPELL_DRUID_OWLKIN_FRENZY                  = 157228,
+    SPELL_DRUID_PREDATOR                       = 202021,
     SPELL_DRUID_PREDATORY_SWIFTNESS            = 16974,
     SPELL_DRUID_PREDATORY_SWIFTNESS_AURA       = 69369,
+    SPELL_DRUID_PRICKLING_THORNS               = 200549,
+    SPELL_DRUID_PRICKLING_THORNS_DAMAGE        = 200550,
+    SPELL_DRUID_PROTECTOR_OF_THE_GROVE         = 209730,
+    SPELL_DRUID_PROTECTOR_OF_THE_GROVE_BUFF    = 209731,
     SPELL_DRUID_PROWL                          = 5215,
     SPELL_DRUID_PULVERIZE                      = 80313,
     SPELL_DRUID_PULVERIZE_BUFF                 = 158792,
     SPELL_DRUID_PULVERIZE_THRASH_MARKER        = 158790,
+    SPELL_DRUID_RAGE_OF_THE_SLEEPER_REFLECT    = 219432,
+    SPELL_DRUID_RAGING_FRENZY                  = 236153,
+    SPELL_DRUID_RAGING_FRENZY_ENERGIZE         = 236665,
     SPELL_DRUID_RAKE                           = 1822,
+    SPELL_DRUID_RAKE_BLEED                     = 155722,
+    SPELL_DRUID_RAKE_RANK_2                    = 231052,
     SPELL_DRUID_RAKE_STUN                      = 163505,
+    SPELL_DRUID_RAPID_INNERVATION              = 202890,
+    SPELL_DRUID_RAPID_INNERVATION_BUFF         = 202842,
     SPELL_DRUID_REGROWTH                       = 8936,
+    SPELL_DRUID_REGROWTH_RANK_2                = 231032,
     SPELL_DRUID_REJUVENATION                   = 774,
     SPELL_DRUID_REJUVENATION_GERMINATION       = 155777,
     SPELL_DRUID_REJUVENATION_T10_PROC          = 70691,
@@ -138,7 +189,12 @@ enum DruidSpells
     SPELL_DRUID_SABERTOOTH                     = 202031,
     SPELL_DRUID_SAVAGE_ROAR                    = 62071,
     SPELL_DRUID_SHRED                          = 5221,
+    SPELL_DRUID_SHRED_RANK_2                   = 231063,
+    SPELL_DRUID_SHRED_RANK_3                   = 231057,
+    SPELL_DRUID_SOUL_OF_THE_FOREST_RESTO       = 158478,
+    SPELL_DRUID_SOUL_OF_THE_FOREST_RESTO_BUFF  = 114108,
     SPELL_DRUID_SWIPE_CAT                      = 106785,
+    SPELL_DRUID_SWIPE_RANK_2                   = 231283,
     SPELL_DRUID_SHOOTING_STARS                 = 202342,
     SPELL_DRUID_SHOOTING_STARS_DAMAGE          = 202497,
     SPELL_DRUID_SKULL_BASH_CHARGE              = 221514,
@@ -159,6 +215,9 @@ enum DruidSpells
     SPELL_DRUID_STELLAR_EMPOWERMENT            = 197637,
     SPELL_DRUID_SUNFIRE_DAMAGE                 = 164815,
     SPELL_DRUID_SURVIVAL_INSTINCTS             = 50322,
+    SPELL_DRUID_TIGERS_FURY                    = 5217,
+    SPELL_DRUID_TOOTH_AND_CLAW                 = 236019,
+    SPELL_DRUID_TOOTH_AND_CLAW_BUFF            = 236440,
     SPELL_DRUID_TRAVEL_FORM                    = 783,
     SPELL_DRUID_TREE_OF_LIFE                   = 33891,
     SPELL_DRUID_THRASH_BEAR                    = 77758,
@@ -166,9 +225,73 @@ enum DruidSpells
     SPELL_DRUID_THRASH_CAT                     = 106830,
     SPELL_DRUID_URSOLS_VORTEX_PULL             = 118283,
     SPELL_DRUID_URSOLS_VORTEX_SLOW             = 127797,
+    SPELL_DRUID_WILD_GROWTH                    = 48438,
     SPELL_DRUID_YSERAS_GIFT_HEAL_PARTY         = 145110,
     SPELL_DRUID_YSERAS_GIFT_HEAL_SELF          = 145109
 };
+
+namespace
+{
+// Spell scripts also run on partitioned continent maps, where another unit can be owned by a different partition worker than
+// the one the script runs for. Casts, auras applied by spells and damage are guarded by the engine; a direct change of another
+// unit (its cooldowns, the duration or stacks of an aura on it) is not, so those go through here: the action runs now when
+// the executing thread may touch the unit, and otherwise at the map's serial barrier with the unit resolved again by GUID.
+// The action must capture GUIDs and values only, never pointers.
+template <typename Action>
+void RunOnUnitWhenSafe(Unit* unit, Action&& action)
+{
+    Map* map = unit->GetMap();
+    if (!map->IsUnsafeForCurrentThreadToTouch(unit))
+    {
+        action(unit);
+        return;
+    }
+
+    map->AddFarSpellCallback([unitGuid = unit->GetGUID(), action = std::forward<Action>(action)](Map* callbackMap) mutable
+    {
+        Unit* resolved = ObjectAccessor::GetUnit(callbackMap, unitGuid);
+        if (resolved && resolved->IsInWorld())
+            action(resolved);
+    });
+}
+
+void ExtendAuraDuration(Aura* aura, int32 extraDuration)
+{
+    int32 newDuration = aura->GetDuration() + extraDuration;
+    if (newDuration > aura->GetMaxDuration())
+        aura->SetMaxDuration(newDuration);
+
+    aura->SetDuration(newDuration);
+}
+
+// Mastery: Harmony (77495): healing is increased for each of the druid's heal over time effects on the target
+float GetMasteryHarmonyBonus(Unit const* caster, Unit const* target)
+{
+    if (!caster->IsPlayer())
+        return 0.0f;
+
+    AuraEffect const* harmony = caster->GetAuraEffect(SPELL_DRUID_MASTERY_HARMONY, EFFECT_0);
+    if (!harmony)
+        return 0.0f;
+
+    std::vector<uint32> healOverTimeSpells;
+    for (AuraEffect const* periodicHeal : target->GetAuraEffectsByType(SPELL_AURA_PERIODIC_HEAL))
+    {
+        SpellInfo const* spellInfo = periodicHeal->GetSpellInfo();
+        if (periodicHeal->GetCasterGUID() != caster->GetGUID() || spellInfo->SpellFamilyName != SPELLFAMILY_DRUID)
+            continue;
+
+        // Frenzied Regeneration is not a Restoration spell
+        if (spellInfo->Id == SPELL_DRUID_FRENZIED_REGENERATION)
+            continue;
+
+        if (std::find(healOverTimeSpells.begin(), healOverTimeSpells.end(), spellInfo->Id) == healOverTimeSpells.end())
+            healOverTimeSpells.push_back(spellInfo->Id);
+    }
+
+    return caster->GetFloatValue(PLAYER_MASTERY) * harmony->GetSpellEffectInfo().BonusCoefficient * float(healOverTimeSpells.size());
+}
+}
 
 // 774 - Rejuvenation
 // 155777 - Rejuvenation (Germination)
@@ -206,6 +329,53 @@ class spell_dru_abundance : public AuraScript
     {
         AfterEffectApply += AuraEffectApplyFn(spell_dru_abundance::HandleOnApplyOrReapply, EFFECT_0, SPELL_AURA_PERIODIC_HEAL, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
         AfterEffectRemove += AuraEffectRemoveFn(spell_dru_abundance::HandleOnRemove, EFFECT_0, SPELL_AURA_PERIODIC_HEAL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 210722 - Ashamane's Frenzy
+class spell_dru_ashamanes_frenzy_aura : public AuraScript
+{
+public:
+    void SetVictim(ObjectGuid victim) { _victim = victim; }
+
+private:
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_ASHAMANES_FRENZY_DAMAGE });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        // every tick is one claw attack on the target of the cast
+        Unit* target = GetTarget();
+        if (Unit* victim = ObjectAccessor::GetUnit(*target, _victim))
+            target->CastSpell(victim, SPELL_DRUID_ASHAMANES_FRENZY_DAMAGE, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_ashamanes_frenzy_aura::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+
+    ObjectGuid _victim;
+};
+
+class spell_dru_ashamanes_frenzy : public SpellScript
+{
+    void HandleAfterCast()
+    {
+        Unit* victim = GetExplTargetUnit();
+        if (!victim)
+            return;
+
+        if (Aura* frenzy = GetCaster()->GetAura(GetSpellInfo()->Id))
+            if (spell_dru_ashamanes_frenzy_aura* script = frenzy->GetScript<spell_dru_ashamanes_frenzy_aura>())
+                script->SetVictim(victim->GetGUID());
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dru_ashamanes_frenzy::HandleAfterCast);
     }
 };
 
@@ -319,6 +489,30 @@ class spell_dru_blessing_of_the_ancients : public SpellScript
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_dru_blessing_of_the_ancients::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 202022 - Blood Scent
+// Bound to the melee abilities of Cat Form: Shred (5221), Rake (1822), Swipe (106785), Brutal Slash (202028),
+// Thrash (106830), Ferocious Bite (22568), Maim (22570).
+class spell_dru_blood_scent : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_DRUID_BLOOD_SCENT, EFFECT_0 } });
+    }
+
+    void HandleCritChance(Unit const* victim, float& chance)
+    {
+        // increased critical strike chance on targets with a Bleed effect
+        if (AuraEffect const* bloodScent = GetCaster()->GetAuraEffect(SPELL_DRUID_BLOOD_SCENT, EFFECT_0))
+            if (victim->HasAuraState(AURA_STATE_BLEED))
+                chance += float(bloodScent->GetAmount());
+    }
+
+    void Register() override
+    {
+        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_dru_blood_scent::HandleCritChance);
     }
 };
 
@@ -443,6 +637,10 @@ class spell_dru_bear_form : public AuraScript
         Player* player = caster->ToPlayer();
         if (player && player->HasSpell(SPELL_DRUID_STAMPEDING_ROAR))
             caster->CastSpell(caster, SPELL_DRUID_STAMPEDING_ROAR_BEAR_OVERRIDE, true);
+
+        // Tooth and Claw (honor talent): more health and damage while in Bear Form
+        if (caster->HasAura(SPELL_DRUID_TOOTH_AND_CLAW))
+            caster->CastSpell(caster, SPELL_DRUID_TOOTH_AND_CLAW_BUFF, true);
     }
 
     void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
@@ -452,6 +650,7 @@ class spell_dru_bear_form : public AuraScript
             return;
 
         caster->RemoveAurasDueToSpell(SPELL_DRUID_BEARFORM_OVERRIDE);
+        caster->RemoveAurasDueToSpell(SPELL_DRUID_TOOTH_AND_CLAW_BUFF);
 
         Player* player = caster->ToPlayer();
         if (player && player->HasSpell(SPELL_DRUID_STAMPEDING_ROAR))
@@ -545,6 +744,78 @@ class spell_dru_cenarion_ward : public AuraScript
     }
 };
 
+// 238119 - Circadian Invocation
+// Bound to Moonfire (164812) and Sunfire (164815): their damage increases the Arcane / Nature damage the target takes from the druid.
+class spell_dru_circadian_invocation_aura : public AuraScript
+{
+public:
+    static void Trigger(Unit* caster, Unit* target, uint32 damageSpellId)
+    {
+        if (!caster->HasAura(SPELL_DRUID_CIRCADIAN_INVOCATION))
+            return;
+
+        uint32 debuff = damageSpellId == SPELL_DRUID_MOONFIRE_DAMAGE ? SPELL_DRUID_CIRCADIAN_INVOCATION_ARCANE : SPELL_DRUID_CIRCADIAN_INVOCATION_NATURE;
+        caster->CastSpell(target, debuff, true);
+    }
+
+private:
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_CIRCADIAN_INVOCATION_ARCANE, SPELL_DRUID_CIRCADIAN_INVOCATION_NATURE });
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        if (Unit* caster = GetCaster())
+            Trigger(caster, GetTarget(), GetId());
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_circadian_invocation_aura::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
+class spell_dru_circadian_invocation : public SpellScript
+{
+    void HandleHitTarget(SpellEffIndex /*effIndex*/)
+    {
+        spell_dru_circadian_invocation_aura::Trigger(GetCaster(), GetHitUnit(), GetSpellInfo()->Id);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dru_circadian_invocation::HandleHitTarget, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 200567 - Crescent Burn (honor talent)
+// Bound to Moonfire (164812).
+class spell_dru_crescent_burn : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_DRUID_CRESCENT_BURN, EFFECT_0 } });
+    }
+
+    void CalculateDamage(SpellEffectInfo const& spellEffectInfo, Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        if (spellEffectInfo.EffectIndex != EFFECT_0)
+            return;
+
+        // more direct damage on a target that already suffers from the druid's Moonfire
+        Unit* caster = GetCaster();
+        if (AuraEffect const* crescentBurn = caster->GetAuraEffect(SPELL_DRUID_CRESCENT_BURN, EFFECT_0))
+            if (victim->HasAura(GetSpellInfo()->Id, caster->GetGUID()))
+                AddPct(pctMod, crescentBurn->GetAmount());
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_dru_crescent_burn::CalculateDamage);
+    }
+};
+
 // 1850 - Dash
 class spell_dru_dash : public AuraScript
 {
@@ -558,6 +829,56 @@ class spell_dru_dash : public AuraScript
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_dash::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_INCREASE_SPEED);
+    }
+};
+
+// 238122 - Deep Rooted (artifact trait)
+// Bound to Rejuvenation (774, 155777), Regrowth (8936) and Wild Growth (48438).
+class spell_dru_deep_rooted : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_DRUID_DEEP_ROOTED, EFFECT_0 } });
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        // the duration is refreshed when the spell heals a target below a health threshold
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        if (AuraEffect const* deepRooted = caster->GetAuraEffect(SPELL_DRUID_DEEP_ROOTED, EFFECT_0))
+            if (GetTarget()->HealthBelowPct(deepRooted->GetAmount()))
+                GetAura()->RefreshDuration();
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_deep_rooted::HandlePeriodic, EFFECT_ALL, SPELL_AURA_PERIODIC_HEAL);
+    }
+};
+
+// 232546 - Dying Stars (honor talent)
+// Bound to Moonfire (164812) and Sunfire (164815).
+class spell_dru_dying_stars : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_DYING_STARS_ENERGIZE });
+    }
+
+    void HandleDispel(DispelInfo* /*dispelInfo*/)
+    {
+        // generates Astral Power when the damage over time effect is dispelled
+        Unit* caster = GetCaster();
+        if (caster && caster->HasAura(SPELL_DRUID_DYING_STARS))
+            caster->CastSpell(caster, SPELL_DRUID_DYING_STARS_ENERGIZE, true);
+    }
+
+    void Register() override
+    {
+        AfterDispel += AuraDispelFn(spell_dru_dying_stars::HandleDispel);
     }
 };
 
@@ -714,23 +1035,86 @@ class spell_dru_entangling_roots_aura : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DRUID_ENTANGLING_ROOTS, SPELL_DRUID_MASS_ENTANGLEMENT });
+        return ValidateSpellInfo(
+        {
+            SPELL_DRUID_ENTANGLING_ROOTS,
+            SPELL_DRUID_MASS_ENTANGLEMENT,
+            SPELL_DRUID_PRICKLING_THORNS_DAMAGE,
+            SPELL_DRUID_ENCROACHING_VINES_DEBUFF
+        });
     }
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
+        Unit* caster = GetCaster();
+        bool entanglingRoots = GetId() == SPELL_DRUID_ENTANGLING_ROOTS;
+
+        // Deep Roots (honor talent): damage no longer cancels Entangling Roots
+        if (entanglingRoots && caster && (caster->HasAura(SPELL_DRUID_DEEP_ROOTS_BALANCE) || caster->HasAura(SPELL_DRUID_DEEP_ROOTS_RESTORATION)))
+            return false;
+
         if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
         {
             // dont subtract dmg caused by roots from dmg required to break root
             if (spellInfo->Id == SPELL_DRUID_ENTANGLING_ROOTS || spellInfo->Id == SPELL_DRUID_MASS_ENTANGLEMENT)
                 return false;
+
+            // Hardened Roots (artifact trait): the druid's own Bleed damage no longer cancels Entangling Roots early
+            if (entanglingRoots && caster && eventInfo.GetActor() == caster && caster->HasAura(SPELL_DRUID_HARDENED_ROOTS)
+                && (spellInfo->GetAllEffectsMechanicMask() & (1 << MECHANIC_BLEED)))
+                return false;
         }
         return true;
+    }
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetId() != SPELL_DRUID_ENTANGLING_ROOTS)
+            return;
+
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster || !target->IsAlive())
+            return;
+
+        // Prickling Thorns (honor talent): the target takes damage when the roots are removed, dispelled or end
+        if (caster->HasAura(SPELL_DRUID_PRICKLING_THORNS))
+            caster->CastSpell(target, SPELL_DRUID_PRICKLING_THORNS_DAMAGE, true);
+
+        // Encroaching Vines (honor talent): the target deals less physical damage afterwards
+        if (caster->HasAura(SPELL_DRUID_ENCROACHING_VINES))
+            caster->CastSpell(target, SPELL_DRUID_ENCROACHING_VINES_DEBUFF, true);
     }
 
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_dru_entangling_roots_aura::CheckProc);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dru_entangling_roots_aura::AfterRemove, EFFECT_0, SPELL_AURA_MOD_ROOT_2, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 210631 - Feral Instinct (artifact trait)
+// Bound to Berserk (106951) and Incarnation: King of the Jungle (102543).
+class spell_dru_feral_instinct : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_FERAL_INSTINCT_BUFF })
+            && ValidateSpellEffect({ { SPELL_DRUID_FERAL_INSTINCT, EFFECT_0 } });
+    }
+
+    void HandleAfterCast()
+    {
+        // increases all damage dealt, by an amount that depends on the rank of the trait
+        Unit* caster = GetCaster();
+        if (AuraEffect const* feralInstinct = caster->GetAuraEffect(SPELL_DRUID_FERAL_INSTINCT, EFFECT_0))
+            caster->CastSpell(caster, SPELL_DRUID_FERAL_INSTINCT_BUFF,
+                CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, feralInstinct->GetAmount()));
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dru_feral_instinct::HandleAfterCast);
     }
 };
 
@@ -739,8 +1123,13 @@ class spell_dru_ferocious_bite : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DRUID_RIP, SPELL_DRUID_SABERTOOTH, SPELL_DRUID_FEROCIOUS_BITE_RANK_2 })
-            && ValidateSpellEffect({ { SPELL_DRUID_INCARNATION_KING_OF_THE_JUNGLE, EFFECT_0 }, { SPELL_DRUID_BERSERK, EFFECT_0 } });
+        return ValidateSpellInfo({ SPELL_DRUID_RIP, SPELL_DRUID_SABERTOOTH, SPELL_DRUID_FEROCIOUS_BITE_RANK_2, SPELL_DRUID_FEROCIOUS_WOUND_DEBUFF })
+            && ValidateSpellEffect(
+            {
+                { SPELL_DRUID_INCARNATION_KING_OF_THE_JUNGLE, EFFECT_0 },
+                { SPELL_DRUID_BERSERK, EFFECT_0 },
+                { SPELL_DRUID_FEROCIOUS_WOUND, EFFECT_1 }
+            });
     }
 
     void CalculateDamage(SpellEffectInfo const& spellEffectInfo, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
@@ -770,6 +1159,14 @@ class spell_dru_ferocious_bite : public SpellScript
         if (caster->HasAura(SPELL_DRUID_SABERTOOTH) || (caster->HasAura(SPELL_DRUID_FEROCIOUS_BITE_RANK_2) && target->HealthBelowPct(25)))
             if (Aura* rip = target->GetAura(SPELL_DRUID_RIP, caster->GetGUID()))
                 rip->RefreshDuration();
+
+        // Ferocious Wound (honor talent): a bite with enough combo points reduces the target's maximum health
+        if (caster->HasAura(SPELL_DRUID_FEROCIOUS_WOUND))
+        {
+            int32 requiredComboPoints = sSpellMgr->AssertSpellInfo(SPELL_DRUID_FEROCIOUS_WOUND, DIFFICULTY_NONE)->GetEffect(EFFECT_1).CalcValue(caster);
+            if (GetSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0) >= requiredComboPoints)
+                caster->CastSpell(target, SPELL_DRUID_FEROCIOUS_WOUND_DEBUFF, true);
+        }
     }
 
     void HandleLaunchTarget(SpellEffIndex /*effIndex*/)
@@ -834,6 +1231,35 @@ class spell_dru_flourish : public SpellScript
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_dru_flourish::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 213200 - Freedom of the Herd (honor talent)
+// Bound to Stampeding Roar (106898, 77761, 77764).
+class spell_dru_freedom_of_the_herd : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_FREEDOM_OF_THE_HERD });
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->HasAura(SPELL_DRUID_FREEDOM_OF_THE_HERD);
+    }
+
+    void HandleHitTarget(SpellEffIndex /*effIndex*/)
+    {
+        // clears all roots and snares from the druid and the allies that are affected
+        RunOnUnitWhenSafe(GetHitUnit(), [](Unit* target)
+        {
+            target->RemoveMovementImpairingAuras(true);
+        });
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dru_freedom_of_the_herd::HandleHitTarget, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
     }
 };
 
@@ -910,12 +1336,127 @@ class spell_dru_forms_trinket : public AuraScript
     }
 };
 
+// 202770 - Fury of Elune
+class spell_dru_fury_of_elune_aura : public AuraScript
+{
+public:
+    void SetBeamPosition(Position const& position) { _beamPosition = position; }
+
+private:
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_FURY_OF_ELUNE_DAMAGE });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        Unit* target = GetTarget();
+
+        // the beam strikes where its areatrigger is, which travels to a new location when the spell is cast again
+        Optional<Position> position = _beamPosition;
+        if (AreaTrigger const* beam = target->GetAreaTrigger(GetId()))
+            position = beam->GetPosition();
+
+        if (position)
+            target->CastSpell(*position, SPELL_DRUID_FURY_OF_ELUNE_DAMAGE, aurEff);
+    }
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAreaTrigger(GetId());
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_fury_of_elune_aura::HandlePeriodic, EFFECT_2, SPELL_AURA_PERIODIC_DUMMY);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dru_fury_of_elune_aura::AfterRemove, EFFECT_2, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    Optional<Position> _beamPosition;
+};
+
+class spell_dru_fury_of_elune : public SpellScript
+{
+    void HandleAfterCast()
+    {
+        WorldLocation const* dest = GetExplTargetDest();
+        if (!dest)
+            return;
+
+        if (Aura* furyOfElune = GetCaster()->GetAura(GetSpellInfo()->Id))
+            if (spell_dru_fury_of_elune_aura* script = furyOfElune->GetScript<spell_dru_fury_of_elune_aura>())
+                script->SetBeamPosition(dest->GetPosition());
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dru_fury_of_elune::HandleAfterCast);
+    }
+};
+
+// 211547 - Fury of Elune (cast again while the beam is active)
+class spell_dru_fury_of_elune_move : public SpellScript
+{
+    static void MoveBeams(Unit* caster, Position const& dest)
+    {
+        for (AreaTrigger* beam : caster->GetAreaTriggers(SPELL_DRUID_FURY_OF_ELUNE))
+        {
+            if (beam->GetExactDist(&dest) < 0.5f)
+                continue;
+
+            std::vector<G3D::Vector3> path = { PositionToVector3(beam->GetPosition()), PositionToVector3(dest) };
+            beam->InitSplines(path);
+        }
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        WorldLocation const* dest = GetExplTargetDest();
+        if (!dest)
+            return;
+
+        Unit* caster = GetCaster();
+        Aura* furyOfElune = caster->GetAura(SPELL_DRUID_FURY_OF_ELUNE);
+        if (!furyOfElune)
+            return;
+
+        Position position = dest->GetPosition();
+        if (spell_dru_fury_of_elune_aura* script = furyOfElune->GetScript<spell_dru_fury_of_elune_aura>())
+            script->SetBeamPosition(position);
+
+        // the beam can be in a part of the map that is updated by another thread
+        Map* map = caster->GetMap();
+        bool unsafe = false;
+        for (AreaTrigger* beam : caster->GetAreaTriggers(SPELL_DRUID_FURY_OF_ELUNE))
+            unsafe = unsafe || map->IsUnsafeForCurrentThreadToTouch(beam);
+
+        if (!unsafe)
+        {
+            MoveBeams(caster, position);
+            return;
+        }
+
+        map->AddFarSpellCallback([casterGuid = caster->GetGUID(), position](Map* callbackMap)
+        {
+            Unit* resolved = ObjectAccessor::GetUnit(callbackMap, casterGuid);
+            if (resolved && resolved->IsInWorld())
+                MoveBeams(resolved, position);
+        });
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_dru_fury_of_elune_move::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 // 22842 - Frenzied Regeneration
 class spell_dru_frenzied_regeneration : public AuraScript
 {
     bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_3 } });
+        return ValidateSpellInfo({ SPELL_DRUID_RAGING_FRENZY_ENERGIZE })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_3 }, { SPELL_DRUID_GUARDIAN_OF_ELUNE_BUFF, EFFECT_1 } });
     }
 
     void CalculateAmount(AuraEffect const* aurEff, int32& amount, bool& canBeRecalculated)
@@ -929,14 +1470,35 @@ class spell_dru_frenzied_regeneration : public AuraScript
         uint64 minimum = owner->CountPctFromMaxHealth(GetEffectInfo(EFFECT_3).CalcValue(owner));
         int32 totalHeal = int32(std::min<uint64>(std::max(fromDamage, minimum), uint64(std::numeric_limits<int32>::max())));
 
+        // Guardian of Elune: Mangle increases the healing of the next Frenzied Regeneration
+        if (AuraEffect const* guardianOfElune = owner->GetAuraEffect(SPELL_DRUID_GUARDIAN_OF_ELUNE_BUFF, EFFECT_1))
+            AddPct(totalHeal, guardianOfElune->GetAmount());
+
         int32 period = int32(aurEff->GetSpellEffectInfo().ApplyAuraPeriod);
         int32 ticks = period > 0 ? GetSpellInfo()->GetMaxDuration() / period : 0;
         amount = ticks > 0 ? totalHeal / ticks : totalHeal;
     }
 
+    void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // the bonus of Guardian of Elune was taken in CalculateAmount
+        GetTarget()->RemoveAurasDueToSpell(SPELL_DRUID_GUARDIAN_OF_ELUNE_BUFF);
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        // Raging Frenzy (honor talent): also generates Rage with every tick
+        Unit* target = GetTarget();
+        if (target->HasAura(SPELL_DRUID_RAGING_FRENZY))
+            target->CastSpell(target, SPELL_DRUID_RAGING_FRENZY_ENERGIZE, true);
+    }
+
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_frenzied_regeneration::CalculateAmount, EFFECT_0, SPELL_AURA_PERIODIC_HEAL);
+        AfterEffectApply += AuraEffectApplyFn(spell_dru_frenzied_regeneration::AfterApply,
+            EFFECT_0, SPELL_AURA_PERIODIC_HEAL, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_frenzied_regeneration::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_HEAL);
     }
 };
 
@@ -1087,9 +1649,19 @@ class spell_dru_innervate : public SpellScript
     // effect at X% effectiveness" - is a later-expansion talent, absent from 7.3.5.26972 client
     // data). Legion Innervate has no self-benefit-on-others-cast mechanic.
 
+    void HandleAfterHit()
+    {
+        // Rapid Innervation (artifact trait): the target also gains haste. The buff targets its caster, so it is added directly.
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (target && caster->HasAura(SPELL_DRUID_RAPID_INNERVATION))
+            caster->AddAura(SPELL_DRUID_RAPID_INNERVATION_BUFF, target);
+    }
+
     void Register() override
     {
         OnCheckCast += SpellCheckCastFn(spell_dru_innervate::CheckCast);
+        AfterHit += SpellHitFn(spell_dru_innervate::HandleAfterHit);
     }
 };
 
@@ -1402,6 +1974,49 @@ class spell_dru_mangle : public SpellScript
     }
 };
 
+// 77495 - Mastery: Harmony
+// Bound to the direct heals of a Restoration druid: Regrowth (8936), Healing Touch (5185), Swiftmend (18562), Lifebloom's
+// bloom (33778), Efflorescence (81269), Tranquility (157982), Nature's Essence (189800).
+class spell_dru_mastery_harmony : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_DRUID_MASTERY_HARMONY, EFFECT_0 } });
+    }
+
+    void CalculateHealing(SpellEffectInfo const& /*spellEffectInfo*/, Unit* victim, int32& /*healing*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        AddPct(pctMod, GetMasteryHarmonyBonus(GetCaster(), victim));
+    }
+
+    void Register() override
+    {
+        CalcHealing += SpellCalcHealingFn(spell_dru_mastery_harmony::CalculateHealing);
+    }
+};
+
+// 77495 - Mastery: Harmony
+// Bound to the heal over time effects of a Restoration druid: Rejuvenation (774, 155777), Regrowth (8936), Lifebloom (33763),
+// Wild Growth (48438), Cenarion Ward (102352), Cultivation (200389), Spring Blossoms (207386).
+class spell_dru_mastery_harmony_periodic : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_DRUID_MASTERY_HARMONY, EFFECT_0 } });
+    }
+
+    void CalculateHealing(AuraEffect const* /*aurEff*/, Unit const* victim, int32& /*healing*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        if (Unit const* caster = GetCaster())
+            AddPct(pctMod, GetMasteryHarmonyBonus(caster, victim));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcDamageAndHealing += AuraEffectCalcHealingFn(spell_dru_mastery_harmony_periodic::CalculateHealing, EFFECT_ALL, SPELL_AURA_PERIODIC_HEAL);
+    }
+};
+
 //  8921 - Moonfire
 class spell_dru_moonfire : public SpellScript
 {
@@ -1495,6 +2110,57 @@ class spell_dru_omen_of_clarity_restoration : public AuraScript
     }
 };
 
+// 203651 - Overgrowth (honor talent)
+class spell_dru_overgrowth : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_LIFEBLOOM, SPELL_DRUID_REJUVENATION, SPELL_DRUID_WILD_GROWTH, SPELL_DRUID_REGROWTH });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+
+        // Lifebloom and Rejuvenation are nothing but their heal over time effect
+        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+        args.SetTriggeringSpell(GetSpell());
+        caster->CastSpell(target, SPELL_DRUID_LIFEBLOOM, args);
+        caster->CastSpell(target, SPELL_DRUID_REJUVENATION, args);
+
+        // of Wild Growth and Regrowth only the heal over time effect is applied, and only to the target
+        caster->AddAura(SPELL_DRUID_WILD_GROWTH, target);
+        caster->AddAura(SPELL_DRUID_REGROWTH, target);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dru_overgrowth::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 24858 - Moonkin Form
+// Moonkin Form (Rank 2, 231042) gives the form a chance to proc when the druid is attacked: the next Lunar Strike is instant.
+class spell_dru_owlkin_frenzy : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_OWLKIN_FRENZY });
+    }
+
+    void HandleProc(ProcEventInfo& /*eventInfo*/)
+    {
+        Unit* target = GetTarget();
+        target->CastSpell(target, SPELL_DRUID_OWLKIN_FRENZY, true);
+    }
+
+    void Register() override
+    {
+        OnProc += AuraProcFn(spell_dru_owlkin_frenzy::HandleProc);
+    }
+};
+
 // 159286 - Primal Fury
 class spell_dru_primal_fury : public AuraScript
 {
@@ -1534,6 +2200,37 @@ class spell_dru_maim : public SpellScript
     void Register() override
     {
         AfterHit += SpellHitFn(spell_dru_maim::HandleAfterHit);
+    }
+};
+
+// 202021 - Predator
+// Bound to the Bleed effects of Cat Form: Rake (155722), Rip (1079), Thrash (106830), Ashamane's Frenzy (210723).
+class spell_dru_predator : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_PREDATOR, SPELL_DRUID_TIGERS_FURY });
+    }
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // the cooldown of Tiger's Fury resets when a target dies with one of the druid's Bleed effects active
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH)
+            return;
+
+        Unit* caster = GetCaster();
+        if (!caster || !caster->HasAura(SPELL_DRUID_PREDATOR))
+            return;
+
+        RunOnUnitWhenSafe(caster, [](Unit* druid)
+        {
+            druid->GetSpellHistory()->ResetCooldown(SPELL_DRUID_TIGERS_FURY, true);
+        });
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dru_predator::AfterRemove, EFFECT_FIRST_FOUND, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -1658,6 +2355,97 @@ class spell_dru_pulverize : public SpellScript
     }
 };
 
+// 200851 - Rage of the Sleeper
+class spell_dru_rage_of_the_sleeper : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_RAGE_OF_THE_SLEEPER_REFLECT, SPELL_DRUID_EMBRACE_OF_THE_NIGHTMARE })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_4 } });
+    }
+
+    void CalculateAbsorbAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        // never used up, the amount prevented from each attack is set in HandleAbsorb
+        amount = -1;
+    }
+
+    void CalculateEmbraceAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        // the damage and Leech bonuses belong to the artifact trait Embrace of the Nightmare
+        if (!GetUnitOwner()->HasAura(SPELL_DRUID_EMBRACE_OF_THE_NIGHTMARE))
+            amount = 0;
+    }
+
+    void HandleAbsorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        // prevents $s4% of all damage taken
+        absorbAmount = CalculatePct(dmgInfo.GetDamage(), GetEffectInfo(EFFECT_3).CalcValue(GetTarget()));
+    }
+
+    void HandleAfterAbsorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& /*absorbAmount*/)
+    {
+        // reflects Nature damage back at the attacker, but never answers a reflection with another one
+        Unit* target = GetTarget();
+        Unit* attacker = dmgInfo.GetAttacker();
+        if (!attacker || attacker == target)
+            return;
+
+        if (SpellInfo const* spellInfo = dmgInfo.GetSpellInfo())
+            if (spellInfo->Id == SPELL_DRUID_RAGE_OF_THE_SLEEPER_REFLECT || spellInfo->Id == SPELL_DRUID_BRAMBLES_REFLECT)
+                return;
+
+        target->CastSpell(attacker, SPELL_DRUID_RAGE_OF_THE_SLEEPER_REFLECT, true);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_rage_of_the_sleeper::CalculateAbsorbAmount, EFFECT_1, SPELL_AURA_SCHOOL_ABSORB);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_rage_of_the_sleeper::CalculateEmbraceAmount, EFFECT_3, SPELL_AURA_MOD_LEECH);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_rage_of_the_sleeper::CalculateEmbraceAmount, EFFECT_4, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_dru_rage_of_the_sleeper::HandleAbsorb, EFFECT_1);
+        AfterEffectAbsorb += AuraEffectAbsorbFn(spell_dru_rage_of_the_sleeper::HandleAfterAbsorb, EFFECT_1);
+    }
+};
+
+// 8936 - Regrowth
+class spell_dru_regrowth : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_PROTECTOR_OF_THE_GROVE, SPELL_DRUID_PROTECTOR_OF_THE_GROVE_BUFF })
+            && ValidateSpellEffect({ { SPELL_DRUID_REGROWTH_RANK_2, EFFECT_0 } });
+    }
+
+    void HandleCritChance(Unit const* victim, float& chance)
+    {
+        Unit* caster = GetCaster();
+
+        // Regrowth (Rank 2): the initial heal has an increased chance for a critical effect
+        if (AuraEffect const* rank2 = caster->GetAuraEffect(SPELL_DRUID_REGROWTH_RANK_2, EFFECT_0))
+            chance += float(rank2->GetAmount());
+
+        // Protector of the Grove (honor talent): the initial heal always has a critical effect on an ally
+        if (victim != caster && caster->HasAura(SPELL_DRUID_PROTECTOR_OF_THE_GROVE))
+            chance = 100.0f;
+    }
+
+    void HandleAfterCast()
+    {
+        // Protector of the Grove (honor talent): reduces the cast time of Regrowth after it was used on an ally
+        Unit* caster = GetCaster();
+        Unit* target = GetExplTargetUnit();
+        if (target && target != caster && caster->HasAura(SPELL_DRUID_PROTECTOR_OF_THE_GROVE))
+            caster->CastSpell(caster, SPELL_DRUID_PROTECTOR_OF_THE_GROVE_BUFF, true);
+    }
+
+    void Register() override
+    {
+        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_dru_regrowth::HandleCritChance);
+        AfterCast += SpellCastFn(spell_dru_regrowth::HandleAfterCast);
+    }
+};
+
 // 204053 - Rend and Tear
 class spell_dru_rend_and_tear : public AuraScript
 {
@@ -1714,26 +2502,80 @@ protected:
     bool ToCatForm() const override { return true; }
 };
 
+// 155722 - Rake (bleed)
+class spell_dru_rake_bleed : public AuraScript
+{
+public:
+    void SetStealthBonus(int32 bonus) { _stealthBonus = bonus; }
+
+private:
+    void CalculateDamage(AuraEffect const* /*aurEff*/, Unit const* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        // a Rake used from stealth deals increased damage for its whole duration
+        AddPct(pctMod, _stealthBonus);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcDamageAndHealing += AuraEffectCalcDamageFn(spell_dru_rake_bleed::CalculateDamage, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+
+    int32 _stealthBonus = 0;
+};
+
 // 1822 - Rake
 class spell_dru_rake : public SpellScript
 {
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_RAKE_STUN, SPELL_DRUID_RAKE_BLEED, SPELL_DRUID_RAKE_RANK_2 })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_3 }, { SPELL_DRUID_FRESH_WOUND, EFFECT_0 } });
+    }
+
     bool Load() override
     {
         Unit* caster = GetCaster();
-        _stealthed = caster && caster->HasAuraType(SPELL_AURA_MOD_STEALTH);
+
+        // Rake (Rank 2): while stealthed, Rake also stuns the target and deals increased damage ($s4)
+        if (caster->HasAura(SPELL_DRUID_RAKE_RANK_2))
+        {
+            _stealthed = caster->HasAuraType(SPELL_AURA_MOD_STEALTH);
+            if (_stealthed || caster->HasAura(SPELL_DRUID_INCARNATION_KING_OF_THE_JUNGLE))
+                _stealthBonus = GetEffectInfo(EFFECT_3).CalcValue(caster);
+        }
+
         return true;
+    }
+
+    void HandleCritChance(Unit const* victim, float& chance)
+    {
+        // Fresh Wound (honor talent): increased critical strike chance on a target that does not have Rake active yet
+        Unit* caster = GetCaster();
+        if (AuraEffect const* freshWound = caster->GetAuraEffect(SPELL_DRUID_FRESH_WOUND, EFFECT_0))
+            if (!victim->HasAura(SPELL_DRUID_RAKE_BLEED, caster->GetGUID()))
+                chance += float(freshWound->GetAmount());
     }
 
     void HandleOnHit(SpellEffIndex /*effIndex*/)
     {
-        Unit* caster = GetCaster();
-        Unit* target = GetExplTargetUnit();
-        if (!caster || !target)
-            return;
+        if (_stealthBonus)
+        {
+            int32 damage = GetHitDamage();
+            AddPct(damage, _stealthBonus);
+            SetHitDamage(damage);
+        }
+    }
 
-        // While stealthed or under Incarnation: King of the Jungle, deal 100% increased damage
-        if (_stealthed || caster->HasAura(SPELL_DRUID_INCARNATION_KING_OF_THE_JUNGLE))
-            SetHitDamage(GetHitDamage() * 2);
+    void HandleAfterBleed(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+
+        // the bleed was applied by the triggered spell of the previous effect: it keeps the bonus of the Rake that applied or
+        // refreshed it
+        if (Aura* bleed = target->GetAura(SPELL_DRUID_RAKE_BLEED, caster->GetGUID()))
+            if (spell_dru_rake_bleed* script = bleed->GetScript<spell_dru_rake_bleed>())
+                script->SetStealthBonus(_stealthBonus);
 
         // Only stun if the caster was in stealth
         if (_stealthed)
@@ -1742,11 +2584,14 @@ class spell_dru_rake : public SpellScript
 
     void Register() override
     {
+        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_dru_rake::HandleCritChance);
         OnEffectHitTarget += SpellEffectFn(spell_dru_rake::HandleOnHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnEffectHitTarget += SpellEffectFn(spell_dru_rake::HandleAfterBleed, EFFECT_3, SPELL_EFFECT_DUMMY);
     }
 
 private:
     bool _stealthed = false;
+    int32 _stealthBonus = 0;
 };
 
 // 1079 - Rip
@@ -1756,16 +2601,71 @@ public:
     void SetComboPoints(int32 comboPoints) { _comboPoints = comboPoints; }
 
 private:
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_KING_OF_THE_JUNGLE_BUFF, SPELL_DRUID_OPEN_WOUNDS_DEBUFF });
+    }
+
     void CalculateDamage(AuraEffect const* /*aurEff*/, Unit const* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
     {
         // the damage in the spell data is the one dealt per combo point
         pctMod *= float(_comboPoints);
     }
 
+    void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes mode)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        // King of the Jungle (honor talent): damage and movement speed for every enemy with Rip active
+        if (caster->HasAura(SPELL_DRUID_KING_OF_THE_JUNGLE))
+        {
+            if (!_kingOfTheJungle && (mode & AURA_EFFECT_HANDLE_REAL))
+            {
+                caster->CastSpell(caster, SPELL_DRUID_KING_OF_THE_JUNGLE_BUFF, true);
+                _kingOfTheJungle = true;
+            }
+            else
+            {
+                RunOnUnitWhenSafe(caster, [](Unit* druid)
+                {
+                    if (Aura* kingOfTheJungle = druid->GetAura(SPELL_DRUID_KING_OF_THE_JUNGLE_BUFF))
+                        kingOfTheJungle->RefreshDuration();
+                });
+            }
+        }
+
+        // Open Wounds (artifact trait): the druid's attacks ignore a part of the target's armor while Rip is active
+        if (caster->HasAura(SPELL_DRUID_OPEN_WOUNDS))
+            caster->CastSpell(GetTarget(), SPELL_DRUID_OPEN_WOUNDS_DEBUFF, true);
+    }
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_DRUID_OPEN_WOUNDS_DEBUFF, GetCasterGUID());
+
+        if (!_kingOfTheJungle)
+            return;
+
+        if (Unit* caster = GetCaster())
+        {
+            RunOnUnitWhenSafe(caster, [](Unit* druid)
+            {
+                if (Aura* kingOfTheJungle = druid->GetAura(SPELL_DRUID_KING_OF_THE_JUNGLE_BUFF))
+                    kingOfTheJungle->ModStackAmount(-1);
+            });
+        }
+    }
+
     void Register() override
     {
         DoEffectCalcDamageAndHealing += AuraEffectCalcDamageFn(spell_dru_rip_aura::CalculateDamage, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+        AfterEffectApply += AuraEffectApplyFn(spell_dru_rip_aura::AfterApply, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dru_rip_aura::AfterRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
     }
+
+    bool _kingOfTheJungle = false;
 
     int32 _comboPoints = 1;
 };
@@ -1916,14 +2816,13 @@ class spell_dru_swipe : public SpellScript
             return;
 
         int32 damage = GetHitDamage();
-        uint8 casterLevel = caster->GetLevelForTarget(caster);
 
         // Prevents awarding multiple combo points when multiple targets are hit by Swipe's AoE
         if (_awardComboPoint)
             caster->ModifyPower(POWER_COMBO_POINTS, int32(sSpellMgr->AssertSpellInfo(SPELL_DRUID_SWIPE_CAT, DIFFICULTY_NONE)->GetEffect(EFFECT_0).BasePoints));
 
-        // Against a bleeding target, deals bonus damage (value from spell data)
-        if (casterLevel >= 44 && target->HasAuraState(AURA_STATE_BLEED))
+        // Swipe (Rank 2): against a bleeding target, deals bonus damage (value from spell data)
+        if (caster->HasAura(SPELL_DRUID_SWIPE_RANK_2) && target->HasAuraState(AURA_STATE_BLEED))
             AddPct(damage, sSpellMgr->AssertSpellInfo(SPELL_DRUID_SWIPE_CAT, DIFFICULTY_NONE)->GetEffect(EFFECT_1).BasePoints);
 
         SetHitDamage(damage);
@@ -1999,14 +2898,17 @@ class spell_dru_shred : public SpellScript
         Unit* caster = GetCaster();
         _stealthed = caster && caster->HasAuraType(SPELL_AURA_MOD_STEALTH);
         _incarnation = caster && caster->HasAura(SPELL_DRUID_INCARNATION_KING_OF_THE_JUNGLE);
-        _casterLevel = caster ? caster->GetLevelForTarget(caster) : 0;
+
+        // the bonuses belong to the Feral ranks of Shred: a druid who knows Shred through Feral Affinity has neither
+        _bleedBonus = caster && caster->HasAura(SPELL_DRUID_SHRED_RANK_2);
+        _stealthBonus = caster && caster->HasAura(SPELL_DRUID_SHRED_RANK_3);
         return true;
     }
 
     void HandleCritChance(Unit const* /*victim*/, float& chance)
     {
-        // Level-gated to match the effects' own DB2 activation thresholds (see HandleOnEffectHitTarget)
-        if (_casterLevel >= 56 && (_stealthed || _incarnation))
+        // Shred (Rank 3): double the chance to critically strike while stealthed
+        if (_stealthBonus && (_stealthed || _incarnation))
             chance *= 2.0f;
     }
 
@@ -2020,11 +2922,11 @@ class spell_dru_shred : public SpellScript
         int32 damage = GetHitDamage();
 
         // While stealthed or under Incarnation: King of the Jungle, deals bonus damage (value from spell data)
-        if (_casterLevel >= 56 && (_stealthed || _incarnation))
+        if (_stealthBonus && (_stealthed || _incarnation))
             AddPct(damage, sSpellMgr->AssertSpellInfo(SPELL_DRUID_SHRED, DIFFICULTY_NONE)->GetEffect(EFFECT_3).BasePoints);
 
         // Against a bleeding target, deals bonus damage (value from spell data)
-        if (_casterLevel >= 44 && target->HasAuraState(AURA_STATE_BLEED))
+        if (_bleedBonus && target->HasAuraState(AURA_STATE_BLEED))
             AddPct(damage, sSpellMgr->AssertSpellInfo(SPELL_DRUID_SHRED, DIFFICULTY_NONE)->GetEffect(EFFECT_4).BasePoints);
 
         SetHitDamage(damage);
@@ -2039,7 +2941,8 @@ class spell_dru_shred : public SpellScript
 private:
     bool _stealthed = false;
     bool _incarnation = false;
-    uint8 _casterLevel = 0;
+    bool _bleedBonus = false;
+    bool _stealthBonus = false;
 };
 
 // 106839 - Skull Bash
@@ -2079,6 +2982,136 @@ struct at_dru_solar_beam : AreaTriggerAI
     {
         unit->RemoveAurasDueToSpell(SPELL_DRUID_SOLAR_BEAM_SILENCE, at->GetCasterGuid());
     }
+};
+
+// 190984 - Solar Wrath
+class spell_dru_solar_wrath : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_DRUID_NATURES_BALANCE, EFFECT_1 }, { SPELL_DRUID_SUNFIRE_DAMAGE, EFFECT_1 } });
+    }
+
+    void HandleHitTarget(SpellEffIndex /*effIndex*/)
+    {
+        // Nature's Balance: extends all of the druid's Sunfires by a number of their periods
+        Unit* caster = GetCaster();
+        AuraEffect const* naturesBalance = caster->GetAuraEffect(SPELL_DRUID_NATURES_BALANCE, EFFECT_1);
+        if (!naturesBalance)
+            return;
+
+        int32 period = int32(sSpellMgr->AssertSpellInfo(SPELL_DRUID_SUNFIRE_DAMAGE, DIFFICULTY_NONE)->GetEffect(EFFECT_1).ApplyAuraPeriod);
+        int32 extraDuration = naturesBalance->GetAmount() * period;
+
+        std::vector<Unit*> sunfires;
+        auto work = [&, druid = caster->GetGUID()](Unit* target)
+        {
+            if (target->HasAuraEffect(SPELL_DRUID_SUNFIRE_DAMAGE, EFFECT_1, druid))
+                sunfires.push_back(target);
+        };
+        Trinity::UnitWorker worker(caster, work);
+        Cell::VisitAllObjects(caster, worker, 100.0f);
+
+        for (Unit* target : sunfires)
+        {
+            RunOnUnitWhenSafe(target, [druid = caster->GetGUID(), extraDuration](Unit* unit)
+            {
+                if (Aura* sunfire = unit->GetAura(SPELL_DRUID_SUNFIRE_DAMAGE, druid))
+                    ExtendAuraDuration(sunfire, extraDuration);
+            });
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dru_solar_wrath::HandleHitTarget, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 158478 - Soul of the Forest (Restoration)
+// Bound to Swiftmend (18562).
+class spell_dru_soul_of_the_forest_restoration : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_SOUL_OF_THE_FOREST_RESTO, SPELL_DRUID_SOUL_OF_THE_FOREST_RESTO_BUFF });
+    }
+
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_DRUID_SOUL_OF_THE_FOREST_RESTO))
+            caster->CastSpell(caster, SPELL_DRUID_SOUL_OF_THE_FOREST_RESTO_BUFF, true);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dru_soul_of_the_forest_restoration::HandleAfterCast);
+    }
+};
+
+// 114108 - Soul of the Forest (Restoration)
+// Bound to the spells it empowers: Regrowth (8936), Rejuvenation (774, 155777) and Wild Growth (48438).
+class spell_dru_soul_of_the_forest_restoration_bonus_aura : public AuraScript
+{
+public:
+    void SetBonus(int32 bonus) { _bonus = bonus; }
+
+private:
+    void CalculateHealing(AuraEffect const* /*aurEff*/, Unit const* /*victim*/, int32& /*healing*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        AddPct(pctMod, _bonus);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcDamageAndHealing += AuraEffectCalcHealingFn(spell_dru_soul_of_the_forest_restoration_bonus_aura::CalculateHealing,
+            EFFECT_ALL, SPELL_AURA_PERIODIC_HEAL);
+    }
+
+    int32 _bonus = 0;
+};
+
+class spell_dru_soul_of_the_forest_restoration_bonus : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_DRUID_SOUL_OF_THE_FOREST_RESTO_BUFF, EFFECT_2 } });
+    }
+
+    void HandleOnCast()
+    {
+        // the cast uses up the buff, its healing is increased for the whole duration of the heal over time effect
+        Unit* caster = GetCaster();
+        SpellEffIndex bonusEffect = GetSpellInfo()->Id == SPELL_DRUID_WILD_GROWTH ? EFFECT_2 : EFFECT_1;
+        if (AuraEffect const* soulOfTheForest = caster->GetAuraEffect(SPELL_DRUID_SOUL_OF_THE_FOREST_RESTO_BUFF, bonusEffect))
+        {
+            _bonus = soulOfTheForest->GetAmount();
+            caster->RemoveAurasDueToSpell(SPELL_DRUID_SOUL_OF_THE_FOREST_RESTO_BUFF);
+        }
+    }
+
+    void CalculateHealing(SpellEffectInfo const& /*spellEffectInfo*/, Unit* /*victim*/, int32& /*healing*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        AddPct(pctMod, _bonus);
+    }
+
+    void HandleAfterHit()
+    {
+        // also clears the bonus of an effect that is refreshed without the buff
+        if (Aura* aura = GetHitAura())
+            if (spell_dru_soul_of_the_forest_restoration_bonus_aura* script = aura->GetScript<spell_dru_soul_of_the_forest_restoration_bonus_aura>())
+                script->SetBonus(_bonus);
+    }
+
+    void Register() override
+    {
+        OnCast += SpellCastFn(spell_dru_soul_of_the_forest_restoration_bonus::HandleOnCast);
+        CalcHealing += SpellCalcHealingFn(spell_dru_soul_of_the_forest_restoration_bonus::CalculateHealing);
+        AfterHit += SpellHitFn(spell_dru_soul_of_the_forest_restoration_bonus::HandleAfterHit);
+    }
+
+    int32 _bonus = 0;
 };
 
 // 81269 - Efflorescence (Heal)
@@ -2705,6 +3738,30 @@ class spell_dru_tiger_dash_aura : public AuraScript
     }
 };
 
+// 5217 - Tiger's Fury
+class spell_dru_tigers_fury : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_ASHAMANES_ENERGY_PERIODIC })
+            && ValidateSpellEffect({ { SPELL_DRUID_ASHAMANES_ENERGY, EFFECT_0 } });
+    }
+
+    void HandleAfterCast()
+    {
+        // Ashamane's Energy (artifact trait): additional Energy over time, the amount depends on the rank of the trait
+        Unit* caster = GetCaster();
+        if (AuraEffect const* ashamanesEnergy = caster->GetAuraEffect(SPELL_DRUID_ASHAMANES_ENERGY, EFFECT_0))
+            caster->CastSpell(caster, SPELL_DRUID_ASHAMANES_ENERGY_PERIODIC,
+                CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, ashamanesEnergy->GetAmount()));
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dru_tigers_fury::HandleAfterCast);
+    }
+};
+
 // 102793 - Ursol's Vortex
 // 314 - AreaTriggerCreatePropertiesId
 struct at_dru_ursols_vortex : AreaTriggerAI
@@ -2738,7 +3795,7 @@ class spell_dru_wild_growth : public SpellScript
 {
     bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo({ SPELL_DRUID_TREE_OF_LIFE })
+        return ValidateSpellInfo({ SPELL_DRUID_TREE_OF_LIFE, SPELL_DRUID_NATURES_ESSENCE_HEAL })
             && ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
     }
 
@@ -2756,9 +3813,18 @@ class spell_dru_wild_growth : public SpellScript
         Trinity::SelectRandomInjuredTargets(targets, maxTargets, true, caster);
     }
 
+    void HandleHitTarget(SpellEffIndex /*effIndex*/)
+    {
+        // Nature's Essence (artifact trait): Wild Growth instantly heals its targets
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_DRUID_NATURES_ESSENCE))
+            caster->CastSpell(GetHitUnit(), SPELL_DRUID_NATURES_ESSENCE_HEAL, true);
+    }
+
     void Register() override
     {
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dru_wild_growth::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
+        OnEffectHitTarget += SpellEffectFn(spell_dru_wild_growth::HandleHitTarget, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
     }
 };
 
@@ -2839,9 +3905,11 @@ class spell_dru_yseras_gift_group_heal : public SpellScript
 void AddSC_druid_spell_scripts()
 {
     RegisterSpellScript(spell_dru_abundance);
+    RegisterSpellAndAuraScriptPair(spell_dru_ashamanes_frenzy, spell_dru_ashamanes_frenzy_aura);
     RegisterSpellScript(spell_dru_barkskin);
     RegisterSpellScript(spell_dru_brambles);
     RegisterSpellScript(spell_dru_blessing_of_the_ancients);
+    RegisterSpellScript(spell_dru_blood_scent);
     RegisterSpellScript(spell_dru_killer_instinct);
     RegisterSpellScript(spell_dru_living_seed);
     RegisterSpellScript(spell_dru_infected_wound);
@@ -2849,17 +3917,25 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_bear_form);
     RegisterSpellScript(spell_dru_cat_form);
     RegisterSpellScript(spell_dru_cenarion_ward);
+    RegisterSpellAndAuraScriptPair(spell_dru_circadian_invocation, spell_dru_circadian_invocation_aura);
+    RegisterSpellScript(spell_dru_crescent_burn);
     RegisterSpellScript(spell_dru_cultivation);
     RegisterSpellScript(spell_dru_dash);
+    RegisterSpellScript(spell_dru_deep_rooted);
+    RegisterSpellScript(spell_dru_dying_stars);
     RegisterSpellScript(spell_dru_earthwarden);
     RegisterSpellScript(spell_dru_earthwarden_absorb);
     RegisterSpellScript(spell_dru_efflorescence);
     RegisterSpellScript(spell_dru_efflorescence_dummy);
     RegisterSpellScript(spell_dru_efflorescence_heal);
     RegisterSpellScript(spell_dru_entangling_roots_aura);
+    RegisterSpellScript(spell_dru_feral_instinct);
     RegisterSpellScript(spell_dru_ferocious_bite);
     RegisterSpellScript(spell_dru_flourish);
+    RegisterSpellScript(spell_dru_freedom_of_the_herd);
     RegisterSpellScript(spell_dru_forms_trinket);
+    RegisterSpellAndAuraScriptPair(spell_dru_fury_of_elune, spell_dru_fury_of_elune_aura);
+    RegisterSpellScript(spell_dru_fury_of_elune_move);
     RegisterSpellScript(spell_dru_frenzied_regeneration);
     RegisterSpellScript(spell_dru_galactic_guardian);
     RegisterSpellScript(spell_dru_germination);
@@ -2879,14 +3955,19 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_lunar_inspiration);
     RegisterSpellScript(spell_dru_lunar_strike);
     RegisterSpellScript(spell_dru_mangle);
+    RegisterSpellScript(spell_dru_mastery_harmony);
+    RegisterSpellScript(spell_dru_mastery_harmony_periodic);
     RegisterSpellScript(spell_dru_moonfire);
     RegisterSpellScriptWithArgs(spell_dru_new_moon, "spell_dru_full_moon", Optional<DruidSpells>(), Optional<DruidSpells>(SPELL_DRUID_HALF_MOON_OVERRIDE));
     RegisterSpellScriptWithArgs(spell_dru_new_moon, "spell_dru_half_moon", Optional<DruidSpells>(SPELL_DRUID_HALF_MOON_OVERRIDE), Optional<DruidSpells>(SPELL_DRUID_NEW_MOON_OVERRIDE));
     RegisterSpellScriptWithArgs(spell_dru_new_moon, "spell_dru_new_moon", Optional<DruidSpells>(SPELL_DRUID_NEW_MOON_OVERRIDE), Optional<DruidSpells>());
     RegisterSpellScript(spell_dru_omen_of_clarity);
     RegisterSpellScript(spell_dru_omen_of_clarity_restoration);
+    RegisterSpellScript(spell_dru_overgrowth);
+    RegisterSpellScript(spell_dru_owlkin_frenzy);
     RegisterSpellScript(spell_dru_primal_fury);
     RegisterSpellScript(spell_dru_maim);
+    RegisterSpellScript(spell_dru_predator);
     RegisterSpellScriptWithArgs(spell_dru_predatory_swiftness, "spell_dru_predatory_swiftness_maim");
     RegisterSpellScriptWithArgs(spell_dru_predatory_swiftness, "spell_dru_predatory_swiftness_ferocious_bite");
     RegisterSpellScriptWithArgs(spell_dru_predatory_swiftness, "spell_dru_predatory_swiftness_rip");
@@ -2896,9 +3977,12 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScriptWithArgs(spell_dru_predatory_swiftness_aura, "spell_dru_predatory_swiftness_aura_regrowth");
     RegisterSpellScript(spell_dru_bloodtalons);
     RegisterSpellScript(spell_dru_pulverize);
+    RegisterSpellScript(spell_dru_rage_of_the_sleeper);
+    RegisterSpellScript(spell_dru_regrowth);
     RegisterSpellScript(spell_dru_rend_and_tear);
     RegisterSpellScript(spell_dru_prowl);
     RegisterSpellScript(spell_dru_activate_cat_form);
+    RegisterSpellScript(spell_dru_rake_bleed);
     RegisterSpellScript(spell_dru_rake);
     RegisterSpellAndAuraScriptPair(spell_dru_rip, spell_dru_rip_aura);
     RegisterSpellAndAuraScriptPair(spell_dru_savage_roar, spell_dru_savage_roar_aura);
@@ -2909,6 +3993,9 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_shred);
     RegisterSpellScript(spell_dru_skull_bash);
     RegisterAreaTriggerAI(at_dru_solar_beam);
+    RegisterSpellScript(spell_dru_solar_wrath);
+    RegisterSpellScript(spell_dru_soul_of_the_forest_restoration);
+    RegisterSpellAndAuraScriptPair(spell_dru_soul_of_the_forest_restoration_bonus, spell_dru_soul_of_the_forest_restoration_bonus_aura);
     RegisterSpellScript(spell_dru_spring_blossoms);
     RegisterSpellScript(spell_dru_stampeding_roar);
     RegisterAreaTriggerAI(at_dru_starfall);
@@ -2930,6 +4017,7 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_travel_form);
     RegisterSpellAndAuraScriptPair(spell_dru_travel_form_dummy, spell_dru_travel_form_dummy_aura);
     RegisterSpellAndAuraScriptPair(spell_dru_tiger_dash, spell_dru_tiger_dash_aura);
+    RegisterSpellScript(spell_dru_tigers_fury);
     RegisterAreaTriggerAI(at_dru_ursols_vortex);
     RegisterSpellAndAuraScriptPair(spell_dru_wild_growth, spell_dru_wild_growth_aura);
     RegisterSpellScript(spell_dru_yseras_gift);
