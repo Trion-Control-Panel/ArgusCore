@@ -873,13 +873,13 @@ private:
                 switch (type)
                 {
                     case WEAPON_SHOCKWAVE_MISSILE_TURRET:
-                        entries = { NPC_ACTIVATED_MISSILE_TURRET_BASE, overcharged ? NPC_OVERCHARGED_MISSILE_TURRET : NPC_ACTIVATED_MISSILE_TURRET };
+                        entries = { NPC_ACTIVATED_MISSILE_TURRET_BASE, uint32(overcharged ? NPC_OVERCHARGED_MISSILE_TURRET : NPC_ACTIVATED_MISSILE_TURRET) };
                         break;
                     case WEAPON_LASER_TURRET:
-                        entries = { NPC_ACTIVATED_LASER_TURRET_BASE, overcharged ? NPC_OVERCHARGED_LASER_TURRET : NPC_ACTIVATED_LASER_TURRET };
+                        entries = { NPC_ACTIVATED_LASER_TURRET_BASE, uint32(overcharged ? NPC_OVERCHARGED_LASER_TURRET : NPC_ACTIVATED_LASER_TURRET) };
                         break;
                     case WEAPON_ELECTROMAGNET:
-                        entries = { overcharged ? NPC_OVERCHARGED_ELECTROMAGNET : NPC_ACTIVATED_ELECTROMAGNET };
+                        entries = { uint32(overcharged ? NPC_OVERCHARGED_ELECTROMAGNET : NPC_ACTIVATED_ELECTROMAGNET) };
                         break;
                     case WEAPON_CRAWLER_MINE:
                     {
