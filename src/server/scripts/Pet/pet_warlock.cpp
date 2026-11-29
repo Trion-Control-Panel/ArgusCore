@@ -27,15 +27,21 @@
 
 enum WarlockPetSpells
 {
-    SPELL_WARLOCK_DOOM       = 603,
-    SPELL_WARLOCK_EYE_LASER  = 205231
+    SPELL_WARLOCK_DOOM          = 603,
+    SPELL_WARLOCK_EYE_LASER     = 205231
+};
+
+enum WarlockPetMisc
+{
+    // How often an idle demon looks for a target again. A server pacing value, not client data.
+    DARKGLARE_SEARCH_INTERVAL   = 500
 };
 
 // 103673 - Darkglare (Summon Darkglare, Affliction cooldown): fires Eye Laser at any nearby
 // enemy affected by Doom - the actual damage/refresh targeting is entirely handled by
 // spell_warl_eye_laser's own area-target-select override in spell_warlock.cpp (clears the
 // default target list and refills it with every Doom-afflicted enemy within range), so this
-// AI only needs to find one valid Doom target to trigger the cast. Confirmed via two
+// AI only needs to find one valid Doom target to start the cast. Confirmed via two
 // independent reference sources (identical implementations). Deliberately does not call PetAI::UpdateAI() -
 // Darkglare has no melee/movement behavior in either reference, it only ever casts.
 // Translated Unit::GetAttackableUnitListInRange (doesn't exist in ArgusCore) to the
@@ -43,12 +49,27 @@ enum WarlockPetSpells
 // elsewhere this session (e.g. Monk's Expel Harm), and the old
 // CastSpell(target, id, triggered, item, aura, originalCasterGuid) overload (doesn't exist) to
 // CastSpellExtraArgs::SetOriginalCaster.
+// Pacing: Eye Laser has a 2 s cast time in the client data (SpellMisc CastingTimeIndex 5) and no
+// cooldown, and both references cast it as a normal, non-triggered spell. The cast time is the
+// pacing: one laser per 2 s, about six over the 12 s the Darkglare lives. Nothing is done while
+// a cast is running, and the grid search only runs every DARKGLARE_SEARCH_INTERVAL otherwise.
 struct npc_pet_warlock_darkglare : public PetAI
 {
     npc_pet_warlock_darkglare(Creature* creature) : PetAI(creature) { }
 
-    void UpdateAI(uint32 /*diff*/) override
+    void UpdateAI(uint32 diff) override
     {
+        if (_searchTimer > diff)
+        {
+            _searchTimer -= diff;
+            return;
+        }
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        _searchTimer = DARKGLARE_SEARCH_INTERVAL;
+
         Unit* owner = me->GetOwner();
         if (!owner)
             return;
@@ -62,11 +83,14 @@ struct npc_pet_warlock_darkglare : public PetAI
         {
             if (target->HasAura(SPELL_WARLOCK_DOOM, owner->GetGUID()))
             {
-                me->CastSpell(target, SPELL_WARLOCK_EYE_LASER, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(owner->GetGUID()));
+                me->CastSpell(target, SPELL_WARLOCK_EYE_LASER, CastSpellExtraArgs().SetOriginalCaster(owner->GetGUID()));
                 break;
             }
         }
     }
+
+private:
+    uint32 _searchTimer = 0;
 };
 
 void AddSC_warlock_pet_scripts()
