@@ -21,6 +21,7 @@
 #include "AchievementPackets.h"
 #include "AreaTriggerPackets.h"
 #include "Battleground.h"
+#include "CharacterCache.h"
 #include "CharacterPackets.h"
 #include "Chat.h"
 #include "CinematicMgr.h"
@@ -47,9 +48,11 @@
 #include "ObjectMgr.h"
 #include "OutdoorPvP.h"
 #include "Player.h"
+#include "ReputationMgr.h"
 #include "RestMgr.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "SpellMgr.h"
 #include "SpellPackets.h"
 #include "WhoListStorage.h"
 #include "WhoPackets.h"
@@ -1169,6 +1172,88 @@ void WorldSession::HandleConversationLineStarted(WorldPackets::Misc::Conversatio
 {
     if (Conversation* conversation = ObjectAccessor::GetConversation(*_player, conversationLineStarted.ConversationGUID))
         conversation->AI()->OnLineStarted(conversationLineStarted.LineID, _player);
+}
+
+void WorldSession::HandleNeutralPlayerSelectFaction(WorldPackets::Misc::NeutralPlayerSelectFaction& neutralPlayerSelectFaction)
+{
+    enum
+    {
+        NEUTRAL_PLAYER_SELECT_HORDE         = 0,
+        NEUTRAL_PLAYER_SELECT_ALLIANCE      = 1,
+
+        QUEST_A_NEW_FATE                    = 31450,
+        SPELL_FACTION_CHOICE_ALLIANCE       = 113244,   // kill credit for the quest, then binds and teleports to Stormwind
+        SPELL_FACTION_CHOICE_HORDE          = 113245    // kill credit for the quest, then binds and teleports to Orgrimmar
+    };
+
+    Player* player = GetPlayer();
+    if (player->GetRace() != RACE_PANDAREN_NEUTRAL)
+        return;
+
+    auto sendResult = [player](bool success)
+    {
+        WorldPackets::Misc::NeutralPlayerFactionSelectResult result;
+        result.Success = success;
+        result.NewRaceID = player->GetRace();
+        player->SendDirectMessage(result.Write());
+    };
+
+    uint8 newRace;
+    uint32 factionChoiceSpell;
+    switch (neutralPlayerSelectFaction.Faction)
+    {
+        case NEUTRAL_PLAYER_SELECT_HORDE:
+            newRace = RACE_PANDAREN_HORDE;
+            factionChoiceSpell = SPELL_FACTION_CHOICE_HORDE;
+            break;
+        case NEUTRAL_PLAYER_SELECT_ALLIANCE:
+            newRace = RACE_PANDAREN_ALLIANCE;
+            factionChoiceSpell = SPELL_FACTION_CHOICE_ALLIANCE;
+            break;
+        default:
+            TC_LOG_DEBUG("network", "WorldSession::HandleNeutralPlayerSelectFaction: {} sent invalid faction {}",
+                GetPlayerInfo(), neutralPlayerSelectFaction.Faction);
+            sendResult(false);
+            return;
+    }
+
+    // the choice is only offered by Master Shang Xi while on the quest; the client can send this message at any time
+    QuestStatus questStatus = player->GetQuestStatus(QUEST_A_NEW_FATE);
+    if ((questStatus != QUEST_STATUS_INCOMPLETE && questStatus != QUEST_STATUS_COMPLETE) || !player->IsAlive())
+    {
+        sendResult(false);
+        return;
+    }
+
+    // a race without creation data cannot be loaded again
+    if (!sObjectMgr->GetPlayerInfo(newRace, player->GetClass()) || !sSpellMgr->GetSpellInfo(factionChoiceSpell, DIFFICULTY_NONE))
+    {
+        TC_LOG_ERROR("network", "WorldSession::HandleNeutralPlayerSelectFaction: missing playercreateinfo for race {} class {} or spell {}, "
+            "{} keeps the neutral race", uint32(newRace), uint32(player->GetClass()), factionChoiceSpell, GetPlayerInfo());
+        sendResult(false);
+        return;
+    }
+
+    uint8 oldRace = player->GetRace();
+
+    // channels are owned by a per team manager, leave them while the old team is still set
+    player->CleanupChannels();
+
+    player->SetRace(newRace);
+    player->SetFactionForRace(newRace);
+    player->GetReputationMgr().UpdateDefaultStatesForRaceChange(oldRace);
+    player->LearnDefaultSkills();   // faction language
+    player->LearnCustomSpells();
+    player->UpdateLocalChannels(player->GetZoneId());
+
+    sCharacterCache->UpdateCharacterData(player->GetGUID(), player->GetName(), {}, newRace);
+    player->SaveToDB();
+
+    TC_LOG_DEBUG("entities.player", "{} chose a faction: race changed from {} to {}", GetPlayerInfo(), uint32(oldRace), uint32(newRace));
+
+    sendResult(true);
+
+    player->CastSpell(player, factionChoiceSpell, true);
 }
 
 void WorldSession::HandleQueryCountdownTimer(WorldPackets::Misc::QueryCountdownTimer& queryCountdownTimer)

@@ -884,6 +884,15 @@ void WorldSession::HandleTimeSyncResponse(WorldPackets::Misc::TimeSyncResponse c
     HandleTimeSync(timeSyncResponse.SequenceIndex, timeSyncResponse.ClientTime, timeSyncResponse.GetReceivedTime());
 }
 
+void WorldSession::HandleDiscardedTimeSyncAcks(WorldPackets::Misc::DiscardedTimeSyncAcks const& discardedTimeSyncAcks)
+{
+    // the client will never answer these requests, forget them (the special counters are above every regular index)
+    if (discardedTimeSyncAcks.MaxSequenceIndex >= _timeSyncNextCounter)
+        return;
+
+    _pendingTimeSyncRequests.erase(_pendingTimeSyncRequests.begin(), _pendingTimeSyncRequests.upper_bound(discardedTimeSyncAcks.MaxSequenceIndex));
+}
+
 void WorldSession::HandleQueuedMessagesEnd(WorldPackets::Auth::QueuedMessagesEnd const& queuedMessagesEnd)
 {
     HandleTimeSync(SPECIAL_RESUME_COMMS_TIME_SYNC_COUNTER, queuedMessagesEnd.Timestamp, queuedMessagesEnd.GetRawPacket()->GetReceivedTime());

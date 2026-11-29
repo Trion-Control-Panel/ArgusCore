@@ -305,6 +305,16 @@ namespace WorldPackets
             CommandStates CommandState = COMMAND_STAY;
             uint8 Flag = 0;
         };
+
+        class PetAdded final : public ServerPacket
+        {
+        public:
+            explicit PetAdded() : ServerPacket(SMSG_PET_ADDED, 4 + 4 + 4 + 4 + 4 + 1 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            PetStableInfo NewPet;
+        };
     }
 }
 

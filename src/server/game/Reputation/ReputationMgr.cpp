@@ -272,6 +272,66 @@ ReputationFlags ReputationMgr::GetDefaultStateFlags(FactionEntry const* factionE
     return flags;
 }
 
+void ReputationMgr::UpdateDefaultStatesForRaceChange(uint8 oldRace)
+{
+    uint32 classMask = _player->GetClassMask();
+    auto getDefaultStateFlagsForRace = [classMask](FactionEntry const* factionEntry, uint8 race)
+    {
+        ReputationFlags flags = ReputationFlags::None;
+        for (int32 i = 0; i < 4; ++i)
+        {
+            bool raceMatches = factionEntry->ReputationRaceMask[i].HasRace(race)
+                || (factionEntry->ReputationRaceMask[i].IsEmpty() && factionEntry->ReputationClassMask[i] != 0);
+            if (raceMatches && (factionEntry->ReputationClassMask[i] & classMask || factionEntry->ReputationClassMask[i] == 0))
+            {
+                flags = static_cast<ReputationFlags>(factionEntry->ReputationFlags[i]);
+                break;
+            }
+        }
+
+        if (sDB2Manager.GetParagonReputation(factionEntry->ID))
+            flags |= ReputationFlags::ShowPropagated;
+
+        return flags;
+    };
+
+    // standings are stored relative to the race's base value, so only the default flags and the counters derived from the base need a refresh
+    _visibleFactionCount = 0;
+    _honoredFactionCount = 0;
+    _reveredFactionCount = 0;
+    _exaltedFactionCount = 0;
+
+    for (FactionStateList::value_type& factionPair : _factions)
+    {
+        FactionState& faction = factionPair.second;
+        FactionEntry const* factionEntry = sFactionStore.LookupEntry(faction.ID);
+        if (!factionEntry)
+            continue;
+
+        // apply the new race's defaults only to the flags whose default differs, keeping everything the player changed
+        uint32 oldDefaultFlags = AsUnderlyingType(getDefaultStateFlagsForRace(factionEntry, oldRace));
+        uint32 newDefaultFlags = AsUnderlyingType(getDefaultStateFlagsForRace(factionEntry, _player->GetRace()));
+        uint32 changedDefaults = oldDefaultFlags ^ newDefaultFlags;
+        if (changedDefaults)
+        {
+            uint32 flags = faction.Flags.AsUnderlyingType();
+            faction.Flags = static_cast<ReputationFlags>(uint16((flags & ~changedDefaults) | (newDefaultFlags & changedDefaults)));
+            faction.needSave = true;
+        }
+
+        if (GetRank(factionEntry) <= REP_HOSTILE)
+            SetAtWar(&faction, true);
+
+        if (faction.Flags.HasFlag(ReputationFlags::Visible))
+            ++_visibleFactionCount;
+
+        if (!factionEntry->FriendshipRepID)
+            UpdateRankCounters(REP_HOSTILE, GetRank(factionEntry));
+    }
+
+    SendInitialReputations();
+}
+
 void ReputationMgr::SendForceReactions()
 {
     WorldPackets::Reputation::SetForcedReactions setForcedReactions;

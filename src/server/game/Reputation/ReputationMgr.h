@@ -133,6 +133,9 @@ class TC_GAME_API ReputationMgr
 
         void ApplyForceReaction(uint32 faction_id, ReputationRank rank, bool apply);
 
+        //! Re-bases the faction list after the player's race changed in game (neutral Pandaren choosing a faction)
+        void UpdateDefaultStatesForRaceChange(uint8 oldRace);
+
         //! Public for chat command needs
         bool SetOneFactionReputation(FactionEntry const* factionEntry, int32 standing, bool incremental);
 

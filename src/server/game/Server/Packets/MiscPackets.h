@@ -983,6 +983,83 @@ namespace WorldPackets
             bool BonusRoll = false;
             uint32 CurrencyID = 0;
         };
+
+        class ShowNeutralPlayerFactionSelectUI final : public ServerPacket
+        {
+        public:
+            explicit ShowNeutralPlayerFactionSelectUI() : ServerPacket(SMSG_SHOW_NEUTRAL_PLAYER_FACTION_SELECT_UI, 0) { }
+
+            WorldPacket const* Write() override { return &_worldPacket; }
+        };
+
+        class NeutralPlayerSelectFaction final : public ClientPacket
+        {
+        public:
+            explicit NeutralPlayerSelectFaction(WorldPacket&& packet) : ClientPacket(CMSG_NEUTRAL_PLAYER_SELECT_FACTION, std::move(packet)) { }
+
+            void Read() override;
+
+            uint32 Faction = 0; // 0 - Horde, 1 - Alliance
+        };
+
+        class NeutralPlayerFactionSelectResult final : public ServerPacket
+        {
+        public:
+            explicit NeutralPlayerFactionSelectResult() : ServerPacket(SMSG_NEUTRAL_PLAYER_FACTION_SELECT_RESULT, 1 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            bool Success = false;
+            uint32 NewRaceID = 0;
+        };
+
+        class DiscardedTimeSyncAcks final : public ClientPacket
+        {
+        public:
+            explicit DiscardedTimeSyncAcks(WorldPacket&& packet) : ClientPacket(CMSG_DISCARDED_TIME_SYNC_ACKS, std::move(packet)) { }
+
+            void Read() override;
+
+            uint32 MaxSequenceIndex = 0;
+        };
+
+        class ShowTradeSkill final : public ClientPacket
+        {
+        public:
+            explicit ShowTradeSkill(WorldPacket&& packet) : ClientPacket(CMSG_SHOW_TRADE_SKILL, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid PlayerGUID;
+            int32 SpellID = 0;
+            int32 SkillLineID = 0;
+        };
+
+        class ShowTradeSkillResponse final : public ServerPacket
+        {
+        public:
+            explicit ShowTradeSkillResponse() : ServerPacket(SMSG_SHOW_TRADE_SKILL_RESPONSE, 16 + 4 + 4 * 4) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid PlayerGUID;
+            int32 SpellID = 0;
+            std::vector<int32> SkillLineIDs;
+            std::vector<int32> SkillRanks;
+            std::vector<int32> SkillMaxRanks;
+            std::vector<int32> KnownAbilitySpellIDs;
+        };
+
+        class OpenAlliedRaceDetailsGiver final : public ServerPacket
+        {
+        public:
+            explicit OpenAlliedRaceDetailsGiver() : ServerPacket(SMSG_OPEN_ALLIED_RACE_DETAILS_GIVER, 16 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid Guid;
+            int32 RaceID = 0;
+        };
     }
 }
 

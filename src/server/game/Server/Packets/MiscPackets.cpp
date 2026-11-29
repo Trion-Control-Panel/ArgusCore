@@ -747,4 +747,62 @@ WorldPacket const* DisplayToast::Write()
 
     return &_worldPacket;
 }
+
+void NeutralPlayerSelectFaction::Read()
+{
+    _worldPacket >> Faction;
+}
+
+WorldPacket const* NeutralPlayerFactionSelectResult::Write()
+{
+    _worldPacket << Bits<1>(Success);
+    _worldPacket.FlushBits();
+    _worldPacket << uint32(NewRaceID);
+
+    return &_worldPacket;
+}
+
+void DiscardedTimeSyncAcks::Read()
+{
+    _worldPacket >> MaxSequenceIndex;
+}
+
+void ShowTradeSkill::Read()
+{
+    _worldPacket >> PlayerGUID;
+    _worldPacket >> SpellID;
+    _worldPacket >> SkillLineID;
+}
+
+WorldPacket const* ShowTradeSkillResponse::Write()
+{
+    _worldPacket << PlayerGUID;
+    _worldPacket << int32(SpellID);
+    _worldPacket << Size<uint32>(SkillLineIDs);
+    _worldPacket << Size<uint32>(SkillRanks);
+    _worldPacket << Size<uint32>(SkillMaxRanks);
+    _worldPacket << Size<uint32>(KnownAbilitySpellIDs);
+
+    for (int32 skillLineId : SkillLineIDs)
+        _worldPacket << int32(skillLineId);
+
+    for (int32 skillRank : SkillRanks)
+        _worldPacket << int32(skillRank);
+
+    for (int32 skillMaxRank : SkillMaxRanks)
+        _worldPacket << int32(skillMaxRank);
+
+    for (int32 knownAbilitySpellId : KnownAbilitySpellIDs)
+        _worldPacket << int32(knownAbilitySpellId);
+
+    return &_worldPacket;
+}
+
+WorldPacket const* OpenAlliedRaceDetailsGiver::Write()
+{
+    _worldPacket << Guid;
+    _worldPacket << int32(RaceID);
+
+    return &_worldPacket;
+}
 }

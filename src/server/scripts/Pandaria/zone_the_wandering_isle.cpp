@@ -24,6 +24,7 @@
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GridNotifiersImpl.h"
+#include "MiscPackets.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "PhasingHandler.h"
@@ -31,6 +32,7 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TaskScheduler.h"
 #include "TemporarySummon.h"
@@ -2386,6 +2388,48 @@ class spell_healing_of_shen_zin_su : public AuraScript
     }
 };
 
+// 108897 - Pandaren Faction Choice
+class spell_pandaren_faction_choice : public SpellScript
+{
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        Player* player = GetHitPlayer();
+        if (!player || player->GetRace() != RACE_PANDAREN_NEUTRAL)
+            return;
+
+        player->SendDirectMessage(WorldPackets::Misc::ShowNeutralPlayerFactionSelectUI().Write());
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_pandaren_faction_choice::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 113244 - Faction Choice Trigger Spell: Alliance
+// 113245 - Faction Choice Trigger Spell: Horde
+class spell_faction_choice_trigger : public AuraScript
+{
+    void OnRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+
+        // base points of the screen effect hold the bind and teleport spell of the chosen capital
+        int32 teleportSpell = int32(aurEff->GetSpellEffectInfo().BasePoints);
+        if (teleportSpell <= 0 || !sSpellMgr->GetSpellInfo(uint32(teleportSpell), DIFFICULTY_NONE))
+            return;
+
+        Unit* target = GetTarget();
+        target->CastSpell(target, uint32(teleportSpell), true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_faction_choice_trigger::OnRemove, EFFECT_0, SPELL_AURA_SCREEN_EFFECT, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 void AddSC_zone_the_wandering_isle()
 {
     RegisterCreatureAI(npc_tushui_huojin_trainee);
@@ -2422,6 +2466,8 @@ void AddSC_zone_the_wandering_isle()
     RegisterSpellScript(spell_ruk_ruk_ooksplosions);
     RegisterSpellScript(spell_tempered_fury);
     RegisterSpellScript(spell_healing_of_shen_zin_su);
+    RegisterSpellScript(spell_pandaren_faction_choice);
+    RegisterSpellScript(spell_faction_choice_trigger);
 
     new at_min_dimwind_captured();
     new at_cave_of_meditation();

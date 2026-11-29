@@ -714,4 +714,33 @@ WorldPacket const* QuestSpawnTrackingUpdate::Write()
 
     return &_worldPacket;
 }
+
+void QueryQuestRewards::Read()
+{
+    _worldPacket >> QuestID;
+    _worldPacket >> QuestTimer;
+}
+
+WorldPacket const* QueryQuestRewardResponse::Write()
+{
+    _worldPacket << int32(QuestID);
+    _worldPacket << int32(QuestTimer);
+    _worldPacket << Size<uint32>(ItemRewards);
+    _worldPacket << Size<uint32>(CurrencyRewards);
+    _worldPacket << int64(MoneyReward);
+
+    for (QueryQuestRewardCurrency const& currency : CurrencyRewards)
+    {
+        _worldPacket << int32(currency.CurrencyID);
+        _worldPacket << int32(currency.Amount);
+    }
+
+    for (QueryQuestRewardItem const& item : ItemRewards)
+    {
+        _worldPacket << item.Item;
+        _worldPacket << int32(item.Quantity);
+    }
+
+    return &_worldPacket;
+}
 }

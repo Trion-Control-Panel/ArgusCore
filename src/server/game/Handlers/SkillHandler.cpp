@@ -20,9 +20,11 @@
 #include "DB2Stores.h"
 #include "GossipDef.h"
 #include "Log.h"
+#include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
+#include "SpellMgr.h"
 #include "SpellPackets.h"
 #include "TalentPackets.h"
 
@@ -118,4 +120,38 @@ void WorldSession::HandleTradeSkillSetFavorite(WorldPackets::Spells::TradeSkillS
         return;
 
     _player->SetSpellFavorite(tradeSkillSetFavorite.RecipeID, tradeSkillSetFavorite.IsFavorite);
+}
+
+void WorldSession::HandleShowTradeSkill(WorldPackets::Misc::ShowTradeSkill& showTradeSkill)
+{
+    if (showTradeSkill.SkillLineID <= 0 || showTradeSkill.SpellID <= 0)
+        return;
+
+    uint32 skillLineId = uint32(showTradeSkill.SkillLineID);
+    uint32 spellId = uint32(showTradeSkill.SpellID);
+    if (!sSkillLineStore.LookupEntry(skillLineId) || !IsProfessionSkill(skillLineId) || !IsPartOfSkillLine(skillLineId, spellId))
+        return;
+
+    // profession links are only answered while the linked player is online
+    Player* player = ObjectAccessor::FindConnectedPlayer(showTradeSkill.PlayerGUID);
+    if (!player || !player->HasSkill(skillLineId) || !player->HasSpell(spellId))
+        return;
+
+    WorldPackets::Misc::ShowTradeSkillResponse response;
+    response.PlayerGUID = player->GetGUID();
+    response.SpellID = showTradeSkill.SpellID;
+    response.SkillLineIDs.push_back(showTradeSkill.SkillLineID);
+    response.SkillRanks.push_back(player->GetSkillValue(skillLineId));
+    response.SkillMaxRanks.push_back(player->GetMaxSkillValue(skillLineId));
+
+    for (PlayerSpellMap::value_type const& spell : player->GetSpellMap())
+    {
+        if (spell.second.state == PLAYERSPELL_REMOVED || spell.second.disabled)
+            continue;
+
+        if (IsPartOfSkillLine(skillLineId, spell.first))
+            response.KnownAbilitySpellIDs.push_back(int32(spell.first));
+    }
+
+    SendPacket(response.Write());
 }

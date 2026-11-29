@@ -36,6 +36,7 @@ EndContentData */
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "Log.h"
+#include "MiscPackets.h"
 #include "MotionMaster.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -1144,6 +1145,32 @@ public:
     }
 };
 
+// 273286 - Highmountain Tauren, 273293 - Nightborne, 273853 - Void Elf, 273855 - Lightforged Draenei (embassy displays)
+struct go_allied_race_infos : public GameObjectAI
+{
+    go_allied_race_infos(GameObject* go) : GameObjectAI(go) { }
+
+    bool OnGossipHello(Player* player) override
+    {
+        int32 raceId = 0;
+        switch (me->GetEntry())
+        {
+            case 273286: raceId = RACE_HIGHMOUNTAIN_TAUREN; break;
+            case 273293: raceId = RACE_NIGHTBORNE; break;
+            case 273853: raceId = RACE_VOID_ELF; break;
+            case 273855: raceId = RACE_LIGHTFORGED_DRAENEI; break;
+            default:
+                return false;
+        }
+
+        WorldPackets::Misc::OpenAlliedRaceDetailsGiver openAlliedRaceDetailsGiver;
+        openAlliedRaceDetailsGiver.Guid = me->GetGUID();
+        openAlliedRaceDetailsGiver.RaceID = raceId;
+        player->SendDirectMessage(openAlliedRaceDetailsGiver.Write());
+        return false;
+    }
+};
+
 void AddSC_go_scripts()
 {
     new go_gilded_brazier();
@@ -1166,4 +1193,5 @@ void AddSC_go_scripts()
     new go_darkmoon_faire_music();
     new go_pirate_day_music();
     new go_bells();
+    RegisterGameObjectAI(go_allied_race_infos);
 }

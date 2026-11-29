@@ -733,3 +733,14 @@ void WorldSession::HandlePlayerChoiceResponse(WorldPackets::Quest::ChoiceRespons
     sScriptMgr->OnPlayerChoiceResponse(ObjectAccessor::GetWorldObject(*_player, _player->PlayerTalkClass->GetInteractionData().SourceGuid), _player, playerChoice, playerChoiceResponse);
 }
 
+void WorldSession::HandleQueryQuestRewards(WorldPackets::Quest::QueryQuestRewards& queryQuestRewards)
+{
+    if (!sObjectMgr->GetQuestTemplate(queryQuestRewards.QuestID))
+        return;
+
+    // rewards rolled by the quest's treasure picker (world quests); nothing is rolled server side, the quest only pays what its template lists
+    WorldPackets::Quest::QueryQuestRewardResponse response;
+    response.QuestID = queryQuestRewards.QuestID;
+    response.QuestTimer = queryQuestRewards.QuestTimer;
+    SendPacket(response.Write());
+}

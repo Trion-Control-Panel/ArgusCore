@@ -745,6 +745,45 @@ namespace WorldPackets
 
             std::vector<SpawnTrackingResponseInfo> SpawnTrackingResponses;
         };
+
+        // CMSG_QUERY_QUEST_REWARDS, named CMSG_QUERY_TREASURE_PICKER by other sources
+        class QueryQuestRewards final : public ClientPacket
+        {
+        public:
+            explicit QueryQuestRewards(WorldPacket&& packet) : ClientPacket(CMSG_QUERY_QUEST_REWARDS, std::move(packet)) { }
+
+            void Read() override;
+
+            int32 QuestID = 0;
+            int32 QuestTimer = 0;
+        };
+
+        struct QueryQuestRewardCurrency
+        {
+            int32 CurrencyID = 0;
+            int32 Amount = 0;
+        };
+
+        struct QueryQuestRewardItem
+        {
+            WorldPackets::Item::ItemInstance Item;
+            int32 Quantity = 0;
+        };
+
+        // SMSG_QUERY_QUEST_REWARD_RESPONSE, named SMSG_TREASURE_PICKER_RESPONSE by other sources
+        class QueryQuestRewardResponse final : public ServerPacket
+        {
+        public:
+            explicit QueryQuestRewardResponse() : ServerPacket(SMSG_QUERY_QUEST_REWARD_RESPONSE, 4 + 4 + 4 + 4 + 8) { }
+
+            WorldPacket const* Write() override;
+
+            int32 QuestID = 0;
+            int32 QuestTimer = 0;
+            int64 MoneyReward = 0;
+            std::vector<QueryQuestRewardCurrency> CurrencyRewards;
+            std::vector<QueryQuestRewardItem> ItemRewards;
+        };
     }
 }
 

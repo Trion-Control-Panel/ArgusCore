@@ -11889,8 +11889,20 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
     //pet->InitLevelupSpellsForLevel();
     pet->SetFullHealth();
 
-    petStable.SetCurrentActivePetIndex(std::distance(petStable.ActivePets.begin(), freeActiveSlotItr));
-    pet->FillPetInfo(&freeActiveSlotItr->emplace());
+    uint32 activeSlot = uint32(std::distance(petStable.ActivePets.begin(), freeActiveSlotItr));
+    petStable.SetCurrentActivePetIndex(activeSlot);
+    PetStable::PetInfo& petInfo = freeActiveSlotItr->emplace();
+    pet->FillPetInfo(&petInfo);
+
+    WorldPackets::Pet::PetAdded petAdded;
+    petAdded.NewPet.PetSlot = activeSlot + PET_SAVE_FIRST_ACTIVE_SLOT;
+    petAdded.NewPet.PetNumber = petInfo.PetNumber;
+    petAdded.NewPet.CreatureID = petInfo.CreatureId;
+    petAdded.NewPet.DisplayID = petInfo.DisplayId;
+    petAdded.NewPet.ExperienceLevel = petInfo.Level;
+    petAdded.NewPet.PetFlags = PET_STABLE_ACTIVE;
+    petAdded.NewPet.PetName = petInfo.Name;
+    player->SendDirectMessage(petAdded.Write());
     return true;
 }
 
