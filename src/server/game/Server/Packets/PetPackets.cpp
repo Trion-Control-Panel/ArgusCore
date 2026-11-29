@@ -83,6 +83,16 @@ WorldPacket const* PetStableResult::Write()
     return &_worldPacket;
 }
 
+WorldPacket const* PetSlotUpdated::Write()
+{
+    _worldPacket << int32(PetNumberA);
+    _worldPacket << int32(PetSlotA);
+    _worldPacket << int32(PetNumberB);
+    _worldPacket << int32(PetSlotB);
+
+    return &_worldPacket;
+}
+
 WorldPacket const* PetLearnedSpells::Write()
 {
     _worldPacket << Size<uint32>(Spells);

@@ -151,6 +151,19 @@ namespace WorldPackets
             uint8 Result = 0;
         };
 
+        class PetSlotUpdated final : public ServerPacket
+        {
+        public:
+            explicit PetSlotUpdated() : ServerPacket(SMSG_PET_SLOT_UPDATED, 4 + 4 + 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            int32 PetNumberA = 0;
+            int32 PetSlotA = 0;
+            int32 PetNumberB = 0;
+            int32 PetSlotB = 0;
+        };
+
         class PetLearnedSpells final : public ServerPacket
         {
         public:

@@ -266,6 +266,24 @@ namespace WorldPackets
 
             ObjectGuid PetGuid;
         };
+
+        class BattlePetsHealed final : public ServerPacket
+        {
+        public:
+            explicit BattlePetsHealed() : ServerPacket(SMSG_BATTLE_PETS_HEALED, 0) { }
+
+            WorldPacket const* Write() override { return &_worldPacket; }
+        };
+
+        class BattlePetTrapLevel final : public ServerPacket
+        {
+        public:
+            explicit BattlePetTrapLevel() : ServerPacket(SMSG_BATTLE_PET_TRAP_LEVEL, 2) { }
+
+            WorldPacket const* Write() override;
+
+            int16 TrapLevel = 0;
+        };
     }
 }
 

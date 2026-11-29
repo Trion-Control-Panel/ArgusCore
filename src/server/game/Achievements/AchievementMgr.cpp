@@ -17,6 +17,7 @@
 
 #include "AchievementMgr.h"
 #include "AchievementPackets.h"
+#include "BattlePetMgr.h"
 #include "CellImpl.h"
 #include "ChatTextBuilder.h"
 #include "DB2HotfixGenerator.h"
@@ -488,6 +489,8 @@ void PlayerAchievementMgr::CompletedAchievement(AchievementEntry const* achievem
     referencePlayer->UpdateCriteria(CriteriaType::EarnAchievementPoints, achievement->Points, 0, 0, nullptr);
 
     sScriptMgr->OnAchievementCompleted(referencePlayer, achievement);
+
+    _owner->GetSession()->GetBattlePetMgr()->OnAchievementEarned(achievement->ID);
 
     // reward items and titles if any
     AchievementReward const* reward = sAchievementMgr->GetAchievementReward(achievement);

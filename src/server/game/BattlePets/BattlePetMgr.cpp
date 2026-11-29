@@ -593,6 +593,41 @@ void BattlePetMgr::UnlockSlot(BattlePetSlot slot)
     _owner->SendPacket(updates.Write());
 }
 
+uint16 BattlePetMgr::CalculateTrapLevel() const
+{
+    Player const* player = _owner->GetPlayer();
+    if (!player)
+        return _trapLevel;
+
+    if (player->HasAchieved(ACHIEVEMENT_PRO_PET_CREW))
+        return 3;
+
+    if (player->HasAchieved(ACHIEVEMENT_GOING_TO_NEED_MORE_TRAPS))
+        return 2;
+
+    return 1;
+}
+
+void BattlePetMgr::OnAchievementEarned(uint32 achievementId)
+{
+    if (achievementId != ACHIEVEMENT_GOING_TO_NEED_MORE_TRAPS && achievementId != ACHIEVEMENT_PRO_PET_CREW)
+        return;
+
+    uint16 trapLevel = CalculateTrapLevel();
+    if (trapLevel == _trapLevel)
+        return;
+
+    _trapLevel = trapLevel;
+
+    // the journal sent after login carries the level, nothing to announce while the character is still loading
+    if (_owner->PlayerLoading())
+        return;
+
+    WorldPackets::BattlePet::BattlePetTrapLevel battlePetTrapLevel;
+    battlePetTrapLevel.TrapLevel = int16(_trapLevel);
+    _owner->SendPacket(battlePetTrapLevel.Write());
+}
+
 uint16 BattlePetMgr::GetMaxPetLevel() const
 {
     uint16 level = 0;
@@ -807,6 +842,9 @@ void BattlePetMgr::HealBattlePetsPct(uint8 pct)
         updates.push_back(pet);
     }
 
+    // only reached from the heal spell effect (Revive Battle Pets, stable masters, bandages)
+    _owner->SendPacket(WorldPackets::BattlePet::BattlePetsHealed().Write());
+
     SendUpdates(updates, false);
 }
 
@@ -866,6 +904,8 @@ void BattlePetMgr::SendJournal()
 {
     if (!HasJournalLock())
         SendJournalLockStatus();
+
+    _trapLevel = CalculateTrapLevel();
 
     WorldPackets::BattlePet::BattlePetJournal battlePetJournal;
     battlePetJournal.Trap = _trapLevel;

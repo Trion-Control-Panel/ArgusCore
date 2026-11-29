@@ -215,4 +215,11 @@ void BattlePetUpdateNotify::Read()
 {
     _worldPacket >> PetGuid;
 }
+
+WorldPacket const* BattlePetTrapLevel::Write()
+{
+    _worldPacket << int16(TrapLevel);
+
+    return &_worldPacket;
+}
 }

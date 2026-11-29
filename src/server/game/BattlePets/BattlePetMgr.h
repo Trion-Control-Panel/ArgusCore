@@ -35,7 +35,10 @@ enum BattlePetMisc
 
     SPELL_BATTLE_PET_TRAINING           = 125610,
     SPELL_REVIVE_BATTLE_PETS            = 125439,
-    SPELL_SUMMON_BATTLE_PET             = 118301
+    SPELL_SUMMON_BATTLE_PET             = 118301,
+
+    ACHIEVEMENT_GOING_TO_NEED_MORE_TRAPS = 6556, // Reward: Strong Pet Trap
+    ACHIEVEMENT_PRO_PET_CREW            = 6581  // Reward: Pristine Pet Trap
 };
 
 static constexpr uint16 MAX_BATTLE_PET_LEVEL = 25;
@@ -179,6 +182,7 @@ public:
     WorldSession* GetOwner() const { return _owner; }
 
     uint16 GetTrapLevel() const { return _trapLevel; }
+    void OnAchievementEarned(uint32 achievementId);
     uint16 GetMaxPetLevel() const;
     std::vector<WorldPackets::BattlePet::BattlePetSlot> const& GetSlots() const { return _slots; }
 
@@ -209,6 +213,8 @@ private:
     uint16 _trapLevel = 0;
     std::unordered_map<uint64 /*battlePetGuid*/, BattlePet> _pets;
     std::vector<WorldPackets::BattlePet::BattlePetSlot> _slots;
+
+    uint16 CalculateTrapLevel() const;
 
     static void LoadAvailablePetBreeds();
     static void LoadDefaultPetQualities();

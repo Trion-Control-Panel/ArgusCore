@@ -28222,8 +28222,12 @@ void Player::SetPetSlot(uint32 petNumber, PetSaveMode dstPetSlot)
         trans->Append(stmt);
     }
 
+    // src / dst are swapped by the callback, take the pet numbers before that happens
+    int32 srcPetNumber = int32(srcPet->PetNumber);
+    int32 dstPetNumber = dstPet ? int32(dstPet->PetNumber) : 0;
+
     GetSession()->AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(trans)).AfterComplete(
-        [sess = GetSession(), this, src, dst, newActivePetIndex](bool success)
+        [sess = GetSession(), this, src, dst, newActivePetIndex, srcPetNumber, dstPetNumber, srcPetSlot = srcPetSlot, dstPetSlot](bool success)
     {
         if (sess->GetPlayer() == this)
         {
@@ -28232,6 +28236,13 @@ void Player::SetPetSlot(uint32 petNumber, PetSaveMode dstPetSlot)
                 std::swap(*src, *dst);
                 if (newActivePetIndex)
                     sess->GetPlayer()->GetPetStable()->SetCurrentActivePetIndex(*newActivePetIndex);
+
+                WorldPackets::Pet::PetSlotUpdated petSlotUpdated;
+                petSlotUpdated.PetNumberA = srcPetNumber;
+                petSlotUpdated.PetSlotA = int32(dstPetSlot);
+                petSlotUpdated.PetNumberB = dstPetNumber;
+                petSlotUpdated.PetSlotB = int32(srcPetSlot);
+                sess->SendPacket(petSlotUpdated.Write());
 
                 sess->SendPetStableResult(StableResult::StableSuccess);
             }
