@@ -612,22 +612,7 @@ void BattlePayMgr::SendDistributionList(WorldSession* session) const
                     object.ProductID = fields[1].GetUInt32();
                     object.Status = Battlepay::DistributionStatus::Available;
 
-                    if (Battlepay::Product const* product = GetProduct(object.ProductID))
-                    {
-                        WorldPackets::BattlePay::BattlePayProduct packetProduct;
-                        packetProduct.ProductID = product->ProductID;
-                        packetProduct.Flags = product->Flags;
-                        packetProduct.Type = product->Type;
-
-                        if (product->WebsiteType == Battlepay::CharacterBoost)
-                            packetProduct.UnkBits = product->ScriptName.find("level90") != std::string::npos ? 1 : 2;
-
-                        auto [hasDisplay, display] = WriteDisplayInfo(product->DisplayInfoID, localeIndex);
-                        if (hasDisplay)
-                            packetProduct.DisplayInfo = display;
-
-                        object.Product = packetProduct;
-                    }
+                    FillDistributionProduct(object, localeIndex);
 
                     response.DistributionObject.push_back(object);
                 } while (result->NextRow());
@@ -635,6 +620,27 @@ void BattlePayMgr::SendDistributionList(WorldSession* session) const
 
             session->SendPacket(response.Write());
         }));
+}
+
+void BattlePayMgr::FillDistributionProduct(WorldPackets::BattlePay::BattlePayDistributionObject& object, LocaleConstant localeIndex) const
+{
+    Battlepay::Product const* product = GetProduct(object.ProductID);
+    if (!product)
+        return;
+
+    WorldPackets::BattlePay::BattlePayProduct packetProduct;
+    packetProduct.ProductID = product->ProductID;
+    packetProduct.Flags = product->Flags;
+    packetProduct.Type = product->Type;
+
+    if (product->WebsiteType == Battlepay::CharacterBoost)
+        packetProduct.UnkBits = product->ScriptName.find("level90") != std::string::npos ? 1 : 2;
+
+    auto [hasDisplay, display] = WriteDisplayInfo(product->DisplayInfoID, localeIndex);
+    if (hasDisplay)
+        packetProduct.DisplayInfo = display;
+
+    object.Product = packetProduct;
 }
 
 void BattlePayMgr::SendPurchaseUpdate(WorldSession* session, Battlepay::Purchase const& purchase, uint32 resultCode) const
@@ -860,6 +866,7 @@ void BattlePayMgr::AssignDistributionToCharacter(WorldSession* session, WorldPac
         return;
 
     uint32 battlenetAccountId = session->GetBattlenetAccountId();
+    LocaleConstant localeIndex = session->GetSessionDbLocaleIndex();
     ObjectGuid targetCharacter = packet.TargetCharacter;
     uint64 distributionId = packet.DistributionID;
 
@@ -867,12 +874,14 @@ void BattlePayMgr::AssignDistributionToCharacter(WorldSession* session, WorldPac
     stmt->setUInt64(0, distributionId);
     stmt->setUInt32(1, battlenetAccountId);
     session->GetQueryProcessor().AddCallback(LoginDatabase.AsyncQuery(stmt).WithPreparedCallback(
-        [this, session, targetCharacter, distributionId](PreparedQueryResult result)
+        [this, session, localeIndex, targetCharacter, distributionId](PreparedQueryResult result)
         {
             if (!result)
                 return; // unknown/already-redeemed distribution - no session-bound fallback to report against, just ignore
 
-            uint8 targetLevel = result->Fetch()[0].GetUInt8();
+            Field* fields = result->Fetch();
+            uint8 targetLevel = fields[0].GetUInt8();
+            uint32 productId = fields[1].GetUInt32();
 
             WorldPackets::BattlePay::UpgradeStarted upgradeStarted;
             upgradeStarted.CharacterGUID = targetCharacter;
@@ -900,6 +909,21 @@ void BattlePayMgr::AssignDistributionToCharacter(WorldSession* session, WorldPac
             WorldPackets::BattlePay::UpgradeComplete upgradeComplete;
             upgradeComplete.CharacterGUID = targetCharacter;
             session->SendPacket(upgradeComplete.Write());
+
+            // The credit is spent: move the client's copy of this distribution out of the available state,
+            // otherwise it keeps offering the boost until the next full distribution list.
+            WorldPackets::BattlePay::DistributionUpdate distributionUpdate;
+            distributionUpdate.DistributionObject.DistributionID = distributionId;
+            distributionUpdate.DistributionObject.ProductID = productId;
+            distributionUpdate.DistributionObject.Status = Battlepay::DistributionStatus::Finished;
+            distributionUpdate.DistributionObject.TargetPlayer = targetCharacter;
+            distributionUpdate.DistributionObject.TargetVirtualRealm = GetVirtualRealmAddress();
+            distributionUpdate.DistributionObject.TargetNativeRealm = GetVirtualRealmAddress();
+            {
+                std::lock_guard<std::mutex> lock(_lock);
+                FillDistributionProduct(distributionUpdate.DistributionObject, localeIndex);
+            }
+            session->SendPacket(distributionUpdate.Write());
         }));
 }
 

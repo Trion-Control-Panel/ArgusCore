@@ -99,6 +99,10 @@ private:
 
     std::tuple<bool, WorldPackets::BattlePay::ProductDisplayInfo> WriteDisplayInfo(uint32 displayInfoID, LocaleConstant localeIndex, uint32 productId = 0) const;
 
+    // Fills object.Product from the catalog entry of object.ProductID (left unset when the id is not a
+    // catalog product). Shared by the distribution list and the single distribution update. Caller holds _lock.
+    void FillDistributionProduct(WorldPackets::BattlePay::BattlePayDistributionObject& object, LocaleConstant localeIndex) const;
+
     // Shared by ApplyCharacterBoost/ApplyCharacterBoostOffline - real client data
     // (CharacterLoadout.db2/CharacterLoadoutItem.db2, Purpose == 3), see ApplyCharacterBoost's comment
     // for how that value was confirmed rather than guessed.

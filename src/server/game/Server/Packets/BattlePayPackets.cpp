@@ -375,3 +375,90 @@ WorldPacket const* WorldPackets::BattlePay::ProductListResponse::Write()
 
     return &_worldPacket;
 }
+
+WorldPacket const* WorldPackets::BattlePay::DistributionUpdate::Write()
+{
+    _worldPacket << DistributionObject;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::BattlePay::AckFailed::Write()
+{
+    _worldPacket << PurchaseID;
+    _worldPacket << PurchaseResult;
+    _worldPacket << ClientToken;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::BattlePay::DeliveryStarted::Write()
+{
+    _worldPacket << DistributionID;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::BattlePay::DeliveryEnded::Write()
+{
+    _worldPacket << DistributionID;
+    _worldPacket << static_cast<int32>(Items.size());
+    for (WorldPackets::Item::ItemInstance const& item : Items)
+        _worldPacket << item;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::BattlePay::BattlePetDelivered::Write()
+{
+    _worldPacket << DisplayID;
+    _worldPacket << BattlePetGuid;
+
+    return &_worldPacket;
+}
+
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePay::VasPurchaseData const& purchase)
+{
+    data << purchase.PlayerGuid;
+    data << purchase.UnkInt;
+    data << purchase.UnkInt2;
+    data << purchase.UnkLong;
+    data.WriteBits(purchase.ItemIDs.size(), 2);
+    data.FlushBits();
+
+    for (uint32 itemId : purchase.ItemIDs)
+        data << itemId;
+
+    return data;
+}
+
+WorldPacket const* WorldPackets::BattlePay::VasPurchaseStarted::Write()
+{
+    _worldPacket << UnkInt;
+    _worldPacket << VasPurchase;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::BattlePay::VasPurchaseList::Write()
+{
+    _worldPacket.WriteBits(VasPurchase.size(), 6);
+    _worldPacket.FlushBits();
+    for (VasPurchaseData const& purchase : VasPurchase)
+        _worldPacket << purchase;
+
+    return &_worldPacket;
+}
+
+void WorldPackets::BattlePay::TrialBoostCharacter::Read()
+{
+    _worldPacket >> Character;
+    _worldPacket >> SpecializationID;
+}
+
+WorldPacket const* WorldPackets::BattlePay::CharacterClassTrialCreate::Write()
+{
+    _worldPacket << Result;
+
+    return &_worldPacket;
+}

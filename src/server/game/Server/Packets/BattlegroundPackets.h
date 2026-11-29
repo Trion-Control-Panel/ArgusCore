@@ -240,6 +240,19 @@ namespace WorldPackets
             uint8 Roles = 0;
         };
 
+        class BattlemasterJoinSkirmish final : public ClientPacket
+        {
+        public:
+            explicit BattlemasterJoinSkirmish(WorldPacket&& packet) : ClientPacket(CMSG_BATTLEMASTER_JOIN_SKIRMISH, std::move(packet)) { }
+
+            void Read() override;
+
+            bool JoinAsGroup = false;
+            bool IsRequeue = false;
+            uint8 Roles = 0;
+            uint8 Bracket = 0;
+        };
+
         class BattlefieldLeave final : public ClientPacket
         {
         public:

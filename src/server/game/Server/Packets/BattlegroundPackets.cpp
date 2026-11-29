@@ -145,6 +145,14 @@ void BattlemasterJoinArena::Read()
     _worldPacket >> Roles;
 }
 
+void BattlemasterJoinSkirmish::Read()
+{
+    _worldPacket >> Bits<1>(JoinAsGroup);
+    _worldPacket >> Bits<1>(IsRequeue);
+    _worldPacket >> Roles;
+    _worldPacket >> Bracket;
+}
+
 ByteBuffer& operator<<(ByteBuffer& data, BattlefieldStatusHeader const& header)
 {
     data << header.Ticket;

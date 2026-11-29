@@ -16,6 +16,8 @@
  */
 
 #include "TokenPackets.h"
+#include "Log.h"
+#include "Player.h"
 #include "WorldSession.h"
 
 void WorldSession::HandleCommerceTokenGetLog(WorldPackets::Token::CommerceTokenGetLog& commerceTokenGetLog)
@@ -40,4 +42,19 @@ void WorldSession::HandleCommerceTokenGetMarketPrice(WorldPackets::Token::Commer
     //packet.ReadUInt32("UnkInt32");
 
     SendPacket(response.Write());
+}
+
+// There is no token auction here to buy from (the market price query above is a fixed placeholder and no
+// token is ever listed), so the request is consumed without spending gold or granting anything.
+void WorldSession::HandleConsumableTokenBuy(WorldPackets::Token::ConsumableTokenBuy& consumableTokenBuy)
+{
+    if (consumableTokenBuy.BuyerGuid != _player->GetGUID())
+    {
+        TC_LOG_ERROR("network", "CMSG_CONSUMABLE_TOKEN_BUY: {} sent a buy request for {}",
+            _player->GetGUID().ToString(), consumableTokenBuy.BuyerGuid.ToString());
+        return;
+    }
+
+    TC_LOG_DEBUG("network", "CMSG_CONSUMABLE_TOKEN_BUY: {} tried to buy a token at price {}, ignored - no token is for sale",
+        _player->GetGUID().ToString(), consumableTokenBuy.CurrentMarketPrice);
 }

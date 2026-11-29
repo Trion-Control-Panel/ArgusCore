@@ -26,6 +26,7 @@
 #define BattlePayPackets_h__
 
 #include "Packet.h"
+#include "ItemPacketsCommon.h"
 #include "ObjectGuid.h"
 #include "Optional.h"
 #include <string>
@@ -390,6 +391,122 @@ namespace WorldPackets
             ProductListData ProductList;
             uint32 Result = 0;
         };
+
+        // Sent for one distribution whose state changed. Same object as in DistributionListResponse.
+        class DistributionUpdate final : public ServerPacket
+        {
+        public:
+            DistributionUpdate() : ServerPacket(SMSG_BATTLE_PAY_DISTRIBUTION_UPDATE, 100) { }
+
+            WorldPacket const* Write() override;
+
+            BattlePayDistributionObject DistributionObject;
+        };
+
+        class AckFailed final : public ServerPacket
+        {
+        public:
+            AckFailed() : ServerPacket(SMSG_BATTLE_PAY_ACK_FAILED, 16) { }
+
+            WorldPacket const* Write() override;
+
+            uint64 PurchaseID = 0;
+            uint32 ClientToken = 0;
+            uint32 PurchaseResult = 0;
+        };
+
+        class DeliveryStarted final : public ServerPacket
+        {
+        public:
+            DeliveryStarted() : ServerPacket(SMSG_BATTLE_PAY_DELIVERY_STARTED, 8) { }
+
+            WorldPacket const* Write() override;
+
+            uint64 DistributionID = 0;
+        };
+
+        class DeliveryEnded final : public ServerPacket
+        {
+        public:
+            DeliveryEnded() : ServerPacket(SMSG_BATTLE_PAY_DELIVERY_ENDED, 12) { }
+
+            WorldPacket const* Write() override;
+
+            std::vector<WorldPackets::Item::ItemInstance> Items;
+            uint64 DistributionID = 0;
+        };
+
+        class BattlePetDelivered final : public ServerPacket
+        {
+        public:
+            BattlePetDelivered() : ServerPacket(SMSG_BATTLE_PAY_BATTLE_PET_DELIVERED, 20) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid BattlePetGuid;
+            uint32 DisplayID = 0;
+        };
+
+        struct VasPurchaseData
+        {
+            std::vector<uint32> ItemIDs;
+            ObjectGuid PlayerGuid;
+            uint64 UnkLong = 0;
+            uint32 UnkInt = 0;
+            uint32 UnkInt2 = 0;
+        };
+
+        class VasPurchaseStarted final : public ServerPacket
+        {
+        public:
+            VasPurchaseStarted() : ServerPacket(SMSG_BATTLE_PAY_VAS_PURCHASE_STARTED, 4 + 16 + 4 + 4 + 8 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            VasPurchaseData VasPurchase;
+            uint32 UnkInt = 0;
+        };
+
+        class VasPurchaseList final : public ServerPacket
+        {
+        public:
+            VasPurchaseList() : ServerPacket(SMSG_BATTLE_PAY_VAS_PURCHASE_LIST, 1) { }
+
+            WorldPacket const* Write() override;
+
+            std::vector<VasPurchaseData> VasPurchase;
+        };
+
+        // Class Trial. The feature itself is not implemented (the glue screen never advertises it), these
+        // exist so the two client requests are consumed and validated instead of falling through unhandled.
+        class QueryClassTrialBoostResult final : public ClientPacket
+        {
+        public:
+            QueryClassTrialBoostResult(WorldPacket&& packet) : ClientPacket(CMSG_BATTLE_PAY_QUERY_CLASS_TRIAL_BOOST_RESULT, std::move(packet)) { }
+
+            void Read() override { }
+        };
+
+        class TrialBoostCharacter final : public ClientPacket
+        {
+        public:
+            TrialBoostCharacter(WorldPacket&& packet) : ClientPacket(CMSG_BATTLE_PAY_TRIAL_BOOST_CHARACTER, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid Character;
+            uint32 SpecializationID = 0;
+        };
+
+        class CharacterClassTrialCreate final : public ServerPacket
+        {
+        public:
+            CharacterClassTrialCreate() : ServerPacket(SMSG_CHARACTER_CLASS_TRIAL_CREATE, 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 Result = 0;
+        };
     }
 }
 
@@ -398,5 +515,6 @@ ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePay::BattlePayProdu
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePay::ProductInfoStruct const& productInfo);
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePay::BattlePayPurchase const& purchase);
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePay::BattlePayDistributionObject const& object);
+ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePay::VasPurchaseData const& purchase);
 
 #endif // BattlePayPackets_h__

@@ -19,6 +19,7 @@
 #define TRINITYCORE_TOKEN_PACKETS_H
 
 #include "Packet.h"
+#include "ObjectGuid.h"
 #include "PacketUtilities.h"
 
 namespace WorldPackets
@@ -77,6 +78,18 @@ namespace WorldPackets
             uint32 ClientToken          = 0;
             uint32 ServerToken          = 0;
             uint32 PriceLockDurationSeconds = 0; // preset auction duration enum
+        };
+
+        class ConsumableTokenBuy final : public ClientPacket
+        {
+        public:
+            explicit ConsumableTokenBuy(WorldPacket&& packet) : ClientPacket(CMSG_CONSUMABLE_TOKEN_BUY, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid BuyerGuid;
+            uint64 CurrentMarketPrice = 0;
+            uint32 ClientToken = 0;
         };
     }
 }

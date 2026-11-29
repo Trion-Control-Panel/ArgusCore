@@ -56,4 +56,11 @@ WorldPacket const* CommerceTokenGetMarketPriceResponse::Write()
 
     return &_worldPacket;
 }
+
+void ConsumableTokenBuy::Read()
+{
+    _worldPacket >> ClientToken;
+    _worldPacket >> BuyerGuid;
+    _worldPacket >> CurrentMarketPrice;
+}
 }

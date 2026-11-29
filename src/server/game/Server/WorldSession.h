@@ -159,6 +159,7 @@ namespace WorldPackets
         class PVPLogDataRequest;
         class BattlemasterJoin;
         class BattlemasterJoinArena;
+        class BattlemasterJoinSkirmish;
         class BattlefieldLeave;
         class BattlefieldPort;
         class BattlefieldListRequest;
@@ -507,6 +508,8 @@ namespace WorldPackets
         class PurchaseProduct;
         class ConfirmPurchaseResponse;
         class DistributionAssignToTarget;
+        class QueryClassTrialBoostResult;
+        class TrialBoostCharacter;
     }
 
     namespace Loot
@@ -802,6 +805,7 @@ namespace WorldPackets
     {
         class CommerceTokenGetLog;
         class CommerceTokenGetMarketPrice;
+        class ConsumableTokenBuy;
     }
 
     namespace Totem
@@ -1642,6 +1646,7 @@ class TC_GAME_API WorldSession
         void HandleBattlefieldListOpcode(WorldPackets::Battleground::BattlefieldListRequest& battlefieldList);
         void HandleBattlefieldLeaveOpcode(WorldPackets::Battleground::BattlefieldLeave& battlefieldLeave);
         void HandleBattlemasterJoinArena(WorldPackets::Battleground::BattlemasterJoinArena& packet);
+        void HandleBattlemasterJoinSkirmish(WorldPackets::Battleground::BattlemasterJoinSkirmish& packet);
         void HandleReportPvPAFK(WorldPackets::Battleground::ReportPvPPlayerAFK& reportPvPPlayerAFK);
         void HandleRequestRatedPvpInfo(WorldPackets::Battleground::RequestRatedPvpInfo& packet);
         void HandleGetPVPOptionsEnabled(WorldPackets::Battleground::GetPVPOptionsEnabled& getPvPOptionsEnabled);
@@ -1709,6 +1714,8 @@ class TC_GAME_API WorldSession
         void HandleBattlePayPurchaseProduct(WorldPackets::BattlePay::PurchaseProduct& purchaseProduct);
         void HandleBattlePayConfirmPurchase(WorldPackets::BattlePay::ConfirmPurchaseResponse& confirmPurchase);
         void HandleBattlePayDistributionAssign(WorldPackets::BattlePay::DistributionAssignToTarget& distributionAssign);
+        void HandleBattlePayQueryClassTrialBoostResult(WorldPackets::BattlePay::QueryClassTrialBoostResult& queryClassTrialBoostResult);
+        void HandleBattlePayTrialBoostCharacter(WorldPackets::BattlePay::TrialBoostCharacter& trialBoostCharacter);
 
         void HandleSelfResOpcode(WorldPackets::Spells::SelfRes& selfRes);
         void HandleRequestPetInfo(WorldPackets::Pet::RequestPetInfo& requestPetInfo);
@@ -1830,6 +1837,7 @@ class TC_GAME_API WorldSession
         // Token
         void HandleCommerceTokenGetLog(WorldPackets::Token::CommerceTokenGetLog& commerceTokenGetLog);
         void HandleCommerceTokenGetMarketPrice(WorldPackets::Token::CommerceTokenGetMarketPrice& commerceTokenGetMarketPrice);
+        void HandleConsumableTokenBuy(WorldPackets::Token::ConsumableTokenBuy& consumableTokenBuy);
 
         // Compact Unit Frames (4.x)
         void HandleSaveCUFProfiles(WorldPackets::Misc::SaveCUFProfiles& packet);

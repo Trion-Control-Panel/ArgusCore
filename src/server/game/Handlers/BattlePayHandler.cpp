@@ -21,6 +21,8 @@
 #include "WorldSession.h"
 #include "BattlePayMgr.h"
 #include "BattlePayPackets.h"
+#include "CharacterCache.h"
+#include "Log.h"
 
 void WorldSession::HandleBattlePayGetProductList(WorldPackets::BattlePay::GetProductList& /*getProductList*/)
 {
@@ -84,4 +86,24 @@ void WorldSession::HandleBattlePayConfirmPurchase(WorldPackets::BattlePay::Confi
 void WorldSession::HandleBattlePayDistributionAssign(WorldPackets::BattlePay::DistributionAssignToTarget& distributionAssign)
 {
     sBattlePayMgr->AssignDistributionToCharacter(this, distributionAssign);
+}
+
+// Class Trial is not implemented: the glue screen never advertises it, so a stock client does not send
+// these. Nothing is answered and no character data is touched; the requests are only consumed and checked.
+void WorldSession::HandleBattlePayQueryClassTrialBoostResult(WorldPackets::BattlePay::QueryClassTrialBoostResult& /*queryClassTrialBoostResult*/)
+{
+}
+
+void WorldSession::HandleBattlePayTrialBoostCharacter(WorldPackets::BattlePay::TrialBoostCharacter& trialBoostCharacter)
+{
+    CharacterCacheEntry const* cacheEntry = sCharacterCache->GetCharacterCacheByGuid(trialBoostCharacter.Character);
+    if (!cacheEntry || cacheEntry->AccountId != GetAccountId())
+    {
+        TC_LOG_ERROR("server.battlepay", "BattlePay: account {} requested a class trial boost for {}, which it does not own",
+            GetAccountId(), trialBoostCharacter.Character.ToString());
+        return;
+    }
+
+    TC_LOG_DEBUG("server.battlepay", "BattlePay: account {} requested a class trial boost for {} (specialization {}), ignored - class trials are not available",
+        GetAccountId(), trialBoostCharacter.Character.ToString(), trialBoostCharacter.SpecializationID);
 }
