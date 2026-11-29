@@ -28,6 +28,7 @@
 #include "DB2Stores.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
+#include "ObjectAccessor.h"
 #include "PathGenerator.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -210,15 +211,19 @@ enum DemonHunterSpells
 
     SPELL_DH_ANGUISH                            = 202443,
     SPELL_DH_ANGUISH_DAMAGE                     = 202446,
+    SPELL_DH_CHAOS_CLEAVE_DAMAGE                = 236237,
     SPELL_DH_DESPERATE_INSTINCTS_TALENT         = 205478,
     SPELL_DH_EYE_OF_LEOTHERAS_MARK              = 206649,
     SPELL_DH_FEL_LANCE                          = 206966,
+    SPELL_DH_FEL_MASTERY_ENERGIZE               = 234244,
     SPELL_DH_FLAMING_SOUL                       = 238118,
     SPELL_DH_FUELED_BY_PAIN_TALENT              = 213017,
     SPELL_DH_FUELED_BY_PAIN_LINGERING_ORDEAL    = 238046,
     SPELL_DH_MANA_BREAK                         = 203704,
+    SPELL_DH_MASTERY_FEL_BLOOD                  = 203747,
     SPELL_DH_NEMESIS_TALENT                     = 206491,
     SPELL_DH_REVERSE_MAGIC                      = 205604,
+    SPELL_DH_RUSHING_VAULT                      = 205601,
     SPELL_DH_SHATTERED_SOULS_HAVOC_KILL         = 178940,
     SPELL_DH_SHATTERED_SOULS_VENGEANCE_KILL     = 204254,
     SPELL_DH_SHATTER_SOUL_AT_HAVOC_LESSER       = 228536,
@@ -244,34 +249,6 @@ enum DemonHunterSpellCategories
 {
     SPELL_CATEGORY_DH_EYE_BEAM      = 1582,
     SPELL_CATEGORY_DH_BLADE_DANCE   = 1640
-};
-
-// 179057 - Chaos Nova
-// AoE stun; the stun itself is applied by this spell's own DB2 effect data (EFFECT_0). This
-// only computes EFFECT_1's damage, scaled off attack power.
-class spell_dh_chaos_nova : public SpellScript
-{
-    void HandleDamage(SpellEffIndex effIndex)
-    {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
-        if (!caster || !target)
-            return;
-
-        int32 ap = caster->GetTotalAttackPowerValue(BASE_ATTACK);
-        AddPct(ap, 25);
-        int32 damage = 1 + ap;
-
-        damage = caster->SpellDamageBonusDone(target, GetSpellInfo(), damage, SPELL_DIRECT_DAMAGE, GetEffectInfo(effIndex));
-        damage = target->SpellDamageBonusTaken(caster, GetSpellInfo(), damage, SPELL_DIRECT_DAMAGE);
-
-        SetHitDamage(damage);
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_dh_chaos_nova::HandleDamage, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
-    }
 };
 
 // 201427 - Annihilation
@@ -335,18 +312,73 @@ class spell_dh_chaos_strike : public AuraScript
         return ValidateSpellInfo({ SPELL_DH_CHAOS_STRIKE_ENERGIZE });
     }
 
-    void HandleEffectProc(AuraEffect const* /*aurEff*/, ProcEventInfo const& eventInfo)
+    // 193840's own energize effect has 0 base points: the refunded amount is this aura's
+    // EFFECT_0 value (20 Fury) and has to be handed over, otherwise the refund is 0.
+    void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
     {
         PreventDefaultAction();
         GetTarget()->CastSpell(GetTarget(), SPELL_DH_CHAOS_STRIKE_ENERGIZE, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
-            .TriggeringSpell = eventInfo.GetProcSpell()
+            .TriggeringSpell = eventInfo.GetProcSpell(),
+            .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, aurEff->GetAmount() } }
         });
     }
 
     void Register() override
     {
         OnEffectProc += AuraEffectProcFn(spell_dh_chaos_strike::HandleEffectProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 206475 - Chaos Cleave
+// Chaos Strike / Annihilation hit all nearby enemies (236237) for EFFECT_1 % (10) of the damage
+// they dealt.
+class spell_dh_chaos_cleave : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_CHAOS_CLEAVE_DAMAGE })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (!damageInfo || !damageInfo->GetDamage() || !spellInfo)
+            return false;
+
+        switch (spellInfo->Id)
+        {
+            case SPELL_DH_CHAOS_STRIKE_MH:
+            case SPELL_DH_CHAOS_STRIKE_OH:
+            case SPELL_DH_ANNIHILATION_MH:
+            case SPELL_DH_ANNIHILATION_OH:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        AuraEffect const* percent = GetEffect(EFFECT_1);
+        if (!percent)
+            return;
+
+        int32 damage = int32(CalculatePct(eventInfo.GetDamageInfo()->GetDamage(), percent->GetAmount()));
+        GetTarget()->CastSpell(GetTarget(), SPELL_DH_CHAOS_CLEAVE_DAMAGE,
+            CastSpellExtraArgs(TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR)
+            .SetTriggeringAura(aurEff)
+            .AddSpellBP0(damage));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_dh_chaos_cleave::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_dh_chaos_cleave::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 
@@ -554,17 +586,24 @@ class spell_dh_demon_spikes : public SpellScript
 };
 
 // 203819 - Demon Spikes (damage reduction)
-// The actual defensive value of Demon Spikes: reduces damage taken by a flat percentage, offset
-// slightly by the caster's own Mastery rating.
+// The actual defensive value of Demon Spikes: reduces Physical damage taken by a flat percentage,
+// plus Mastery: Fel Blood (203747). The mastery contributes its EFFECT_0 coefficient (0.75) per
+// point of Mastery, not the raw Mastery value.
 class spell_dh_demon_spikes_buff : public AuraScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_DH_MASTERY_FEL_BLOOD, EFFECT_0 } });
+    }
+
     void CalcAmount(AuraEffect const* aurEff, int32& amount, bool& /*canBeRecalculated*/)
     {
         Unit* caster = aurEff->GetCaster();
-        if (!caster)
+        if (!caster || !caster->HasAura(SPELL_DH_MASTERY_FEL_BLOOD))
             return;
 
-        amount -= int32(std::ceil(caster->GetFloatValue(PLAYER_MASTERY)));
+        float coefficient = sSpellMgr->AssertSpellInfo(SPELL_DH_MASTERY_FEL_BLOOD, DIFFICULTY_NONE)->GetEffect(EFFECT_0).BonusCoefficient;
+        amount -= int32(std::round(caster->GetFloatValue(PLAYER_MASTERY) * coefficient));
     }
 
     void Register() override
@@ -582,16 +621,13 @@ class spell_dh_demon_blades : public AuraScript
         return ValidateSpellInfo({ SPELL_DH_DEMON_BLADES, SPELL_DH_DEMON_BLADES_DMG });
     }
 
-    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+    // EFFECT_0 already triggers 203796 by itself; its amount is the chance (60%). Only the roll
+    // is needed here - casting 203796 by hand as well made every auto attack trigger it once
+    // for certain and a second time on the roll.
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
     {
-        Unit* caster = GetCaster();
-        Unit* target = eventInfo.GetActionTarget();
-        if (!caster || !target)
-            return;
-
-        SpellInfo const* demonBlades = sSpellMgr->GetSpellInfo(SPELL_DH_DEMON_BLADES, DIFFICULTY_NONE);
-        if (demonBlades && roll_chance_i(demonBlades->GetEffect(EFFECT_0).CalcValue(caster)))
-            caster->CastSpell(target, SPELL_DH_DEMON_BLADES_DMG, true);
+        if (!roll_chance_i(aurEff->GetAmount()))
+            PreventDefaultAction();
     }
 
     void Register() override
@@ -602,15 +638,17 @@ class spell_dh_demon_blades : public AuraScript
 };
 
 // 198813 - Vengeful Retreat
-// If the Momentum talent is known, grants its movement speed buff.
+// If the Momentum talent is known, grants its damage buff; with Rushing Vault (Honor Talent)
+// restores a charge of Fel Rush. Neither depends on hitting an enemy, so both run once per cast
+// (198813 is triggered by every Vengeful Retreat) instead of once per enemy snared.
 class spell_dh_vengeful_retreat : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_MOMENTUM_TALENT, SPELL_DH_MOMENTUM });
+        return ValidateSpellInfo({ SPELL_DH_MOMENTUM_TALENT, SPELL_DH_MOMENTUM, SPELL_DH_RUSHING_VAULT, SPELL_DH_FEL_RUSH });
     }
 
-    void HandleOnHit(SpellEffIndex /*effIndex*/)
+    void HandleAfterCast()
     {
         Unit* caster = GetCaster();
         if (!caster)
@@ -618,12 +656,14 @@ class spell_dh_vengeful_retreat : public SpellScript
 
         if (caster->HasAura(SPELL_DH_MOMENTUM_TALENT))
             caster->CastSpell(caster, SPELL_DH_MOMENTUM, true);
+
+        if (caster->HasAura(SPELL_DH_RUSHING_VAULT))
+            caster->GetSpellHistory()->RestoreCharge(sSpellMgr->AssertSpellInfo(SPELL_DH_FEL_RUSH, DIFFICULTY_NONE)->ChargeCategoryId);
     }
 
     void Register() override
     {
-        // real Vengeful Retreat (198813) EFFECT_0 is SPELL_EFFECT_APPLY_AURA (a snare), not TRIGGER_SPELL
-        OnEffectHitTarget += SpellEffectFn(spell_dh_vengeful_retreat::HandleOnHit, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
+        AfterCast += SpellCastFn(spell_dh_vengeful_retreat::HandleAfterCast);
     }
 };
 
@@ -690,23 +730,33 @@ class spell_dh_eye_beam : public AuraScript
 };
 
 // Called by 228477 - Soul Cleave
+// 207693's periodic heal has neither base points nor a coefficient of its own: each tick heals
+// for the talent's EFFECT_0 (117) % of attack power, which has to be handed over.
 class spell_dh_feast_of_souls : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_FEAST_OF_SOULS, SPELL_DH_FEAST_OF_SOULS_PERIODIC_HEAL });
+        return ValidateSpellInfo({ SPELL_DH_FEAST_OF_SOULS_PERIODIC_HEAL })
+            && ValidateSpellEffect({ { SPELL_DH_FEAST_OF_SOULS, EFFECT_0 } });
     }
 
     bool Load() override
     {
-        return GetCaster()->HasAura(SPELL_DH_FEAST_OF_SOULS);
+        return GetCaster()->HasAuraEffect(SPELL_DH_FEAST_OF_SOULS, EFFECT_0);
     }
 
     void HandleHeal() const
     {
-        GetCaster()->CastSpell(GetCaster(), SPELL_DH_FEAST_OF_SOULS_PERIODIC_HEAL, CastSpellExtraArgsInit{
+        Unit* caster = GetCaster();
+        AuraEffect const* feastOfSouls = caster->GetAuraEffect(SPELL_DH_FEAST_OF_SOULS, EFFECT_0);
+        if (!feastOfSouls)
+            return;
+
+        int32 healPerTick = int32(CalculatePct(caster->GetTotalAttackPowerValue(BASE_ATTACK), feastOfSouls->GetAmount()));
+        caster->CastSpell(caster, SPELL_DH_FEAST_OF_SOULS_PERIODIC_HEAL, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
-            .TriggeringSpell = GetSpell()
+            .TriggeringSpell = GetSpell(),
+            .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, healPerTick } }
         });
     }
 
@@ -727,7 +777,8 @@ class spell_dh_razor_spikes : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        return eventInfo.GetDamageInfo() && (eventInfo.GetDamageInfo()->GetAttackType() == BASE_ATTACK || eventInfo.GetDamageInfo()->GetAttackType() == OFF_ATTACK);
+        return eventInfo.GetDamageInfo()
+            && (eventInfo.GetDamageInfo()->GetAttackType() == BASE_ATTACK || eventInfo.GetDamageInfo()->GetAttackType() == OFF_ATTACK);
     }
 
     void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
@@ -766,8 +817,8 @@ class spell_dh_master_of_the_glaive : public AuraScript
 };
 
 // 206473 - Bloodlet
-// Throw Glaive has a chance to apply/refresh a bleed scaled off 40% of its hit damage, folding
-// any remaining damage from the previous tick into the new application instead of losing it.
+// Throw Glaive makes its targets bleed for EFFECT_0 % (150) of the damage it dealt, spread over
+// the ticks of 207690, folding any remaining damage of a previous Bloodlet into the new one.
 class spell_dh_bloodlet : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -780,17 +831,18 @@ class spell_dh_bloodlet : public AuraScript
         return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == SPELL_DH_THROW_GLAIVE;
     }
 
-    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
         Unit* caster = GetCaster();
         Unit* target = eventInfo.GetActionTarget();
         if (!caster || !target || !eventInfo.GetDamageInfo())
             return;
 
-        int32 dmg = int32((eventInfo.GetDamageInfo()->GetDamage() * 2) / 5);
+        int32 ticks = std::max<int32>(sSpellMgr->AssertSpellInfo(SPELL_DH_BLOODLET_DOT, DIFFICULTY_NONE)->GetMaxTicks(), 1);
+        int32 dmg = int32(CalculatePct(eventInfo.GetDamageInfo()->GetDamage(), aurEff->GetAmount())) / ticks;
 
         if (AuraEffect* dot = target->GetAuraEffect(SPELL_DH_BLOODLET_DOT, EFFECT_0, caster->GetGUID()))
-            dmg += int32(dot->GetAmount() * dot->GetRemainingTicks()) / 5;
+            dmg += int32(dot->GetAmount() * dot->GetRemainingTicks()) / ticks;
 
         caster->CastSpell(target, SPELL_DH_BLOODLET_DOT, CastSpellExtraArgs(SPELLVALUE_BASE_POINT0, dmg).SetTriggerFlags(TRIGGERED_FULL_MASK));
     }
@@ -896,14 +948,13 @@ class spell_dh_nether_bond_periodic : public AuraScript
 };
 
 // 212084 - Fel Devastation
-// NOTE: correction to an earlier version of this class - it previously only cast the heal each
-// tick, never the damage, meaning Fel Devastation dealt zero damage in practice. Fixed to cast
-// both, matching the reference's own periodic driver.
+// Every tick of the channel fires the damage cone (212105); the heal follows from the damage
+// spell itself, see below.
 class spell_dh_fel_devastation : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_FEL_DEVASTATION_DMG, SPELL_DH_FEL_DEVASTATION_HEAL });
+        return ValidateSpellInfo({ SPELL_DH_FEL_DEVASTATION_DMG });
     }
 
     void HandlePeriodicEffect(AuraEffect const* aurEff) const
@@ -912,12 +963,10 @@ class spell_dh_fel_devastation : public AuraScript
         if (!caster)
             return;
 
-        CastSpellExtraArgs args(CastSpellExtraArgsInit{
+        caster->CastSpell(caster, SPELL_DH_FEL_DEVASTATION_DMG, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
             .TriggeringAura = aurEff
         });
-        caster->CastSpell(caster, SPELL_DH_FEL_DEVASTATION_DMG, args);
-        caster->CastSpell(caster, SPELL_DH_FEL_DEVASTATION_HEAL, args);
     }
 
     void Register() override
@@ -927,69 +976,81 @@ class spell_dh_fel_devastation : public AuraScript
 };
 
 // 212105 - Fel Devastation (damage)
+// Damage (1.15 AP) and heal (212106, 2.5 AP) both come from the spells' own attack power
+// coefficients and need no formula here. "Causing damage also heals you": the heal is cast
+// once per tick, and only when the tick hit at least one enemy.
 class spell_dh_fel_devastation_damage : public SpellScript
 {
-    void HandleDamage(SpellEffIndex /*effIndex*/)
+    bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
-        if (!caster || !target)
+        return ValidateSpellInfo({ SPELL_DH_FEL_DEVASTATION_HEAL });
+    }
+
+    void HandleAfterCast()
+    {
+        if (GetUnitTargetCountForEffect(EFFECT_0) <= 0)
             return;
 
-        SetHitDamage(int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) + 1.0f));
+        GetCaster()->CastSpell(GetCaster(), SPELL_DH_FEL_DEVASTATION_HEAL,
+            TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_dh_fel_devastation_damage::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        AfterCast += SpellCastFn(spell_dh_fel_devastation_damage::HandleAfterCast);
     }
 };
 
-// 212106 - Fel Devastation (heal)
-class spell_dh_fel_devastation_heal : public SpellScript
+// 207739 - Burning Alive
+// Remembers which enemy the Demon Hunter branded himself: only that brand spreads, the copies
+// it leaves on other enemies do not spread any further.
+class spell_dh_burning_alive_talent : public AuraScript
 {
-    void HandleHeal(SpellEffIndex /*effIndex*/)
-    {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
-        if (!caster || !target)
-            return;
+public:
+    ObjectGuid const& GetBrandedTarget() const { return _brandedTargetGUID; }
+    void SetBrandedTarget(ObjectGuid const& targetGuid) { _brandedTargetGUID = targetGuid; }
 
-        SetHitHeal(int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * 2.5f));
-    }
-
+private:
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_dh_fel_devastation_heal::HandleHeal, EFFECT_0, SPELL_EFFECT_HEAL);
     }
+
+    ObjectGuid _brandedTargetGUID;
 };
 
-// 204022 - Fiery Brand (damage reduction)
-// While the target of this aura is being attacked by someone they have branded (i.e. who has
-// applied the Fiery Brand DoT to them), reduces that incoming hit by 40% - the actual defensive
-// payoff of using Fiery Brand as a tank cooldown.
-class spell_dh_fiery_brand_absorb : public AuraScript
+// 207771 - Fiery Brand (Burning Alive version: periodic damage + damage reduction)
+// Every tick on the originally branded enemy spreads the brand to one nearby enemy through the
+// target selector (207760).
+class spell_dh_fiery_brand_dot : public AuraScript
 {
-    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        amount = -1;
+        return ValidateSpellInfo({ SPELL_DH_BURNING_ALIVE, SPELL_DH_BURNING_ALIVE_TARGET_SELECTOR });
     }
 
-    void HandleAbsorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    void HandlePeriodic(AuraEffect const* aurEff)
     {
-        Unit* attacker = dmgInfo.GetAttacker();
-        if (attacker && attacker->HasAura(SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2))
-            absorbAmount = CalculatePct(dmgInfo.GetDamage(), 40);
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        Aura const* burningAlive = caster->GetAura(SPELL_DH_BURNING_ALIVE);
+        if (!burningAlive)
+            return;
+
+        spell_dh_burning_alive_talent const* talent = burningAlive->GetScript<spell_dh_burning_alive_talent>();
+        if (!talent || talent->GetBrandedTarget() != GetTarget()->GetGUID())
+            return;
+
+        caster->CastSpell(GetTarget(), SPELL_DH_BURNING_ALIVE_TARGET_SELECTOR, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+            .TriggeringAura = aurEff
+        });
     }
 
-    // FIXME: real Fiery Brand (204022) EFFECT_0 is SPELL_AURA_PERIODIC_DUMMY, not SCHOOL_ABSORB -
-    // its own tooltip in this build ("Branded enemies deal X% less damage to you") describes a
-    // flat damage-taken reduction, not a self-absorb shield. This class's mechanic doesn't match
-    // the real spell; left unresolved rather than guess at a redesign.
     void Register() override
     {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dh_fiery_brand_absorb::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
-        OnEffectAbsorb += AuraEffectAbsorbFn(spell_dh_fiery_brand_absorb::HandleAbsorb, EFFECT_0);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dh_fiery_brand_dot::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
     }
 };
 
@@ -1205,15 +1266,23 @@ class spell_dh_infernal_strike_jump : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_INFERNAL_STRIKE_IMPACT_DAMAGE });
+        return ValidateSpellInfo({ SPELL_DH_INFERNAL_STRIKE_IMPACT_DAMAGE, SPELL_DH_FLAME_CRASH, SPELL_DH_SIGIL_OF_FLAME_FLAME_CRASH });
     }
 
     void HandleImpact(SpellEffIndex /*effIndex*/) const
     {
-        GetCaster()->CastSpell(GetCaster(), SPELL_DH_INFERNAL_STRIKE_IMPACT_DAMAGE, CastSpellExtraArgsInit{
+        Unit* caster = GetCaster();
+        caster->CastSpell(caster, SPELL_DH_INFERNAL_STRIKE_IMPACT_DAMAGE, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_FULL_MASK,
             .TriggeringSpell = GetSpell()
         });
+
+        // Flame Crash: Infernal Strike leaves a Sigil of Flame where it lands
+        if (caster->HasAura(SPELL_DH_FLAME_CRASH))
+            caster->CastSpell(caster, SPELL_DH_SIGIL_OF_FLAME_FLAME_CRASH, CastSpellExtraArgsInit{
+                .TriggerFlags = TRIGGERED_FULL_MASK,
+                .TriggeringSpell = GetSpell()
+            });
     }
 
     void Register() override
@@ -1264,24 +1333,24 @@ class spell_dh_illidans_grasp : public SpellScript
 };
 
 // 192939 - Fel Mastery
-// Fel Rush's damage tick has a chance to generate Fury.
+// Grants Fury (234244, the talent's own energize spell) when Fel Rush damages at least one
+// target. Once per Fel Rush: the aura's own 1 sec proc cooldown covers the other enemies hit.
 class spell_dh_fel_mastery : public AuraScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DH_FEL_MASTERY_ENERGIZE });
+    }
+
     bool CheckProc(ProcEventInfo& eventInfo)
     {
         return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == SPELL_DH_FEL_RUSH_DMG;
     }
 
-    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
     {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return;
-
-        int32 amountToAdd = GetSpellInfo()->GetEffect(EFFECT_0).CalcValue(caster);
-        int32 fury = caster->GetPower(POWER_FURY);
-        int32 maxFury = caster->GetMaxPower(POWER_FURY);
-        caster->SetPower(POWER_FURY, std::min(fury + amountToAdd, maxFury));
+        GetTarget()->CastSpell(GetTarget(), SPELL_DH_FEL_MASTERY_ENERGIZE,
+            CastSpellExtraArgs(TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR).SetTriggeringAura(aurEff));
     }
 
     void Register() override
@@ -1357,16 +1426,27 @@ class spell_dh_felblade_cooldown_reset_proc : public AuraScript
 };
 
 // 204021 - Fiery Brand
+// Brands the target with 207744 (damage reduction only), or with 207771 (periodic damage +
+// damage reduction, spreading) when Burning Alive is talented.
 class spell_dh_fiery_brand : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_FIERY_BRAND_DEBUFF_RANK_1 });
+        return ValidateSpellInfo({ SPELL_DH_FIERY_BRAND_DEBUFF_RANK_1, SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2, SPELL_DH_BURNING_ALIVE });
     }
 
     void HandleDamage(SpellEffIndex /*effIndex*/) const
     {
-        GetCaster()->CastSpell(GetHitUnit(), SPELL_DH_FIERY_BRAND_DEBUFF_RANK_1, CastSpellExtraArgsInit{
+        Unit* caster = GetCaster();
+        uint32 brandSpellId = SPELL_DH_FIERY_BRAND_DEBUFF_RANK_1;
+        if (Aura const* burningAlive = caster->GetAura(SPELL_DH_BURNING_ALIVE))
+        {
+            brandSpellId = SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2;
+            if (spell_dh_burning_alive_talent* talent = burningAlive->GetScript<spell_dh_burning_alive_talent>())
+                talent->SetBrandedTarget(GetHitUnit()->GetGUID());
+        }
+
+        caster->CastSpell(GetHitUnit(), brandSpellId, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
             .TriggeringSpell = GetSpell()
         });
@@ -1598,9 +1678,10 @@ class spell_dh_consume_soul_vengeance : public SpellScript
     }
 };
 
-// 207760 - Burning Alive (Fiery Brand rank 2 spread)
-// When the branded target takes another hit, spreads the debuff to one random nearby enemy that
-// doesn't already have it, scaling the new application's damage off the caster's attack power.
+// 207760 - Burning Alive (target selector)
+// Cast by the Demon Hunter on the branded enemy from each tick of 207771: picks one enemy
+// around it that does not carry this Demon Hunter's brand yet and brands it. The periodic damage
+// of the new brand comes from 207771's own attack power coefficient.
 class spell_dh_burning_alive : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1610,39 +1691,29 @@ class spell_dh_burning_alive : public SpellScript
 
     void FilterTargets(std::list<WorldObject*>& targets)
     {
-        targets.remove_if(Trinity::UnitAuraCheck(true, SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2));
+        targets.remove_if([casterGuid = GetCaster()->GetGUID()](WorldObject const* target)
+        {
+            Unit const* unit = target->ToUnit();
+            return !unit || unit->HasAura(SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2, casterGuid);
+        });
         Trinity::Containers::RandomResize(targets, 1);
     }
 
-    void OnHitEffect(SpellEffIndex /*effIndex*/)
+    void HandleHit(SpellEffIndex /*effIndex*/)
     {
-        Unit* target = GetHitUnit();
-        if (target)
-            target->CastSpell(target, SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2, true);
-    }
-
-    void HandleAfterHit()
-    {
-        Unit* caster = GetOriginalCaster();
-        Player* player = caster ? caster->ToPlayer() : nullptr;
-        Unit* target = GetHitUnit();
-        if (!player || !target || !target->HasAura(SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2))
-            return;
-
-        if (AuraEffect* eff = target->GetAuraEffect(SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2, EFFECT_0))
-            eff->SetAmount(int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * 0.5f));
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_DH_FIERY_BRAND_DEBUFF_RANK_2,
+            TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
     }
 
     void Register() override
     {
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dh_burning_alive::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
-        OnEffectHitTarget += SpellEffectFn(spell_dh_burning_alive::OnHitEffect, EFFECT_0, SPELL_EFFECT_DUMMY);
-        AfterHit += SpellHitFn(spell_dh_burning_alive::HandleAfterHit);
+        OnEffectHitTarget += SpellEffectFn(spell_dh_burning_alive::HandleHit, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
 
 // 227225 - Soul Barrier
-// The absorb shield scales with 15x attack power.
+// The absorb shield scales with attack power by EFFECT_0's own coefficient (22.5).
 // NOTE: the reference also has this spell consume nearby Soul Fragment AreaTriggers for a bonus
 // effect, using the same hardcoded-AreaTrigger-entry-id/old fragment-consumption approach
 // already found and deferred for Soul Cleave (see that fix's writeup) - not ported here for the
@@ -1653,7 +1724,7 @@ class spell_dh_soul_barrier : public AuraScript
     {
         Player* player = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
         if (player)
-            amount = int32(15.0f * player->GetTotalAttackPowerValue(BASE_ATTACK));
+            amount = int32(GetEffectInfo(EFFECT_0).BonusCoefficientFromAP * player->GetTotalAttackPowerValue(BASE_ATTACK));
     }
 
     void Register() override
@@ -1922,7 +1993,6 @@ class spell_dh_sigil_of_chains : public SpellScript
         OnEffectHitTarget += SpellEffectFn(spell_dh_sigil_of_chains::HandleEffectHitTarget, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
-
 
 // 207685 - Sigil of Misery (fear)
 // Breaks the fear early once the target has taken more than 10% of its max health in cumulative
@@ -2491,7 +2561,8 @@ class spell_dh_spirit_bomb : public SpellScript
         if (!caster)
             return;
 
-        caster->CastSpell(caster, SPELL_DH_SOUL_FRAGMENT_COUNTER, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_AURA_STACK, int32(_fragmentsConsumed)));
+        caster->CastSpell(caster, SPELL_DH_SOUL_FRAGMENT_COUNTER,
+            CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_AURA_STACK, int32(_fragmentsConsumed)));
         caster->CastSpell(caster, SPELL_DH_SPIRIT_BOMB_DAMAGE, true);
     }
 
@@ -2563,36 +2634,65 @@ class aura_dh_frailty : public AuraScript
     }
 };
 
-// 228477 - Soul Cleave (self-heal)
-// NOTE: correction to an earlier version of this fix - this does NOT cover the damage effect;
-// that's a separate script (spell_dh_soul_cleave_damage, below) which also handles actually
-// spending the Pain, not this one. This class only computes the resource-scaled self-heal
-// (Effect 3), which additionally benefits from how much Pain is currently banked, plus the
-// Feast of Souls interaction.
-// NOTE: the reference also consumes nearby Soul Fragment AreaTriggers from this same spell
-// (Effect 0) using an old WORLD_TRIGGER-summon hack. ArgusCore's own kept fragment-spawning
-// classes (spell_dh_shattered_souls/spell_dh_shatter_soul above) already use a cleaner, modern
-// AreaTrigger-cast approach instead, but there's no corresponding "consume a nearby fragment"
-// mechanism anywhere in this codebase yet to hook into - that's a broader missing system, not
-// something specific to Soul Cleave, and wasn't invented here. Soul Cleave's own healing works
-// without it; fragment consumption for Vengeance's resource loop remains a follow-up.
+// 228477 - Soul Cleave
+// Costs 25 Pain plus up to 25 more (SpellPower: ManaCost 250 + OptionalCost 250); the engine
+// takes both. Damage and heal scale linearly with the optional part that was actually spent,
+// from x1 at the base cost to x2 at the full cost (client tooltip variables of 228477:
+// cleaveDamage = 2.0 * 228478's weapon damage, cleaveHeal = 2.0 * AP * 7.26 * s4 / 1000, both
+// being the "up to" values).
+// - EFFECT_1 triggers the damage cone (228478); it is re-cast here with its weapon percent
+//   scaled, since the triggered spell cannot see what its parent spent.
+// - EFFECT_3 (heal) has no coefficient of its own, only the 1000 the tooltip divides by.
+// NOTE: the "consumes all Soul Fragments within $s1 yds" half (EFFECT_0) is still not done here.
 class spell_dh_soul_cleave : public SpellScript
 {
-    int32 _extraSpellCost = 0;
-
-    bool Load() override
-    {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return false;
-
-        _extraSpellCost = std::min<int32>(caster->GetPower(POWER_PAIN), 600);
-        return true;
-    }
+    static constexpr float HealAttackPowerCoefficient = 7.26f;
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_FEAST_OF_SOULS, SPELL_DH_FEAST_OF_SOULS_PERIODIC_HEAL });
+        return ValidateSpellEffect({ { SPELL_DH_SOUL_CLEAVE_DMG, EFFECT_1 } });
+    }
+
+    float GetPainMultiplier() const
+    {
+        int32 spent = 0;
+        for (SpellPowerCost const& cost : GetSpell()->GetPowerCost())
+            if (cost.Power == POWER_PAIN)
+                spent += cost.Amount;
+
+        int32 baseCost = 0;
+        int32 optionalCost = 0;
+        for (SpellPowerEntry const* power : GetSpellInfo()->PowerCosts)
+        {
+            if (!power || Powers(power->PowerType) != POWER_PAIN)
+                continue;
+
+            baseCost += power->ManaCost;
+            optionalCost += int32(power->OptionalCost);
+        }
+
+        if (optionalCost <= 0)
+            return 1.0f;
+
+        return 1.0f + std::clamp(float(spent - baseCost) / float(optionalCost), 0.0f, 1.0f);
+    }
+
+    void HandleDamageTrigger(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+
+        Unit* caster = GetCaster();
+        SpellInfo const* damageInfo = sSpellMgr->AssertSpellInfo(SPELL_DH_SOUL_CLEAVE_DMG, GetCastDifficulty());
+        int32 weaponPercent = int32(damageInfo->GetEffect(EFFECT_1).CalcValue(caster) * GetPainMultiplier());
+        ObjectGuid targetGuid = GetExplTargetUnit() ? GetExplTargetUnit()->GetGUID() : ObjectGuid::Empty;
+
+        // same delay the triggered cast has by default (EffectMiscValue)
+        caster->m_Events.AddEventAtOffset([caster, targetGuid, weaponPercent]()
+        {
+            Unit* target = ObjectAccessor::GetUnit(*caster, targetGuid);
+            caster->CastSpell(target ? target : caster, SPELL_DH_SOUL_CLEAVE_DMG,
+                CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT1, weaponPercent));
+        }, Milliseconds(GetEffectInfo(effIndex).MiscValue));
     }
 
     void HandleHeal(SpellEffIndex effIndex)
@@ -2601,61 +2701,32 @@ class spell_dh_soul_cleave : public SpellScript
         if (!caster || !caster->IsPlayer())
             return;
 
-        int32 heal = int32(11.0f * caster->GetTotalAttackPowerValue(BASE_ATTACK));
-        heal = caster->SpellHealingBonusDone(caster, GetSpellInfo(), heal, HEAL, GetEffectInfo(effIndex));
-        heal = int32(heal * (float(_extraSpellCost) / 600.0f));
+        float heal = caster->GetTotalAttackPowerValue(BASE_ATTACK) * HealAttackPowerCoefficient * float(GetEffectValue()) / 1000.0f;
+        heal *= GetPainMultiplier();
 
-        SetHitHeal(heal);
-
-        if (caster->HasAura(SPELL_DH_FEAST_OF_SOULS))
-            caster->CastSpell(caster, SPELL_DH_FEAST_OF_SOULS_PERIODIC_HEAL, true);
+        SetHitHeal(caster->SpellHealingBonusDone(caster, GetSpellInfo(), int32(heal), HEAL, GetEffectInfo(effIndex)));
     }
 
     void Register() override
     {
+        OnEffectLaunch += SpellEffectFn(spell_dh_soul_cleave::HandleDamageTrigger, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
         OnEffectHitTarget += SpellEffectFn(spell_dh_soul_cleave::HandleHeal, EFFECT_3, SPELL_EFFECT_HEAL);
     }
 };
 
-// 228478 - Soul Cleave (damage, triggered by 228477's own EFFECT_1 SPELL_EFFECT_TRIGGER_SPELL -
-// confirmed correctly bound to 228478 in spell_script_names; this header previously mislabeled
-// it as 228477 itself, whose real EFFECT_1 is TRIGGER_SPELL, not WEAPON_PERCENT_DAMAGE)
-// Doubles the base weapon-percent damage, then scales the total by how much Pain is being spent
-// (0-300, floored at 50% since spending zero Pain still deals half as much again as the base
-// hit) - and is the one that actually spends the Pain, clearing Gluttony's buff in the process.
+// 228478 - Soul Cleave (damage, triggered by 228477)
+// The damage itself is the spell's own weapon damage, scaled by the caster (see above). This
+// only consumes Gluttony's "next Soul Cleave" damage buff once the damage has been calculated.
 class spell_dh_soul_cleave_damage : public SpellScript
 {
-    int32 _extraSpellCost = 0;
-
-    bool Load() override
+    void HandleAfterCast()
     {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return false;
-
-        _extraSpellCost = std::min<int32>(caster->GetPower(POWER_PAIN), 300);
-        return true;
-    }
-
-    void HandleDamage(SpellEffIndex /*effIndex*/)
-    {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return;
-
-        int32 dmg = GetHitDamage() * 2;
-        dmg = int32(dmg * ((float(_extraSpellCost) + 300.0f) / 600.0f));
-        SetHitDamage(dmg);
-
-        caster->SetPower(POWER_PAIN, caster->GetPower(POWER_PAIN) - _extraSpellCost);
-
-        if (caster->HasAura(SPELL_DH_GLUTTONY_BUFF))
-            caster->RemoveAurasDueToSpell(SPELL_DH_GLUTTONY_BUFF);
+        GetCaster()->RemoveAurasDueToSpell(SPELL_DH_GLUTTONY_BUFF);
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_dh_soul_cleave_damage::HandleDamage, EFFECT_1, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+        AfterCast += SpellCastFn(spell_dh_soul_cleave_damage::HandleAfterCast);
     }
 };
 
@@ -2676,7 +2747,7 @@ class spell_dh_flaming_soul : public AuraScript
             int32 newDur = brand->GetDuration() + aurEff->GetAmount();
             brand->SetDuration(newDur);
 
-            // 212818 is the periodic damage component of Fiery Brand — extend it too.
+            // 212818 is the periodic damage component of Fiery Brand - extend it too.
             if (Aura* periodic = target->GetAura(212818, caster->GetGUID()))
                 periodic->SetDuration(newDur);
         }
@@ -2816,7 +2887,8 @@ class spell_dh_metamorphosis_immunity_AuraScript : public AuraScript
 
     void Register() override
     {
-        AfterEffectRemove += AuraEffectRemoveFn(spell_dh_metamorphosis_immunity_AuraScript::HandleLanding, EFFECT_1, SPELL_AURA_DISABLE_CASTING_EXCEPT_ABILITIES, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dh_metamorphosis_immunity_AuraScript::HandleLanding,
+            EFFECT_1, SPELL_AURA_DISABLE_CASTING_EXCEPT_ABILITIES, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -2877,7 +2949,7 @@ class spell_dh_metamorphosis_buffs_veng : public AuraScript
 };
 
 // 200166 - Metamorphosis (Havoc impact damage)
-// Filters players from the AoE knockback — players hit by Metamorphosis receive a different spell.
+// Filters players from the AoE knockback - players hit by Metamorphosis receive a different spell.
 class spell_dh_metamorphosis_impact : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2914,7 +2986,7 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(spell_dh_annihilation);
     RegisterSpellScript(spell_dh_annihilation_damage);
     RegisterSpellScript(spell_dh_blade_turning);
-    RegisterSpellScript(spell_dh_chaos_nova);
+    RegisterSpellScript(spell_dh_chaos_cleave);
     RegisterSpellScript(spell_dh_chaos_strike);
     RegisterSpellScript(spell_dh_charred_warblades);
     RegisterSpellScript(spell_dh_darkness);
@@ -2935,7 +3007,6 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(spell_dh_feast_of_souls);
     RegisterSpellScript(spell_dh_fel_devastation);
     RegisterSpellScript(spell_dh_fel_devastation_damage);
-    RegisterSpellScript(spell_dh_fel_devastation_heal);
     RegisterSpellScript(spell_dh_fel_eruption);
     RegisterSpellScript(spell_dh_infernal_strike);
     RegisterSpellScript(spell_dh_infernal_strike_jump);
@@ -2946,7 +3017,7 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(spell_dh_felblade_charge);
     RegisterSpellScript(spell_dh_felblade_cooldown_reset_proc);
     RegisterSpellScript(spell_dh_fiery_brand);
-    RegisterSpellScript(spell_dh_fiery_brand_absorb);
+    RegisterSpellScript(spell_dh_fiery_brand_dot);
     RegisterSpellScript(spell_dh_consume_soul);
     RegisterSpellScript(spell_dh_demonic_appetite);
     RegisterSpellScript(spell_dh_fel_barrage);
@@ -2954,14 +3025,17 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(spell_dh_fel_barrage_proc);
     RegisterSpellScript(spell_dh_consume_soul_vengeance);
     RegisterSpellScript(spell_dh_burning_alive);
+    RegisterSpellScript(spell_dh_burning_alive_talent);
     RegisterSpellScript(spell_dh_soul_barrier);
     RegisterSpellScript(spell_dh_last_resort);
     RegisterSpellScript(spell_dh_immolation_aura);
     RegisterSpellScript(spell_dh_sigil_of_chains);
 
     RegisterAreaTriggerAI(areatrigger_dh_darkness);
-    new GenericAreaTriggerEntityScript<areatrigger_dh_generic_sigil<SPELL_DH_SIGIL_OF_CHAINS_TARGET_SELECT, SPELL_DH_SIGIL_OF_CHAINS_VISUAL>>("areatrigger_dh_sigil_of_chains");
-    new GenericAreaTriggerEntityScript<areatrigger_dh_generic_sigil<SPELL_DH_SIGIL_OF_FLAME_AOE, SPELL_DH_SIGIL_OF_FLAME_VISUAL>>("areatrigger_dh_sigil_of_flame");
+    new GenericAreaTriggerEntityScript<areatrigger_dh_generic_sigil<SPELL_DH_SIGIL_OF_CHAINS_TARGET_SELECT, SPELL_DH_SIGIL_OF_CHAINS_VISUAL>>(
+        "areatrigger_dh_sigil_of_chains");
+    new GenericAreaTriggerEntityScript<areatrigger_dh_generic_sigil<SPELL_DH_SIGIL_OF_FLAME_AOE, SPELL_DH_SIGIL_OF_FLAME_VISUAL>>(
+        "areatrigger_dh_sigil_of_flame");
     new GenericAreaTriggerEntityScript<areatrigger_dh_generic_sigil<SPELL_DH_SIGIL_OF_SILENCE_AOE>>("areatrigger_dh_sigil_of_silence");
     new GenericAreaTriggerEntityScript<areatrigger_dh_generic_sigil<SPELL_DH_SIGIL_OF_MISERY_AOE>>("areatrigger_dh_sigil_of_misery");
 
