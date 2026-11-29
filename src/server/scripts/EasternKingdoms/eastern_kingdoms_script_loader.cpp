@@ -55,6 +55,13 @@ void AddSC_boss_urok_doomhowl();
 void AddSC_boss_lord_valthalak();
 void AddSC_instance_blackrock_spire();
 void AddSC_instance_blackwing_descent();     //Blackwing Descent
+void AddSC_blackwing_descent();
+void AddSC_boss_magmaw();
+void AddSC_boss_omnotron_defense_system();
+void AddSC_boss_chimaeron();
+void AddSC_boss_atramedes();
+void AddSC_boss_maloriak();
+void AddSC_boss_nefarians_end();
 void AddSC_boss_razorgore();                 //Blackwing lair
 void AddSC_boss_vaelastrasz();
 void AddSC_boss_broodlord();
@@ -276,6 +283,13 @@ void AddEasternKingdomsScripts()
     AddSC_boss_lord_valthalak();
     AddSC_instance_blackrock_spire();
     AddSC_instance_blackwing_descent();     //Blackwing Descent
+    AddSC_blackwing_descent();
+    AddSC_boss_magmaw();
+    AddSC_boss_omnotron_defense_system();
+    AddSC_boss_chimaeron();
+    AddSC_boss_atramedes();
+    AddSC_boss_maloriak();
+    AddSC_boss_nefarians_end();
     AddSC_boss_razorgore();                 //Blackwing lair
     AddSC_boss_vaelastrasz();
     AddSC_boss_broodlord();
