@@ -18,6 +18,11 @@
 // This is where scripts loading function should be declared:
 void AddSC_zone_the_jade_forest();
 void AddSC_zone_the_wandering_isle();
+// Mogu'shan Palace
+void AddSC_instance_mogu_shan_palace();
+void AddSC_boss_trial_of_the_king();
+void AddSC_boss_gekkan();
+void AddSC_boss_xin_the_weaponmaster();
 // Temple of the Jade Serpent
 void AddSC_instance_temple_of_jade_serpent();
 void AddSC_boss_wise_mari();
@@ -44,6 +49,11 @@ void AddPandariaScripts()
 {
     AddSC_zone_the_jade_forest();
     AddSC_zone_the_wandering_isle();
+    // Mogu'shan Palace
+    AddSC_instance_mogu_shan_palace();
+    AddSC_boss_trial_of_the_king();
+    AddSC_boss_gekkan();
+    AddSC_boss_xin_the_weaponmaster();
     // Temple of the Jade Serpent
     AddSC_instance_temple_of_jade_serpent();
     AddSC_boss_wise_mari();
