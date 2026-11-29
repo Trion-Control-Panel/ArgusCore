@@ -24,6 +24,8 @@ void AddSC_zone_valley_of_the_four_winds();
 void AddSC_zone_krasarang_wilds();
 // Kun-Lai Summit
 void AddSC_zone_kun_lai_summit();
+// Townlong Steppes
+void AddSC_zone_townlong_steppes();
 // Mogu'shan Palace
 void AddSC_instance_mogu_shan_palace();
 void AddSC_boss_trial_of_the_king();
@@ -105,6 +107,8 @@ void AddPandariaScripts()
     AddSC_zone_krasarang_wilds();
     // Kun-Lai Summit
     AddSC_zone_kun_lai_summit();
+    // Townlong Steppes
+    AddSC_zone_townlong_steppes();
     // Mogu'shan Palace
     AddSC_instance_mogu_shan_palace();
     AddSC_boss_trial_of_the_king();
