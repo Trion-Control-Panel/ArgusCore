@@ -5236,7 +5236,10 @@ void Player::UpdateRating(CombatRating cr)
         case CR_SPEED:
         case CR_RESILIENCE_PLAYER_DAMAGE:
         case CR_RESILIENCE_CRIT_TAKEN:
+            break;
         case CR_LIFESTEAL:
+            // character sheet value only, the healing reads the rating and the auras when it happens
+            SetFloatValue(PLAYER_LIFESTEAL, float(GetTotalAuraModifier(SPELL_AURA_MOD_LEECH)) + GetRatingBonusValue(CR_LIFESTEAL));
             break;
         case CR_HASTE_MELEE:
         case CR_HASTE_RANGED:
