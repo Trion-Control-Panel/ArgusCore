@@ -1134,32 +1134,6 @@ class spell_dh_fel_rush : public SpellScript
     }
 };
 
-// 192611 - Fel Rush (damage)
-// The engine's line check takes SpellTargetRestrictions.Width (10) as the distance allowed on EACH side of the line, so
-// the sweep was 20 yd wide plus the targets' reach. Width is the full width of the line: keep only the targets within
-// half of it. The length (23 yd, the effect radius) is left to the engine.
-class spell_dh_fel_rush_damage : public SpellScript
-{
-    void FilterTargets(std::list<WorldObject*>& targets) const
-    {
-        Unit* caster = GetCaster();
-        float halfWidth = GetSpellInfo()->Width * 0.5f;
-        if (halfWidth <= 0.0f)
-            return;
-
-        targets.remove_if([caster, halfWidth](WorldObject const* target)
-        {
-            return !caster->HasInLine(target, target->GetCombatReach(), halfWidth);
-        });
-    }
-
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dh_fel_rush_damage::FilterTargets,
-            EFFECT_0, TARGET_UNIT_LINE_CASTER_TO_DEST_ENEMY);
-    }
-};
-
 // 197922 - Fel Rush (ground variant)
 // 197923 - Fel Rush (air/water variant)
 // Governs using Fel Rush: a fixed dash speed while active, and restoring normal gravity/fall/hover
@@ -3039,7 +3013,6 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(spell_dh_illidans_grasp);
     RegisterSpellScript(spell_dh_fel_mastery);
     RegisterSpellScript(spell_dh_fel_rush);
-    RegisterSpellScript(spell_dh_fel_rush_damage);
     RegisterSpellScript(spell_dh_felblade);
     RegisterSpellScript(spell_dh_felblade_charge);
     RegisterSpellScript(spell_dh_felblade_cooldown_reset_proc);
