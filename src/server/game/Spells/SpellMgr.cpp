@@ -1579,6 +1579,10 @@ void SpellMgr::LoadSpellProcs()
                     procEntry.Chance = float(spellInfo->ProcChance);
                 if (procEntry.Cooldown == Milliseconds::zero())
                     procEntry.Cooldown = Milliseconds(spellInfo->ProcCooldown);
+                // A row without a phase can never proc from a spell event. Use the phase the generated entry of a proc
+                // aura gets (see below), so a row holding only the SpellId does not switch that proc off.
+                if (!procEntry.SpellPhaseMask && procEntry.ProcFlags & REQ_SPELL_PHASE_PROC_FLAG_MASK)
+                    procEntry.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
 
                 // validate data
                 if (procEntry.SchoolMask & ~SPELL_SCHOOL_MASK_ALL)
