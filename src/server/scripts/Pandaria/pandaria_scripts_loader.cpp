@@ -26,6 +26,8 @@ void AddSC_zone_krasarang_wilds();
 void AddSC_zone_kun_lai_summit();
 // Townlong Steppes
 void AddSC_zone_townlong_steppes();
+// Dread Wastes
+void AddSC_zone_dread_wastes();
 // Mogu'shan Palace
 void AddSC_instance_mogu_shan_palace();
 void AddSC_boss_trial_of_the_king();
@@ -109,6 +111,8 @@ void AddPandariaScripts()
     AddSC_zone_kun_lai_summit();
     // Townlong Steppes
     AddSC_zone_townlong_steppes();
+    // Dread Wastes
+    AddSC_zone_dread_wastes();
     // Mogu'shan Palace
     AddSC_instance_mogu_shan_palace();
     AddSC_boss_trial_of_the_king();
