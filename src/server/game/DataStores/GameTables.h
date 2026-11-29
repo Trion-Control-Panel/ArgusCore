@@ -67,6 +67,16 @@ struct GtBattlePetXPEntry
     float Xp = 0.0f;
 };
 
+struct GtChallengeModeDamageEntry
+{
+    float Scalar = 0.0f;
+};
+
+struct GtChallengeModeHealthEntry
+{
+    float Scalar = 0.0f;
+};
+
 struct GtCombatRatingsEntry
 {
     float Amplify = 0.0f;
@@ -221,6 +231,8 @@ TC_GAME_API extern GameTable<GtArtifactLevelXPEntry>                sArtifactLev
 TC_GAME_API extern GameTable<GtBarberShopCostBaseEntry>             sBarberShopCostBaseGameTable;
 TC_GAME_API extern GameTable<GtBaseMPEntry>                         sBaseMPGameTable;
 TC_GAME_API extern GameTable<GtBattlePetXPEntry>                    sBattlePetXPGameTable;
+TC_GAME_API extern GameTable<GtChallengeModeDamageEntry>            sChallengeModeDamageGameTable;
+TC_GAME_API extern GameTable<GtChallengeModeHealthEntry>            sChallengeModeHealthGameTable;
 TC_GAME_API extern GameTable<GtCombatRatingsEntry>                  sCombatRatingsGameTable;
 TC_GAME_API extern GameTable<GtCombatRatingsMultByILvl>             sCombatRatingsMultByILvlGameTable;
 TC_GAME_API extern GameTable<GtHonorLevelEntry>                     sHonorLevelGameTable;
@@ -233,6 +245,10 @@ TC_GAME_API extern GameTable<GtSpellScalingEntry>                   sSpellScalin
 TC_GAME_API extern GameTable<GtXpEntry>                             sXpGameTable;
 
 TC_GAME_API void LoadGameTables(std::string const& dataPath);
+
+// Mythic Keystone scaling tables. Not part of LoadGameTables: they are only read when ChallengeMode.Enable is set,
+// so a data directory without them keeps working while the feature is off. Returns false if either file is unusable.
+TC_GAME_API bool LoadChallengeModeGameTables(std::string const& dataPath);
 
 template<class T>
 inline float GetGameTableColumnForClass(T const* row, int32 class_)

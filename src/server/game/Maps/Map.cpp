@@ -21,6 +21,7 @@
 #include "BattlegroundMgr.h"
 #include "BattlegroundScript.h"
 #include "CellImpl.h"
+#include "ChallengeMode.h"
 #include "Conversation.h"
 #include "CreatureGroups.h"
 #include "ZoneScript.h"
@@ -4540,6 +4541,9 @@ bool InstanceMap::AddPlayerToMap(Player* player, bool initPlayer /*= true*/)
     if (i_scenario)
         i_scenario->OnPlayerEnter(player);
 
+    if (i_challengeMode)
+        i_challengeMode->OnPlayerEnter(player);
+
     return true;
 }
 
@@ -4555,6 +4559,9 @@ void InstanceMap::Update(uint32 t_diff)
 
     if (i_scenario)
         i_scenario->Update(t_diff);
+
+    if (i_challengeMode)
+        i_challengeMode->Update(t_diff);
 
     if (i_instanceExpireEvent && i_instanceExpireEvent < GameTime::GetSystemTime())
     {
@@ -4576,6 +4583,9 @@ void InstanceMap::RemovePlayerFromMap(Player* player, bool remove)
 
     if (i_scenario)
         i_scenario->OnPlayerExit(player);
+
+    if (i_challengeMode)
+        i_challengeMode->OnPlayerLeave(player);
 
     Map::RemovePlayerFromMap(player, remove);
 }
@@ -4713,8 +4723,17 @@ void InstanceMap::SetInstanceScenario(InstanceScenario* scenario)
     }
 }
 
+void InstanceMap::SetChallengeMode(std::unique_ptr<ChallengeMode> challengeMode)
+{
+    i_challengeMode = std::move(challengeMode);
+}
+
 void InstanceMap::UpdateInstanceLock(UpdateBossStateSaveDataEvent const& updateSaveDataEvent)
 {
+    // a Mythic Keystone run never locks players to the instance
+    if (i_challengeMode)
+        return;
+
     if (i_instanceLock)
     {
         uint32 instanceCompletedEncounters = i_instanceLock->GetData()->CompletedEncountersMask | (1u << updateSaveDataEvent.DungeonEncounter->Bit);
@@ -4765,6 +4784,9 @@ void InstanceMap::UpdateInstanceLock(UpdateBossStateSaveDataEvent const& updateS
 
 void InstanceMap::UpdateInstanceLock(UpdateAdditionalSaveDataEvent const& updateSaveDataEvent)
 {
+    if (i_challengeMode)
+        return;
+
     if (i_instanceLock)
     {
         uint32 instanceCompletedEncounters = i_instanceLock->GetData()->CompletedEncountersMask;
@@ -4811,6 +4833,9 @@ void InstanceMap::UpdateInstanceLock(UpdateAdditionalSaveDataEvent const& update
 
 void InstanceMap::CreateInstanceLockForPlayer(Player* player)
 {
+    if (i_challengeMode)
+        return;
+
     MapDb2Entries entries{ GetEntry(), GetMapDifficulty() };
     InstanceLock const* playerLock = sInstanceLockMgr.FindActiveInstanceLock(player->GetGUID(), entries);
 

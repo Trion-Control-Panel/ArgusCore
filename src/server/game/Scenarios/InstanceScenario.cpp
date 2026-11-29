@@ -16,6 +16,7 @@
  */
 
 #include "InstanceScenario.h"
+#include "ChallengeMode.h"
 #include "DB2Stores.h"
 #include "GameTime.h"
 #include "InstanceScript.h"
@@ -28,6 +29,37 @@
 
 InstanceScenario::InstanceScenario(InstanceMap* map, ScenarioData const* scenarioData) : Scenario(map, scenarioData)
 {
+}
+
+void InstanceScenario::CompleteScenario()
+{
+    Scenario::CompleteScenario();
+
+    if (!sChallengeModeMgr->IsEnabled())
+        return;
+
+    InstanceMap* instanceMap = const_cast<Map*>(_map)->ToInstanceMap();
+    if (!instanceMap)
+        return;
+
+    if (ChallengeMode* challengeMode = instanceMap->GetChallengeMode())
+    {
+        challengeMode->OnScenarioCompleted();
+        return;
+    }
+
+    // finishing a Mythic dungeon hands out the first keystone
+    if (instanceMap->GetDifficultyID() != DIFFICULTY_MYTHIC)
+        return;
+
+    instanceMap->DoOnPlayers([](Player* player)
+    {
+        if (player->IsGameMaster())
+            return;
+
+        if (uint32 challengeId = sChallengeModeMgr->SelectRandomChallengeId())
+            sChallengeModeMgr->GrantKeystone(player, challengeId, CHALLENGE_MODE_MIN_KEYSTONE_LEVEL);
+    });
 }
 
 void InstanceScenario::LoadInstanceData()

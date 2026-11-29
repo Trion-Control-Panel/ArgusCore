@@ -749,6 +749,15 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     // BattlePay Shop Points - see ARGUSCORE_FIXES.md
     PrepareStatement(CHAR_INS_BATTLEPAY_PURCHASE_LOG, "INSERT INTO battlepay_purchase_log (BattlenetAccountId, AccountId, CharacterGuid, ProductID, PurchaseID, PricePaid, DeliveryState) VALUES (?, ?, ?, ?, ?, ?, ?)", CONNECTION_ASYNC);
     PrepareStatement(CHAR_UPD_BATTLEPAY_PURCHASE_LOG_STATE, "UPDATE battlepay_purchase_log SET DeliveryState = ? WHERE PurchaseID = ?", CONNECTION_ASYNC);
+
+    // Challenge Mode (Mythic Keystone)
+    PrepareStatement(CHAR_SEL_CHALLENGE_MODE_RUNS, "SELECT id, challengeId, mapId, level, affix1, affix2, affix3, duration, completedTime, timerLevel, deaths, guildId FROM challenge_mode_run ORDER BY id", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_CHALLENGE_MODE_RUN_MEMBERS, "SELECT runId, guid, specId FROM challenge_mode_run_member", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_INS_CHALLENGE_MODE_RUN, "INSERT INTO challenge_mode_run (id, challengeId, mapId, level, affix1, affix2, affix3, duration, completedTime, timerLevel, deaths, guildId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_CHALLENGE_MODE_RUN_MEMBER, "INSERT INTO challenge_mode_run_member (runId, guid, specId) VALUES (?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_CHALLENGE_KEYS, "SELECT guid, challengeId, level, affix1, affix2, affix3, isCharged FROM character_challenge_key", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_REP_CHARACTER_CHALLENGE_KEY, "REPLACE INTO character_challenge_key (guid, challengeId, level, affix1, affix2, affix3, isCharged) VALUES (?, ?, ?, ?, ?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_CHARACTER_CHALLENGE_KEY, "DELETE FROM character_challenge_key WHERE guid = ?", CONNECTION_ASYNC);
 }
 
 CharacterDatabaseConnection::CharacterDatabaseConnection(MySQLConnectionInfo& connInfo, ConnectionFlags connectionFlags) : MySQLConnection(connInfo, connectionFlags)

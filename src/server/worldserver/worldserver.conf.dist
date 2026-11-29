@@ -1394,6 +1394,20 @@ BattlePay.Enabled = 1
 BattlePay.Currency = 1
 
 #
+#   ChallengeMode.Enable
+#        Description: Enables Mythic Keystone dungeons (Mythic+): using a keystone at the Font of
+#                      Power of a Mythic dungeon, the timer, the death penalty, creature scaling by
+#                      keystone level, completed run records and the leaderboard queries.
+#                      Affixes, the end-of-run chest and the weekly chest are not implemented.
+#                      Needs gt/ChallengeModeDamage.txt and gt/ChallengeModeHealth.txt in DataDir
+#                      and a difficulty 8 row in `scenarios` for every dungeon that should be
+#                      startable. Read at startup only.
+#        Default:     0 - (Disabled, the client requests are ignored and nothing is loaded)
+#                     1 - (Enabled)
+
+ChallengeMode.Enable = 0
+
+#
 #   Movement.AntiCheat.Enable
 #        Description: Detects implausible player movement (position changes faster than the unit's
 #                      real max speed allows for the elapsed time) - a speed-hack check. Ships enabled

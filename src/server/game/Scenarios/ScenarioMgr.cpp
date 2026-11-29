@@ -68,6 +68,16 @@ InstanceScenario* ScenarioMgr::CreateInstanceScenario(InstanceMap* map, uint32 s
     return new InstanceScenario(map, &itr->second);
 }
 
+uint32 ScenarioMgr::GetInstanceScenarioId(uint32 mapId, uint8 difficulty, TeamId team) const
+{
+    auto dbDataItr = _scenarioDBData.find(std::make_pair(mapId, difficulty));
+    if (dbDataItr == _scenarioDBData.end())
+        return 0;
+
+    uint32 scenarioId = team == TEAM_HORDE ? dbDataItr->second.Scenario_H : dbDataItr->second.Scenario_A;
+    return _scenarioData.find(scenarioId) != _scenarioData.end() ? scenarioId : 0;
+}
+
 void ScenarioMgr::LoadDBData()
 {
     _scenarioDBData.clear();

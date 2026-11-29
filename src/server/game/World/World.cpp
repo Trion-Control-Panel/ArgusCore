@@ -33,6 +33,7 @@
 #include "BattlePayMgr.h"
 #include "BlackMarketMgr.h"
 #include "CalendarMgr.h"
+#include "ChallengeModeMgr.h"
 #include "ChannelMgr.h"
 #include "CharacterCache.h"
 #include "CharacterDatabaseCleaner.h"
@@ -701,6 +702,7 @@ void World::LoadConfigSettings(bool reload)
         { .Name = "Loot.EnableAELoot"sv, .DefaultValue = true, .Index = CONFIG_ENABLE_AE_LOOT },
         { .Name = "Load.Locales"sv, .DefaultValue = true, .Index = CONFIG_LOAD_LOCALES },
         { .Name = "BattlePay.Enabled"sv, .DefaultValue = true, .Index = CONFIG_BATTLEPAY_ENABLED },
+        { .Name = "ChallengeMode.Enable"sv, .DefaultValue = false, .Index = CONFIG_CHALLENGE_MODE_ENABLED },
         // Detection-only by default (Movement.AntiCheat.Action = 0 = Log) - ships active for
         // visibility into real violations without ever touching gameplay unless an operator
         // deliberately opts into Correct/Kick. See ARGUSCORE_FIXES.md.
@@ -2155,6 +2157,8 @@ bool World::SetInitialWorldSettings()
     TC_LOG_INFO("server.loading", "Loading scenarios");
     sScenarioMgr->LoadDB2Data();
     sScenarioMgr->LoadDBData();
+
+    sChallengeModeMgr->Initialize();                            // after scenarios; does nothing unless ChallengeMode.Enable is set
 
     TC_LOG_INFO("server.loading", "Loading scenario poi data");
     sScenarioMgr->LoadScenarioPOI();

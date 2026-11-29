@@ -326,6 +326,65 @@ LOCK TABLES `calendar_invites` WRITE;
 UNLOCK TABLES;
 
 --
+-- Table structure for table `challenge_mode_run`
+--
+
+DROP TABLE IF EXISTS `challenge_mode_run`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `challenge_mode_run` (
+  `id` bigint unsigned NOT NULL,
+  `challengeId` int unsigned NOT NULL DEFAULT '0' COMMENT 'MapChallengeMode.db2',
+  `mapId` int unsigned NOT NULL DEFAULT '0',
+  `level` int unsigned NOT NULL DEFAULT '0' COMMENT 'keystone level',
+  `affix1` int unsigned NOT NULL DEFAULT '0',
+  `affix2` int unsigned NOT NULL DEFAULT '0',
+  `affix3` int unsigned NOT NULL DEFAULT '0',
+  `duration` int unsigned NOT NULL DEFAULT '0' COMMENT 'milliseconds, death penalties included',
+  `completedTime` bigint NOT NULL DEFAULT '0',
+  `timerLevel` tinyint unsigned NOT NULL DEFAULT '0' COMMENT 'time limits beaten, 0 = not in time',
+  `deaths` int unsigned NOT NULL DEFAULT '0',
+  `guildId` bigint unsigned NOT NULL DEFAULT '0' COMMENT 'guild run, 0 = none',
+  PRIMARY KEY (`id`),
+  KEY `idx_challenge` (`challengeId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `challenge_mode_run`
+--
+
+LOCK TABLES `challenge_mode_run` WRITE;
+/*!40000 ALTER TABLE `challenge_mode_run` DISABLE KEYS */;
+/*!40000 ALTER TABLE `challenge_mode_run` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `challenge_mode_run_member`
+--
+
+DROP TABLE IF EXISTS `challenge_mode_run_member`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `challenge_mode_run_member` (
+  `runId` bigint unsigned NOT NULL,
+  `guid` bigint unsigned NOT NULL,
+  `specId` smallint unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`runId`,`guid`),
+  KEY `idx_guid` (`guid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `challenge_mode_run_member`
+--
+
+LOCK TABLES `challenge_mode_run_member` WRITE;
+/*!40000 ALTER TABLE `challenge_mode_run_member` DISABLE KEYS */;
+/*!40000 ALTER TABLE `challenge_mode_run_member` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `channels`
 --
 
@@ -862,6 +921,34 @@ CREATE TABLE `character_class_hall_talent` (
 LOCK TABLES `character_class_hall_talent` WRITE;
 /*!40000 ALTER TABLE `character_class_hall_talent` DISABLE KEYS */;
 /*!40000 ALTER TABLE `character_class_hall_talent` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `character_challenge_key`
+--
+
+DROP TABLE IF EXISTS `character_challenge_key`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `character_challenge_key` (
+  `guid` bigint unsigned NOT NULL,
+  `challengeId` int unsigned NOT NULL DEFAULT '0' COMMENT 'MapChallengeMode.db2',
+  `level` int unsigned NOT NULL DEFAULT '0',
+  `affix1` int unsigned NOT NULL DEFAULT '0',
+  `affix2` int unsigned NOT NULL DEFAULT '0',
+  `affix3` int unsigned NOT NULL DEFAULT '0',
+  `isCharged` tinyint unsigned NOT NULL DEFAULT '1',
+  PRIMARY KEY (`guid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `character_challenge_key`
+--
+
+LOCK TABLES `character_challenge_key` WRITE;
+/*!40000 ALTER TABLE `character_challenge_key` DISABLE KEYS */;
+/*!40000 ALTER TABLE `character_challenge_key` ENABLE KEYS */;
 UNLOCK TABLES;
 
 --

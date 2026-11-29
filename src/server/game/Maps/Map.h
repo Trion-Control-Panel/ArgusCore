@@ -60,6 +60,7 @@ class BattlegroundScript;
 class CreatureGroup;
 class GameObjectModel;
 class Group;
+class ChallengeMode;
 class InstanceLock;
 class InstanceMap;
 class InstanceScript;
@@ -1822,6 +1823,8 @@ class TC_GAME_API InstanceMap : public Map
         InstanceScenario* GetInstanceScenario() { return i_scenario.get(); }
         InstanceScenario const* GetInstanceScenario() const { return i_scenario.get(); }
         void SetInstanceScenario(InstanceScenario* scenario);
+        ChallengeMode* GetChallengeMode() const { return i_challengeMode.get(); }
+        void SetChallengeMode(std::unique_ptr<ChallengeMode> challengeMode);
         InstanceLock const* GetInstanceLock() const { return i_instanceLock; }
         void UpdateInstanceLock(UpdateBossStateSaveDataEvent const& updateSaveDataEvent);
         void UpdateInstanceLock(UpdateAdditionalSaveDataEvent const& updateSaveDataEvent);
@@ -1844,6 +1847,7 @@ class TC_GAME_API InstanceMap : public Map
         InstanceScript* i_data;
         uint32 i_script_id;
         std::unique_ptr<InstanceScenario> i_scenario;
+        std::unique_ptr<ChallengeMode> i_challengeMode;    // Mythic Keystone run, null unless one was started (ChallengeMode.Enable)
         InstanceLock* i_instanceLock;
         GroupInstanceReference i_owningGroupRef;
         Optional<uint32> i_lfgDungeonsId;

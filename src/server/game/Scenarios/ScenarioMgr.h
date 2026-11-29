@@ -111,6 +111,8 @@ public:
 
     InstanceScenario* CreateInstanceScenarioForTeam(InstanceMap* map, TeamId team) const;
     InstanceScenario* CreateInstanceScenario(InstanceMap* map, uint32 scenarioID) const;
+    // scenario registered in `scenarios` for this map and difficulty (0 if none), without creating it
+    uint32 GetInstanceScenarioId(uint32 mapId, uint8 difficulty, TeamId team) const;
 
     void LoadDBData();
     void LoadDB2Data();

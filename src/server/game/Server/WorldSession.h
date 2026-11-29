@@ -219,6 +219,15 @@ namespace WorldPackets
         class CalendarComplain;
     }
 
+    namespace ChallengeMode
+    {
+        class StartRequest;
+        class ResetChallengeMode;
+        class RequestLeaders;
+        class RequestMapStats;
+        class GetChallengeModeRewards;
+    }
+
     namespace Character
     {
         struct CharacterCreateInfo;
@@ -1823,6 +1832,14 @@ class TC_GAME_API WorldSession
         void HandleConversationLineStarted(WorldPackets::Misc::ConversationLineStarted& conversationLineStarted);
         void HandleKeyboundOverride(WorldPackets::Spells::KeyboundOverride& keyboundOverride);
         void HandleQueryCountdownTimer(WorldPackets::Misc::QueryCountdownTimer& queryCountdownTimer);
+
+        // Challenge Mode (Mythic Keystone)
+        void HandleChallengeModeStart(WorldPackets::ChallengeMode::StartRequest& startRequest);
+        void HandleResetChallengeMode(WorldPackets::ChallengeMode::ResetChallengeMode& resetChallengeMode);
+        void HandleChallengeModeRequestLeaders(WorldPackets::ChallengeMode::RequestLeaders& requestLeaders);
+        void HandleChallengeModeRequestMapStats(WorldPackets::ChallengeMode::RequestMapStats& requestMapStats);
+        void HandleGetChallengeModeRewards(WorldPackets::ChallengeMode::GetChallengeModeRewards& getChallengeModeRewards);
+        void HandleNeutralPlayerSelectFaction(WorldPackets::Misc::NeutralPlayerSelectFaction& neutralPlayerSelectFaction);
 
         // Adventure Journal
         void HandleAdventureJournalOpenQuest(WorldPackets::AdventureJournal::AdventureJournalOpenQuest& openQuest);

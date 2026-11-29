@@ -31,6 +31,8 @@ GameTable<GtArtifactLevelXPEntry>               sArtifactLevelXPGameTable;
 GameTable<GtBarberShopCostBaseEntry>            sBarberShopCostBaseGameTable;
 GameTable<GtBaseMPEntry>                        sBaseMPGameTable;
 GameTable<GtBattlePetXPEntry>                   sBattlePetXPGameTable;
+GameTable<GtChallengeModeDamageEntry>           sChallengeModeDamageGameTable;
+GameTable<GtChallengeModeHealthEntry>           sChallengeModeHealthGameTable;
 GameTable<GtCombatRatingsEntry>                 sCombatRatingsGameTable;
 GameTable<GtCombatRatingsMultByILvl>            sCombatRatingsMultByILvlGameTable;
 GameTable<GtHonorLevelEntry>                    sHonorLevelGameTable;
@@ -161,6 +163,21 @@ void LoadGameTables(std::string const& dataPath)
     }
 
     TC_LOG_INFO("server.loading", ">> Initialized {} GameTables in {} ms", gameTableCount, GetMSTimeDiffToNow(oldMSTime));
+}
+
+bool LoadChallengeModeGameTables(std::string const& dataPath)
+{
+    boost::filesystem::path gtPath(dataPath);
+    gtPath /= "gt";
+
+    std::vector<std::string> errors;
+    uint32 loaded = LoadGameTable(errors, sChallengeModeDamageGameTable, gtPath / "ChallengeModeDamage.txt");
+    loaded += LoadGameTable(errors, sChallengeModeHealthGameTable, gtPath / "ChallengeModeHealth.txt");
+
+    for (std::string const& error : errors)
+        TC_LOG_ERROR("server.loading", "{}", error);
+
+    return loaded == 2;
 }
 
 template<class T>

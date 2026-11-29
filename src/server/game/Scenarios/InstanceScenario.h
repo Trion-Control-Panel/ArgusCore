@@ -29,6 +29,8 @@ class TC_GAME_API InstanceScenario : public Scenario
 
         void LoadInstanceData();
 
+        void CompleteScenario() override;
+
     protected:
         std::string GetOwnerInfo() const override;
         void SendPacket(WorldPacket const* data) const override;

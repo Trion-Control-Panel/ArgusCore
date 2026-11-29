@@ -24,6 +24,7 @@
 #include "BattlegroundScore.h"
 #include "BattlePetMgr.h"
 #include "CellImpl.h"
+#include "ChallengeMode.h"
 #include "CharacterCache.h"
 #include "CharmInfo.h"
 #include "ChatPackets.h"
@@ -10016,6 +10017,11 @@ void Unit::setDeathState(DeathState s)
         // players in instance don't have ZoneScript, but they have InstanceScript
         if (ZoneScript* zoneScript = GetZoneScript() ? GetZoneScript() : GetInstanceScript())
             zoneScript->OnUnitDeath(this);
+
+        if (Player* player = ToPlayer())
+            if (InstanceMap* instanceMap = GetMap()->ToInstanceMap())
+                if (ChallengeMode* challengeMode = instanceMap->GetChallengeMode())
+                    challengeMode->OnPlayerDeath(player);
     }
     else if (s == JUST_RESPAWNED)
         RemoveUnitFlag(UNIT_FLAG_SKINNABLE); // clear skinnable for creature and player (at battleground)
@@ -12105,8 +12111,8 @@ bool IsKillUnsafeForCurrentThread(Map const* map, Unit const* attacker, Unit con
             }
         }
 
-        // Generate loot before updating looter
-        if (creature)
+        // Generate loot before updating looter (none during a Mythic Keystone run)
+        if (creature && !ChallengeMode::IsLootSuppressedFor(creature))
         {
             DungeonEncounterEntry const* dungeonEncounter = nullptr;
             if (InstanceScript const* instance = creature->GetInstanceScript())

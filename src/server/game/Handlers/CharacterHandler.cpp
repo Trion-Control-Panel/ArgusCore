@@ -24,6 +24,7 @@
 #include "Battleground.h"
 #include "BattlegroundPackets.h"
 #include "CalendarMgr.h"
+#include "ChallengeModeMgr.h"
 #include "CharacterCache.h"
 #include "CharacterPackets.h"
 #include "Chat.h"
@@ -1460,6 +1461,8 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder const& holder)
 
     // Handle Login-Achievements (should be handled after loading)
     _player->UpdateCriteria(CriteriaType::Login, 1);
+
+    sChallengeModeMgr->OnPlayerLogin(pCurrChar);
 
     sScriptMgr->OnPlayerLogin(pCurrChar, firstLogin);
 
