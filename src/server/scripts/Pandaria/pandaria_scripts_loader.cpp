@@ -72,6 +72,13 @@ void AddSC_boss_meljarak();
 void AddSC_boss_unsok();
 void AddSC_boss_shekzeer();
 void AddSC_heart_of_fear();
+// Terrace of Endless Spring
+void AddSC_instance_terrace_of_endless_spring();
+void AddSC_boss_protectors_of_the_endless();
+void AddSC_boss_tsulong();
+void AddSC_boss_lei_shi();
+void AddSC_boss_sha_of_fear();
+void AddSC_terrace_of_endless_spring();
 
 // The name of this function should match:
 // void Add${NameOfDirectory}Scripts()
@@ -133,4 +140,11 @@ void AddPandariaScripts()
     AddSC_boss_unsok();
     AddSC_boss_shekzeer();
     AddSC_heart_of_fear();
+    // Terrace of Endless Spring
+    AddSC_instance_terrace_of_endless_spring();
+    AddSC_boss_protectors_of_the_endless();
+    AddSC_boss_tsulong();
+    AddSC_boss_lei_shi();
+    AddSC_boss_sha_of_fear();
+    AddSC_terrace_of_endless_spring();
 }
