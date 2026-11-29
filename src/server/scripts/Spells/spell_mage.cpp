@@ -56,12 +56,14 @@ enum MageSpells
     SPELL_MAGE_BLAZING_SOUL                      = 235365,
     SPELL_MAGE_BLINK                             = 1953,
     SPELL_MAGE_BLIZZARD_DAMAGE                   = 190357,
-    SPELL_MAGE_BLIZZARD_SLOW                     = 12486,
+    SPELL_MAGE_BLIZZARD_RANK_2                   = 236662,
     SPELL_MAGE_BRAIN_FREEZE                      = 190447,
     SPELL_MAGE_BRAIN_FREEZE_AURA                 = 190446,
+    SPELL_MAGE_BRAIN_FREEZE_RANK_2               = 231584,
     SPELL_MAGE_CAUTERIZE_DOT                     = 87023,
     SPELL_MAGE_CAUTERIZED                        = 87024,
     SPELL_MAGE_CHILLED                           = 205708,
+    SPELL_MAGE_CINDERSTORM                       = 198929,
     SPELL_MAGE_COMBUSTION                        = 190319,
     SPELL_MAGE_COMET_STORM_DAMAGE                = 153596,
     SPELL_MAGE_COMET_STORM_VISUAL                = 228601,
@@ -69,6 +71,7 @@ enum MageSpells
     SPELL_MAGE_CONE_OF_COLD_SLOW                 = 212792,
     SPELL_MAGE_CONJURE_REFRESHMENT               = 116136,
     SPELL_MAGE_CONJURE_REFRESHMENT_TABLE         = 167145,
+    SPELL_MAGE_CONTROLLED_BURN                   = 205033,
     SPELL_MAGE_DISPLACEMENT_BEACON               = 212799,
     SPELL_MAGE_DRAGONHAWK_FORM                   = 32818,
     SPELL_MAGE_DRAGONS_BREATH                    = 31661,
@@ -77,6 +80,7 @@ enum MageSpells
     SPELL_MAGE_EROSION_AURASTATE                 = 210134,
     SPELL_MAGE_FINGERS_OF_FROST                  = 44544,
     SPELL_MAGE_FIRE_BLAST                        = 108853,
+    SPELL_MAGE_FIRE_BLAST_RANK_2                 = 231568,
     SPELL_MAGE_FIREBALL                          = 133,
     SPELL_MAGE_FIRESTARTER                       = 205026,
     SPELL_MAGE_FLAME_PATCH_AREATRIGGER           = 205470,
@@ -87,6 +91,7 @@ enum MageSpells
     SPELL_MAGE_FROST_BOMB_AURA                    = 112948,
     SPELL_MAGE_FROST_BOMB_TRIGGERED               = 113092,
     SPELL_MAGE_FROST_NOVA                        = 122,
+    SPELL_MAGE_FROZEN_ORB                        = 84714,
     SPELL_MAGE_GIRAFFE_FORM                      = 32816,
     SPELL_MAGE_GLACIAL_INSULATION                = 235297,
     SPELL_MAGE_HEATING_UP                        = 48107,
@@ -99,11 +104,13 @@ enum MageSpells
     SPELL_MAGE_ICE_NOVA                          = 157997,
     SPELL_MAGE_IGNITE                            = 12654,
     SPELL_MAGE_JOUSTER                           = 214626,
+    SPELL_MAGE_JOUSTER_BUFF                      = 195391,
     SPELL_MAGE_FINGERS_OF_FROST_VISUAL_UI        = 126084,
     SPELL_MAGE_INCANTERS_FLOW                    = 116267,
     SPELL_MAGE_PHOENIX_FLAMES                    = 194466,
     SPELL_MAGE_PYROBLAST                         = 11366,
     SPELL_MAGE_PYROBLAST_CLEARCASTING_DRIVER     = 44448,
+    SPELL_MAGE_PYROMANIAC                        = 205020,
     SPELL_MAGE_SCORCH                            = 2948,
     SPELL_MAGE_LIVING_BOMB_EXPLOSION             = 44461,
     SPELL_MAGE_LIVING_BOMB_PERIODIC              = 217694,
@@ -114,10 +121,11 @@ enum MageSpells
     SPELL_MAGE_RAY_OF_FROST                      = 205021,
     SPELL_MAGE_RAY_OF_FROST_BONUS                = 208141,
     SPELL_MAGE_RAY_OF_FROST_BUFF                 = 208166,
-    SPELL_MAGE_REVERBERATE                       = 281482,
+    SPELL_MAGE_RESONANCE                         = 205028,
     SPELL_MAGE_RING_OF_FROST_DUMMY               = 91264,
     SPELL_MAGE_RING_OF_FROST_FREEZE              = 82691,
     SPELL_MAGE_RING_OF_FROST_SUMMON              = 113724,
+    SPELL_MAGE_RUNE_OF_POWER_AURA                = 116014,
     SPELL_MAGE_SERPENT_FORM                      = 32817,
     SPELL_MAGE_SHEEP_FORM                        = 32820,
     SPELL_MAGE_SHIMMER                           = 212653,
@@ -141,7 +149,9 @@ enum MageSpells
     SPELL_MAGE_METEOR_TIMER                      = 177345,
     SPELL_MAGE_METEOR_VISUAL                     = 174556,
     SPELL_MAGE_METEOR_BURN                       = 155158,
+    SPELL_MAGE_TOUCH_OF_THE_MAGI                 = 210725,
     SPELL_MAGE_TOUCH_OF_THE_MAGI_EXPLODE         = 210833,
+    SPELL_MAGE_WATER_JET                         = 135029,
     SPELL_MAGE_WINTERS_CHILL                     = 228358
 };
 
@@ -151,6 +161,17 @@ enum MageSpells
 // all. All four referenced ids (110909, 127140, 342246, 342247) are confirmed completely absent
 // from this build (no Spell record at all, local dump or live wago.tools query) - same pattern
 // as DK's Death Siphon, also removed in 7.0.3. Neither class was ever bound in the DB.
+
+// Absorb amount shared by the three spec barriers. Their tooltips all read
+// "$m1 + $SP * coefficient * (1 + $@versadmg)": 7 for Prismatic Barrier and Blazing Barrier, 10 for Ice Barrier.
+static int32 CalculateMageBarrierAmount(Unit const* caster, SpellInfo const* spellInfo, float coefficient)
+{
+    int32 amount = int32(coefficient * caster->SpellBaseHealingBonusDone(spellInfo->GetSchoolMask()));
+    if (Player const* player = caster->ToPlayer())
+        AddPct(amount, player->GetRatingBonusValue(CR_VERSATILITY_DAMAGE_DONE) + player->GetTotalAuraModifier(SPELL_AURA_MOD_VERSATILITY));
+
+    return amount;
+}
 
 // 30451 - Arcane Blast
 // Consumes a Presence of Mind charge on cast (2 charges granted, makes Arcane Blast instant and
@@ -194,7 +215,7 @@ class spell_mage_arcane_barrier : public AuraScript
     {
         canBeRecalculated = false;
         if (Unit* caster = GetCaster())
-            amount += int32(7.0f * caster->SpellBaseHealingBonusDone(GetSpellInfo()->GetSchoolMask()));
+            amount += CalculateMageBarrierAmount(caster, GetSpellInfo(), 7.0f);
     }
 
     void Register() override
@@ -205,11 +226,13 @@ class spell_mage_arcane_barrier : public AuraScript
 
 // 44425 - Arcane Barrage
 // Rank 3 mana-refund removed: confirmed Shadowlands 9.0.2 content, didn't exist in Legion 7.3.5.
+// In 7.3.5 EFFECT_1 (the "$s2% damage to the additional targets" value) is a SPELL_EFFECT_DUMMY without implicit
+// targets, so it never gets a launch target: the primary target is the explicit target of the cast.
 class spell_mage_arcane_barrage : public SpellScript
 {
     bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+        return ValidateSpellInfo({ SPELL_MAGE_RESONANCE }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
     }
 
     void ConsumeArcaneCharges()
@@ -222,23 +245,22 @@ class spell_mage_arcane_barrage : public SpellScript
 
     void HandleEffectHitTarget(SpellEffIndex /*effIndex*/)
     {
-        if (GetHitUnit()->GetGUID() != _primaryTarget)
-            SetHitDamage(CalculatePct(GetHitDamage(), GetEffectInfo(EFFECT_1).CalcValue(GetCaster())));
-    }
+        int32 damage = GetHitDamage();
+        if (GetHitUnit() != GetExplTargetUnit())
+            damage = CalculatePct(damage, GetEffectInfo(EFFECT_1).CalcValue(GetCaster()));
 
-    void MarkPrimaryTarget(SpellEffIndex /*effIndex*/)
-    {
-        _primaryTarget = GetHitUnit()->GetGUID();
+        // Resonance: increased damage per target hit
+        if (AuraEffect const* resonance = GetCaster()->GetAuraEffect(SPELL_MAGE_RESONANCE, EFFECT_0))
+            AddPct(damage, resonance->GetAmount() * int32(GetUnitTargetCountForEffect(EFFECT_0)));
+
+        SetHitDamage(damage);
     }
 
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_mage_arcane_barrage::HandleEffectHitTarget, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
-        OnEffectLaunchTarget += SpellEffectFn(spell_mage_arcane_barrage::MarkPrimaryTarget, EFFECT_1, SPELL_EFFECT_DUMMY);
         AfterCast += SpellCastFn(spell_mage_arcane_barrage::ConsumeArcaneCharges);
     }
-
-    ObjectGuid _primaryTarget;
 };
 
 // 235711 - Chrono Shift
@@ -280,7 +302,7 @@ class spell_mage_arcane_explosion : public SpellScript
 {
     // real Arcane Explosion (1449) only has 2 effects (EFFECT_0 SCHOOL_DAMAGE, EFFECT_1 ENERGIZE)
     // - Validate() was checking the wrong index for SCHOOL_DAMAGE, and Reverberate
-    // (SPELL_MAGE_REVERBERATE, 281482) is confirmed absent from this build's Spell.db2 under any
+    // (281482) is confirmed absent from this build's Spell.db2 under any
     // id or name - a Dragonflight Arcane Mage talent, not Legion content. Removed the whole
     // HandleReverberate proc-chance branch; the real baseline "3+ targets + Arcane Mage talent"
     // energize gate (CheckRequiredAuraForBaselineEnergize) is genuine and kept, rebound to EFFECT_1.
@@ -291,9 +313,11 @@ class spell_mage_arcane_explosion : public SpellScript
             && spellInfo->GetEffect(EFFECT_0).IsEffect(SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 
+    // "Generates 1 Arcane Charge if any targets are hit": the targets that count are those of the damage effect,
+    // the energize effect itself always targets the caster.
     void CheckRequiredAuraForBaselineEnergize(SpellEffIndex effIndex)
     {
-        if (!GetUnitTargetCountForEffect(EFFECT_1) || !GetCaster()->HasAura(SPELL_MAGE_ARCANE_MAGE))
+        if (!GetUnitTargetCountForEffect(EFFECT_0) || !GetCaster()->HasAura(SPELL_MAGE_ARCANE_MAGE))
             PreventHitDefaultEffect(effIndex);
     }
 
@@ -455,14 +479,18 @@ class spell_mage_blazing_barrier : public AuraScript
     {
         canBeRecalculated = false;
         if (Unit* caster = GetCaster())
-            amount = int32(caster->SpellBaseHealingBonusDone(GetSpellInfo()->GetSchoolMask()) * 7.0f);
+            amount = CalculateMageBarrierAmount(caster, GetSpellInfo(), 7.0f);
     }
 
     void HandleProc(AuraEffect* /*aurEff*/, ProcEventInfo& eventInfo)
     {
         PreventDefaultAction();
-        Unit* caster = eventInfo.GetDamageInfo()->GetVictim();
-        Unit* target = eventInfo.GetDamageInfo()->GetAttacker();
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo)
+            return;
+
+        Unit* caster = damageInfo->GetVictim();
+        Unit* target = damageInfo->GetAttacker();
 
         if (caster && target)
             caster->CastSpell(target, SPELL_MAGE_BLAZING_BARRIER_TRIGGER, true);
@@ -499,7 +527,7 @@ class spell_mage_blazing_soul : public AuraScript
         if (AuraEffect* barrier = caster->GetAuraEffect(SPELL_MAGE_BLAZING_BARRIER, EFFECT_0))
         {
             int32 bonus = int32(eventInfo.GetDamageInfo()->GetDamage()) * aurEff->GetAmount() / 100;
-            int32 maxAmount = int32(barrier->GetBaseAmount() + caster->SpellBaseHealingBonusDone(barrier->GetSpellInfo()->GetSchoolMask()) * 7.0f);
+            int32 maxAmount = barrier->GetBaseAmount() + CalculateMageBarrierAmount(caster, barrier->GetSpellInfo(), 7.0f);
             barrier->ChangeAmount(std::min(barrier->GetAmount() + bonus, maxAmount));
         }
     }
@@ -536,16 +564,22 @@ private:
 };
 
 // 190357 - Blizzard (Damage)
+// The slow named by the Blizzard tooltip is Chilled (205708), not the old 12486.
 class spell_mage_blizzard_damage : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_BLIZZARD_SLOW });
+        return ValidateSpellInfo({ SPELL_MAGE_CHILLED, SPELL_MAGE_FROZEN_ORB }) && ValidateSpellEffect({ { SPELL_MAGE_BLIZZARD_RANK_2, EFFECT_0 } });
     }
 
     void HandleSlow(SpellEffIndex /*effIndex*/)
     {
-        GetCaster()->CastSpell(GetHitUnit(), SPELL_MAGE_BLIZZARD_SLOW, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
+        Unit* caster = GetCaster();
+        caster->CastSpell(GetHitUnit(), SPELL_MAGE_CHILLED, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
+
+        // Blizzard (Rank 2): each time Blizzard deals damage, the cooldown of Frozen Orb is reduced by ${$s1/100} sec
+        if (AuraEffect const* rank2 = caster->GetAuraEffect(SPELL_MAGE_BLIZZARD_RANK_2, EFFECT_0))
+            caster->GetSpellHistory()->ModifyCooldown(SPELL_MAGE_FROZEN_ORB, -Milliseconds(rank2->GetAmount() * 10));
     }
 
     void Register() override
@@ -573,10 +607,10 @@ class spell_mage_burning_determination : public AuraScript
 };
 
 // 190447 - Brain Freeze
-// Frostbolt has a chance to grant Brain Freeze, making the caster's next Ice Lance guaranteed
-// to crit; consumption (and the free/instant cast itself) is handled on the Ice Lance side.
-// Modeled directly on spell_mage_fingers_of_frost below, which procs off the same Frostbolt
-// SpellFamily classmask bit.
+// "Frostbolt has a $m1% chance to empower your next Flurry to be instant cast and deal $190446s2% increased
+// damage": the buff (190446) is a pair of spell mods on Flurry, so the instant cast, the damage bonus and its
+// consumption are data driven. Ice Lance has nothing to do with it in 7.3.5. The Winter's Chill half (rank 2,
+// 231584) is in spell_mage_flurry. Procs from the Frostbolt damage spell, matched by id (see spell_proc).
 class spell_mage_brain_freeze : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -586,8 +620,8 @@ class spell_mage_brain_freeze : public AuraScript
 
     bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
-        return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->IsAffected(SPELLFAMILY_MAGE, flag128(0, 0x2000000, 0, 0))
-            && roll_chance_i(aurEff->GetAmount());
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && spellInfo->Id == SPELL_MAGE_FROSTBOLT_TRIGGER && roll_chance_i(aurEff->GetAmount());
     }
 
     void Trigger(AuraEffect* aurEff, ProcEventInfo& eventInfo)
@@ -697,6 +731,9 @@ class spell_mage_frozen_veins : public AuraScript
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
     {
+        // the effect has no trigger spell, the default handler would only log about it
+        PreventDefaultAction();
+
         Unit* caster = GetCaster();
         if (!caster)
             return;
@@ -768,12 +805,15 @@ private:
 };
 
 // 190319 - Combustion
-// Doubles the caster's current spell critical strike rating for the aura's duration.
-// NOTE: Legion's Combustion is also documented as refreshing its remaining duration by 1 sec
-// per critical strike landed while active; that refresh behavior is intentionally NOT
-// implemented here pending verification of the exact Legion 7.3.5 mechanic/values.
+// "...granting you Mastery equal to $s3% your Critical Strike stat": EFFECT_1 is the mastery rating aura and
+// EFFECT_2 carries the percentage (50), so the bonus is half of the critical strike rating, not all of it.
 class spell_mage_combustion : public AuraScript
 {
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
+    }
+
     void CalcAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
     {
         canBeRecalculated = false;
@@ -782,7 +822,8 @@ class spell_mage_combustion : public AuraScript
         if (!caster)
             return;
 
-        amount += int32(caster->GetUInt32Value(PLAYER_FIELD_COMBAT_RATING_1 + AsUnderlyingType(CR_CRIT_SPELL)));
+        int32 critRating = int32(caster->GetUInt32Value(PLAYER_FIELD_COMBAT_RATING_1 + AsUnderlyingType(CR_CRIT_SPELL)));
+        amount += CalculatePct(critRating, GetEffectInfo(EFFECT_2).CalcValue(caster));
     }
 
     void Register() override
@@ -896,6 +937,9 @@ class spell_mage_displacement : public SpellScript
         {
             caster->NearTeleportTo(beacon->GetPosition());
             caster->RemoveAura(SPELL_MAGE_DISPLACEMENT_BEACON);
+
+            // "...and resets the cooldown on Blink"
+            caster->GetSpellHistory()->ResetCooldown(SPELL_MAGE_BLINK, true);
         }
     }
 
@@ -905,39 +949,59 @@ class spell_mage_displacement : public SpellScript
     }
 };
 
+// Grants one charge of Fingers of Frost (44544); the second aura only drives the UI for the second charge.
+static void GrantFingersOfFrost(Unit* mage)
+{
+    if (mage->HasAura(SPELL_MAGE_FINGERS_OF_FROST))
+        mage->CastSpell(mage, SPELL_MAGE_FINGERS_OF_FROST_VISUAL_UI, true);
+
+    mage->CastSpell(mage, SPELL_MAGE_FINGERS_OF_FROST, true);
+}
+
 // 112965 - Fingers of Frost
-// (Stale "383395 - Feel the Burn" header line removed - that id is confirmed absent from this
-// build and isn't referenced anywhere in this class.)
+// "Frostbolt and Frozen Orb damage have a $s1% chance to grant a charge of Fingers of Frost." Both sources are
+// matched by the id of their damage spell (228597 / 84721): the family flags this script used to test are not
+// the 7.3.5 ones, so it never procced. EFFECT_1 has no chance of its own in this build (base points 0), the
+// tooltip uses $s1 for both. Frozen Touch raises $s1 through its own spell mod.
+// Water Jet (135029): the owner's Frostbolts that hit a target being blasted by the Water Elemental always grant
+// a charge.
 class spell_mage_fingers_of_frost : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_FINGERS_OF_FROST });
+        return ValidateSpellInfo({ SPELL_MAGE_FINGERS_OF_FROST, SPELL_MAGE_FINGERS_OF_FROST_VISUAL_UI, SPELL_MAGE_WATER_JET });
     }
 
-    bool CheckFrostboltProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
-        return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->IsAffected(SPELLFAMILY_MAGE, flag128(0, 0x2000000, 0, 0))
-            && roll_chance_i(aurEff->GetAmount());
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (!spellInfo)
+            return false;
+
+        switch (spellInfo->Id)
+        {
+            case SPELL_MAGE_FROSTBOLT_TRIGGER:
+                if (Unit const* victim = eventInfo.GetActionTarget())
+                    if (Guardian const* pet = GetTarget()->GetGuardianPet())
+                        if (victim->HasAura(SPELL_MAGE_WATER_JET, pet->GetGUID()))
+                            return true;
+                [[fallthrough]];
+            case SPELL_MAGE_FROZEN_ORB_DAMAGE:
+                return roll_chance_i(aurEff->GetAmount());
+            default:
+                return false;
+        }
     }
 
-    bool CheckFrozenOrbProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    void Trigger(AuraEffect* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
     {
-        return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->IsAffected(SPELLFAMILY_MAGE, flag128(0, 0, 0x80, 0))
-            && roll_chance_i(aurEff->GetAmount());
-    }
-
-    void Trigger(AuraEffect* aurEff, ProcEventInfo& eventInfo)
-    {
-        eventInfo.GetActor()->CastSpell(GetTarget(), SPELL_MAGE_FINGERS_OF_FROST, aurEff);
+        GrantFingersOfFrost(GetTarget());
     }
 
     void Register() override
     {
-        DoCheckEffectProc += AuraCheckEffectProcFn(spell_mage_fingers_of_frost::CheckFrostboltProc, EFFECT_0, SPELL_AURA_DUMMY);
-        DoCheckEffectProc += AuraCheckEffectProcFn(spell_mage_fingers_of_frost::CheckFrozenOrbProc, EFFECT_1, SPELL_AURA_DUMMY);
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_mage_fingers_of_frost::CheckProc, EFFECT_0, SPELL_AURA_DUMMY);
         AfterEffectProc += AuraEffectProcFn(spell_mage_fingers_of_frost::Trigger, EFFECT_0, SPELL_AURA_DUMMY);
-        AfterEffectProc += AuraEffectProcFn(spell_mage_fingers_of_frost::Trigger, EFFECT_1, SPELL_AURA_DUMMY);
     }
 };
 
@@ -963,34 +1027,25 @@ class spell_mage_firestarter : public SpellScript
     }
 };
 
-// 12654 - Ignite (rebound from a stale/absent "321712 - Pyroblast" reference; Pyroblast has no
-// periodic damage effect, Ignite matches this class's EFFECT_ALL/SPELL_AURA_PERIODIC_DAMAGE hook)
-class spell_mage_firestarter_dots : public AuraScript
+// spell_mage_firestarter_dots removed: Firestarter (205026) reads "Your Fireball and Pyroblast spells always deal
+// a critical strike when the target is above $s1% health". The class came from a later expansion where Pyroblast
+// has a periodic effect (321712, absent from 7.3.5) and had been rebound to Ignite (12654), which the talent does
+// not cover.
+
+// 108853 - Fire Blast
+// "Always deals a critical strike" is Fire Blast (Rank 2, 231568), not the base spell: without the rank Fire
+// Blast crits normally.
+class spell_mage_fire_blast : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_FIRESTARTER });
+        return ValidateSpellInfo({ SPELL_MAGE_FIRE_BLAST_RANK_2 });
     }
 
-    void CalcCritChance(AuraEffect const* /*aurEff*/, Unit const* victim, float& critChance)
-    {
-        if (AuraEffect const* aurEff = GetCaster()->GetAuraEffect(SPELL_MAGE_FIRESTARTER, EFFECT_0))
-            if (victim->GetHealthPct() >= aurEff->GetAmount())
-                critChance = 100.0f;
-    }
-
-    void Register() override
-    {
-        DoEffectCalcCritChance += AuraEffectCalcCritChanceFn(spell_mage_firestarter_dots::CalcCritChance, EFFECT_ALL, SPELL_AURA_PERIODIC_DAMAGE);
-    }
-};
-
-// 108853 - Fire Blast
-class spell_mage_fire_blast : public SpellScript
-{
     void CalcCritChance(Unit const* /*victim*/, float& critChance)
     {
-        critChance = 100.0f;
+        if (GetCaster()->HasAura(SPELL_MAGE_FIRE_BLAST_RANK_2))
+            critChance = 100.0f;
     }
 
     void Register() override
@@ -1121,22 +1176,27 @@ private:
 };
 
 // 44614 - Flurry
+// "While Brain Freeze is active, Flurry applies Winter's Chill" - and only with Brain Freeze (Rank 2, 231584).
+// Brain Freeze is a charge of spell mods consumed by this very cast, so its presence is sampled before the cast
+// and carried to the later volleys.
 class spell_mage_flurry : public SpellScript
 {
     class FlurryEvent : public BasicEvent
     {
     public:
-        FlurryEvent(Unit* caster, ObjectGuid const& target, ObjectGuid const& originalCastId, int32 count)
-            : _caster(caster), _target(target), _originalCastId(originalCastId), _count(count) { }
+        FlurryEvent(Unit* caster, ObjectGuid const& target, ObjectGuid const& originalCastId, int32 count, bool wintersChill)
+            : _caster(caster), _target(target), _originalCastId(originalCastId), _count(count), _wintersChill(wintersChill) { }
 
         bool Execute(uint64 time, uint32 /*diff*/) override
         {
             Unit* target = ObjectAccessor::GetUnit(*_caster, _target);
 
-            if (!target)
+            if (!target || _count <= 0)
                 return true;
 
             _caster->CastSpell(target, SPELL_MAGE_FLURRY_DAMAGE, CastSpellExtraArgs(TRIGGERED_IGNORE_CAST_IN_PROGRESS).SetOriginalCastId(_originalCastId));
+            if (_wintersChill)
+                _caster->CastSpell(target, SPELL_MAGE_WINTERS_CHILL, true);
 
             if (!--_count)
                 return true;
@@ -1150,42 +1210,44 @@ class spell_mage_flurry : public SpellScript
         ObjectGuid _target;
         ObjectGuid _originalCastId;
         int32 _count;
+        bool _wintersChill;
     };
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_FLURRY_DAMAGE });
+        return ValidateSpellInfo({ SPELL_MAGE_FLURRY_DAMAGE, SPELL_MAGE_WINTERS_CHILL, SPELL_MAGE_BRAIN_FREEZE_AURA, SPELL_MAGE_BRAIN_FREEZE_RANK_2 });
+    }
+
+    void CheckBrainFreeze()
+    {
+        Unit* caster = GetCaster();
+        _wintersChill = caster->HasAura(SPELL_MAGE_BRAIN_FREEZE_AURA) && caster->HasAura(SPELL_MAGE_BRAIN_FREEZE_RANK_2);
     }
 
     void EffectHit(SpellEffIndex /*effIndex*/) const
     {
-        GetCaster()->m_Events.AddEventAtOffset(new FlurryEvent(GetCaster(), GetHitUnit()->GetGUID(), GetSpell()->m_castId, GetEffectValue() - 1), randtime(300ms, 400ms));
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+
+        if (_wintersChill)
+            caster->CastSpell(target, SPELL_MAGE_WINTERS_CHILL, true);
+
+        if (GetEffectValue() > 1)
+            caster->m_Events.AddEventAtOffset(new FlurryEvent(caster, target->GetGUID(), GetSpell()->m_castId, GetEffectValue() - 1, _wintersChill),
+                randtime(300ms, 400ms));
     }
 
     void Register() override
     {
+        BeforeCast += SpellCastFn(spell_mage_flurry::CheckBrainFreeze);
         OnEffectHitTarget += SpellEffectFn(spell_mage_flurry::EffectHit, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
+
+    bool _wintersChill = false;
 };
 
-// 228354 - Flurry (damage)
-class spell_mage_flurry_damage : public SpellScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_MAGE_WINTERS_CHILL });
-    }
-
-    void HandleDamage(SpellEffIndex /*effIndex*/) const
-    {
-        GetCaster()->CastSpell(GetHitUnit(), SPELL_MAGE_WINTERS_CHILL, true);
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_mage_flurry_damage::HandleDamage, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
-    }
-};
+// spell_mage_flurry_damage (228354) removed: it applied Winter's Chill on every Flurry hit, with or without Brain
+// Freeze. The debuff is now applied by spell_mage_flurry above.
 
 // 116 - Frostbolt
 class spell_mage_frostbolt : public SpellScript
@@ -1207,9 +1269,86 @@ class spell_mage_frostbolt : public SpellScript
     }
 };
 
+// 84714 - Frozen Orb
+// AreaTrigger Create Properties - 8661
+// The orb itself: travels up to $s1 yards forward and pulses its damage spell (84721) twice a second ("up to
+// ${20*$84721s2} damage" over its 10 sec). "Grants 1 charge of Fingers of Frost when it first damages an enemy",
+// after which it slows down. The travel times (40 yards in 4 sec, 8 sec once it has found a target) are those
+// both reference cores use.
+struct at_mage_frozen_orb : AreaTriggerAI
+{
+    at_mage_frozen_orb(AreaTrigger* areatrigger) : AreaTriggerAI(areatrigger), _tickTimer(TICK_PERIOD), _firstDamageDone(false) { }
+
+    static constexpr Milliseconds TICK_PERIOD = Milliseconds(500);
+
+    void OnInitialize() override
+    {
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(at->GetSpellId(), DIFFICULTY_NONE);
+        Unit* caster = at->GetCaster();
+        if (!spellInfo || !caster)
+            return;
+
+        float distance = float(spellInfo->GetEffect(EFFECT_0).CalcValue(caster));
+        if (distance <= 0.0f)
+            return;
+
+        Position destination = at->GetPosition();
+        at->MovePositionToFirstCollision(destination, distance, 0.0f);
+        _destination = destination;
+        MoveToDestination(distance / 4.0f);
+    }
+
+    void OnUpdate(uint32 diff) override
+    {
+        _tickTimer -= Milliseconds(diff);
+
+        while (_tickTimer <= 0s)
+        {
+            _tickTimer += TICK_PERIOD;
+
+            Unit* caster = at->GetCaster();
+            if (!caster)
+                return;
+
+            if (!_firstDamageDone)
+            {
+                for (ObjectGuid const& guid : at->GetInsideUnits())
+                {
+                    Unit* unit = ObjectAccessor::GetUnit(*caster, guid);
+                    if (!unit || !caster->IsValidAttackTarget(unit))
+                        continue;
+
+                    _firstDamageDone = true;
+                    GrantFingersOfFrost(caster);
+                    if (_destination)
+                        MoveToDestination(at->GetExactDist(*_destination) / 8.0f);
+                    break;
+                }
+            }
+
+            caster->CastSpell(at->GetPosition(), SPELL_MAGE_FROZEN_ORB_DAMAGE, true);
+        }
+    }
+
+private:
+    void MoveToDestination(float speed)
+    {
+        if (!_destination || speed <= 0.0f || at->GetExactDist(*_destination) < 1.0f)
+            return;
+
+        std::vector<G3D::Vector3> path;
+        path.emplace_back(at->GetPositionX(), at->GetPositionY(), at->GetPositionZ());
+        path.emplace_back(_destination->GetPositionX(), _destination->GetPositionY(), _destination->GetPositionZ());
+        at->InitSplines(path, speed);
+    }
+
+    Milliseconds _tickTimer;
+    bool _firstDamageDone;
+    Optional<Position> _destination;
+};
+
 // 84721 - Frozen Orb (damage)
-// Fingers of Frost's own proc gate already independently detects Frozen Orb hits via
-// SPELLFAMILY flags (see spell_mage_fingers_of_frost::CheckFrozenOrbProc), so this only needs to
+// Fingers of Frost's own proc (spell_mage_fingers_of_frost) matches this spell by id, so this only needs to
 // apply the Chilled slow - no explicit Fingers of Frost cast needed here.
 class spell_mage_frozen_orb : public SpellScript
 {
@@ -1328,29 +1467,8 @@ struct at_mage_meteor_burn : AreaTriggerAI
     }
 };
 
-// 386737 - Hyper Impact
-// NOTE: 386737 is confirmed completely absent from this build (no Spell record at all, local
-// dump or live wago.tools query) and this class has never been bound in the DB either - currently
-// fully inert either way. Left unresolved rather than guess a replacement id without a confirmed
-// real-data match (unlike Starfall/Alter Time/Cobra Sting etc. this session, no corroborating
-// patch-history or name-search evidence was found to identify what the real id should be).
-class spell_mage_hyper_impact : public AuraScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_MAGE_SUPERNOVA });
-    }
-
-    void HandleProc(AuraEffect* /*aurEff*/, ProcEventInfo& eventInfo)
-    {
-        eventInfo.GetActor()->CastSpell(eventInfo.GetActionTarget(), SPELL_MAGE_SUPERNOVA, true);
-    }
-
-    void Register() override
-    {
-        OnEffectProc += AuraEffectProcFn(spell_mage_hyper_impact::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
-    }
-};
+// spell_mage_hyper_impact (386737) removed: the spell does not exist in 7.3.5 (a later expansion's talent) and the
+// class was never bound.
 
 // 45438 - Ice Block: applies Hypothermia on activation (long-standing anti-spam debuff,
 // relevant since Cold Snap above can reset Ice Block's cooldown), and converts into Ice
@@ -1386,26 +1504,28 @@ class spell_mage_ice_block : public AuraScript
 // 11426 - Ice Barrier
 class spell_mage_ice_barrier : public AuraScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo
-        ({
-            SPELL_MAGE_CHILLED
-        });
+        return ValidateSpellInfo({ SPELL_MAGE_CHILLED }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
     }
 
+    // "absorbing ${$m1+$SPFR*10*$m2*(1+$@versadmg)} damage" ($m1 = 0, $m2 = 1). A percentage of maximum health is
+    // how a later expansion sizes this shield, it is not the 7.3.5 formula.
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated) const
     {
         canBeRecalculated = false;
-        amount = CalculatePct(GetUnitOwner()->GetMaxHealth(), GetEffectInfo(EFFECT_1).CalcValue());
-        if (Player const* player = GetUnitOwner()->ToPlayer())
-            AddPct(amount, player->GetRatingBonusValue(CR_VERSATILITY_DAMAGE_DONE) + player->GetTotalAuraModifier(SPELL_AURA_MOD_VERSATILITY));
+        if (Unit const* caster = GetCaster())
+            amount += CalculateMageBarrierAmount(caster, GetSpellInfo(), 10.0f * GetEffectInfo(EFFECT_1).CalcValue(caster));
     }
 
     void HandleProc(AuraEffect* /*aurEff*/, ProcEventInfo& eventInfo)
     {
-        Unit* caster = eventInfo.GetDamageInfo()->GetVictim();
-        Unit* target = eventInfo.GetDamageInfo()->GetAttacker();
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo)
+            return;
+
+        Unit* caster = damageInfo->GetVictim();
+        Unit* target = damageInfo->GetAttacker();
 
         if (caster && target)
             caster->CastSpell(target, SPELL_MAGE_CHILLED, true);
@@ -1453,7 +1573,10 @@ class spell_mage_nova_talent : public SpellScript
     ObjectGuid _explicitTargetGUID;
 };
 
-// Ice Lance - 30455
+// 30455 - Ice Lance
+// Fingers of Frost (44544) makes the cast count as against a frozen target and is spent by it, one charge per
+// cast. The charge is taken once the last target has been resolved, so every damage spell of this cast (two with
+// Splitting Ice) is still calculated with the charge up.
 class spell_mage_ice_lance : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1464,27 +1587,10 @@ class spell_mage_ice_lance : public SpellScript
             SPELL_MAGE_THERMAL_VOID,
             SPELL_MAGE_ICY_VEINS,
             SPELL_MAGE_FINGERS_OF_FROST,
-            SPELL_MAGE_BRAIN_FREEZE_AURA,
+            SPELL_MAGE_FINGERS_OF_FROST_VISUAL_UI,
             SPELL_MAGE_FROST_BOMB_AURA,
             SPELL_MAGE_FROST_BOMB_TRIGGERED
         });
-    }
-
-    // Brain Freeze guarantees a crit; checked independently of the target-frozen state used by
-    // Thermal Void/Chain Reaction below, since Brain Freeze is meant to work on unfrozen targets.
-    void CalcCritChance(Unit const* /*victim*/, float& critChance)
-    {
-        if (GetCaster()->HasAura(SPELL_MAGE_BRAIN_FREEZE_AURA))
-            critChance = 100.0f;
-    }
-
-    // Consumed once per cast (not per target) after the whole spell resolves, so every target
-    // hit by this cast still sees Brain Freeze active for the crit-chance check above.
-    void ConsumeBrainFreeze()
-    {
-        if (Unit* caster = GetCaster())
-            if (caster->HasAura(SPELL_MAGE_BRAIN_FREEZE_AURA))
-                caster->RemoveAurasDueToSpell(SPELL_MAGE_BRAIN_FREEZE_AURA);
     }
 
     void IndexTarget(SpellEffIndex /*effIndex*/)
@@ -1499,8 +1605,8 @@ class spell_mage_ice_lance : public SpellScript
 
         std::ptrdiff_t index = std::distance(_orderedTargets.begin(), std::find(_orderedTargets.begin(), _orderedTargets.end(), target->GetGUID()));
 
-        if (index == 0 // only primary target triggers these benefits
-            && target->HasAuraState(AURA_STATE_FROZEN, GetSpellInfo(), caster))
+        // only primary target triggers these benefits
+        if (index == 0 && (target->HasAuraState(AURA_STATE_FROZEN, GetSpellInfo(), caster) || caster->HasAura(SPELL_MAGE_FINGERS_OF_FROST)))
         {
             // Thermal Void
             if (Aura const* thermalVoid = caster->GetAura(SPELL_MAGE_THERMAL_VOID))
@@ -1510,16 +1616,10 @@ class spell_mage_ice_lance : public SpellScript
 
             // Chain Reaction is handled entirely by its own self-sufficient generic proc/stack
             // data (see spell_mage_chain_reaction below) - Ice Lance no longer casts it directly.
-        }
 
-        // Frost Bomb: detonates on the primary target when either the target is frozen or the
-        // caster has Fingers of Frost up - a broader condition than Thermal Void above (which
-        // requires frozen specifically), so checked separately. Confirmed via two independent
-        // reference sources (identical implementations).
-        if (index == 0 && target->HasAura(SPELL_MAGE_FROST_BOMB_AURA)
-            && (target->HasAuraState(AURA_STATE_FROZEN, GetSpellInfo(), caster) || caster->HasAura(SPELL_MAGE_FINGERS_OF_FROST)))
-        {
-            caster->CastSpell(target, SPELL_MAGE_FROST_BOMB_TRIGGERED, true);
+            // Frost Bomb: "Your Ice Lances that benefit from Shatter will trigger the release of a wave of freezing ice"
+            if (target->HasAura(SPELL_MAGE_FROST_BOMB_AURA, caster->GetGUID()))
+                caster->CastSpell(target, SPELL_MAGE_FROST_BOMB_TRIGGERED, true);
         }
 
         // put target index for chain value multiplier into EFFECT_1 base points, otherwise triggered spell doesn't know which damage multiplier to apply
@@ -1527,17 +1627,35 @@ class spell_mage_ice_lance : public SpellScript
         args.TriggerFlags = TRIGGERED_FULL_MASK;
         args.AddSpellMod(SPELLVALUE_BASE_POINT1, index);
         caster->CastSpell(target, SPELL_MAGE_ICE_LANCE_TRIGGER, args);
+
+        if (index + 1 >= std::ptrdiff_t(_orderedTargets.size()))
+            ConsumeFingersOfFrost(caster);
+    }
+
+    void ConsumeFingersOfFrost(Unit* caster)
+    {
+        if (_fingersOfFrostConsumed)
+            return;
+
+        _fingersOfFrostConsumed = true;
+
+        if (Aura* fingersOfFrost = caster->GetAura(SPELL_MAGE_FINGERS_OF_FROST))
+        {
+            if (fingersOfFrost->GetStackAmount() <= 2)
+                caster->RemoveAurasDueToSpell(SPELL_MAGE_FINGERS_OF_FROST_VISUAL_UI);
+
+            fingersOfFrost->ModStackAmount(-1);
+        }
     }
 
     void Register() override
     {
-        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_mage_ice_lance::CalcCritChance);
         OnEffectLaunchTarget += SpellEffectFn(spell_mage_ice_lance::IndexTarget, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
         OnEffectHitTarget += SpellEffectFn(spell_mage_ice_lance::HandleOnHit, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
-        AfterCast += SpellCastFn(spell_mage_ice_lance::ConsumeBrainFreeze);
     }
 
     std::vector<ObjectGuid> _orderedTargets;
+    bool _fingersOfFrostConsumed = false;
 };
 
 // 113092 - Frost Bomb (damage): explicit target takes more damage than the splash targets.
@@ -1581,10 +1699,23 @@ class spell_mage_chilled_to_the_core : public AuraScript
 };
 
 // 228598 - Ice Lance
+// Winter's Chill (228358): "Taking damage from the Mage's spells as if frozen". The damage calculation triples Ice
+// Lance against frozen targets only through the frozen aura state, which a debuff on the target cannot provide,
+// so the same factor is applied here when Winter's Chill is the only reason the target counts as frozen.
 class spell_mage_ice_lance_damage : public SpellScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_WINTERS_CHILL });
+    }
+
     void ApplyDamageMultiplier(SpellEffIndex /*effIndex*/)
     {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!target->HasAuraState(AURA_STATE_FROZEN, GetSpellInfo(), caster) && target->HasAura(SPELL_MAGE_WINTERS_CHILL, caster->GetGUID()))
+            SetHitDamage(GetHitDamage() * 3);
+
         SpellValue const* spellValue = GetSpellValue();
         if (spellValue->CustomBasePointsMask & (1 << EFFECT_1))
         {
@@ -1602,17 +1733,31 @@ class spell_mage_ice_lance_damage : public SpellScript
 };
 
 // 214626 - Jouster (Frost artifact trait)
+// "When Ice Lance deals damage, you take ${$s1/-1}% less damage for $195391d." The trait is a plain dummy aura:
+// nothing casts the buff (195391) unless the script does.
 class spell_mage_jouster : public AuraScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_JOUSTER_BUFF });
+    }
+
     static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
     {
         SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
-        return spellInfo && spellInfo->Id == SPELL_MAGE_ICE_LANCE;
+        return spellInfo && (spellInfo->Id == SPELL_MAGE_ICE_LANCE || spellInfo->Id == SPELL_MAGE_ICE_LANCE_TRIGGER);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_MAGE_JOUSTER_BUFF, aurEff);
     }
 
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_mage_jouster::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_mage_jouster::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
@@ -1646,10 +1791,10 @@ class spell_mage_kindling : public AuraScript
         return spellInfo && (spellInfo->Id == SPELL_MAGE_FIREBALL || spellInfo->Id == SPELL_MAGE_FIRE_BLAST || spellInfo->Id == SPELL_MAGE_PYROBLAST);
     }
 
-    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo const& /*eventInfo*/) const
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& /*eventInfo*/) const
     {
         if (Unit* caster = GetCaster())
-            caster->GetSpellHistory()->ModifyCooldown(SPELL_MAGE_COMBUSTION, Milliseconds(-1000));
+            caster->GetSpellHistory()->ModifyCooldown(SPELL_MAGE_COMBUSTION, -Seconds(aurEff->GetAmount()));
     }
 
     void Register() override
@@ -1659,22 +1804,26 @@ class spell_mage_kindling : public AuraScript
     }
 };
 
-// 198928 - Cinderstorm
+// 198928 - Cinderstorm (damage)
+// "Damage increased by $s1% if the target is affected by your Ignite": $s1 belongs to the talent spell (198929),
+// EFFECT_0 of this damage spell is the damage itself.
 class spell_mage_cinderstorm : public SpellScript
 {
-    bool Validate(SpellInfo const* spellInfo) override
+    bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_IGNITE }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_0 } });
+        return ValidateSpellInfo({ SPELL_MAGE_IGNITE }) && ValidateSpellEffect({ { SPELL_MAGE_CINDERSTORM, EFFECT_0 } });
     }
 
     void HandleDamage(SpellEffIndex /*effIndex*/)
     {
         Unit* caster = GetCaster();
         Unit* target = GetHitUnit();
-        if (!caster || !target || !target->HasAura(SPELL_MAGE_IGNITE))
+        if (!caster || !target || !target->HasAura(SPELL_MAGE_IGNITE, caster->GetGUID()))
             return;
 
-        SetHitDamage(GetHitDamage() + CalculatePct(GetHitDamage(), GetEffectInfo(EFFECT_0).CalcValue(caster)));
+        int32 damage = GetHitDamage();
+        AddPct(damage, sSpellMgr->AssertSpellInfo(SPELL_MAGE_CINDERSTORM, GetCastDifficulty())->GetEffect(EFFECT_0).CalcValue(caster));
+        SetHitDamage(damage);
     }
 
     void Register() override
@@ -1693,7 +1842,7 @@ class spell_mage_ignite : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        return eventInfo.GetProcTarget() != nullptr;
+        return eventInfo.GetProcTarget() != nullptr && eventInfo.GetDamageInfo() != nullptr;
     }
 
     void HandleProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
@@ -1735,7 +1884,9 @@ class spell_mage_pyroblast_clearcasting_driver : public AuraScript
             SPELL_MAGE_PHOENIX_FLAMES,
             SPELL_MAGE_DRAGONS_BREATH,
             SPELL_MAGE_HEATING_UP,
-            SPELL_MAGE_HOT_STREAK
+            SPELL_MAGE_HOT_STREAK,
+            SPELL_MAGE_ALEXSTRASZAS_FURY,
+            SPELL_MAGE_CONTROLLED_BURN
         });
     }
 
@@ -1756,7 +1907,7 @@ class spell_mage_pyroblast_clearcasting_driver : public AuraScript
                 return true;
             case SPELL_MAGE_DRAGONS_BREATH:
                 // Only procs from Dragon's Breath while talented into Alexstrasza's Fury
-                return GetCaster()->HasAura(SPELL_MAGE_ALEXSTRASZAS_FURY);
+                return GetTarget()->HasAura(SPELL_MAGE_ALEXSTRASZAS_FURY);
             default:
                 return false;
         }
@@ -1776,7 +1927,14 @@ class spell_mage_pyroblast_clearcasting_driver : public AuraScript
         }
 
         if (!caster->HasAura(SPELL_MAGE_HEATING_UP) && !caster->HasAura(SPELL_MAGE_HOT_STREAK))
-            caster->CastSpell(caster, SPELL_MAGE_HEATING_UP, true);
+        {
+            // Controlled Burn: "When you gain Heating Up, you have a $s1% chance to instantly activate Hot Streak"
+            AuraEffect const* controlledBurn = caster->GetAuraEffect(SPELL_MAGE_CONTROLLED_BURN, EFFECT_0);
+            if (controlledBurn && roll_chance_i(controlledBurn->GetAmount()))
+                caster->CastSpell(caster, SPELL_MAGE_HOT_STREAK, true);
+            else
+                caster->CastSpell(caster, SPELL_MAGE_HEATING_UP, true);
+        }
         else if (caster->HasAura(SPELL_MAGE_HEATING_UP) && !caster->HasAura(SPELL_MAGE_HOT_STREAK))
         {
             caster->RemoveAurasDueToSpell(SPELL_MAGE_HEATING_UP);
@@ -1791,6 +1949,24 @@ class spell_mage_pyroblast_clearcasting_driver : public AuraScript
     }
 };
 
+// Spends Hot Streak for a Pyroblast or Flamestrike cast.
+// Pyromaniac: "Casting Pyroblast or Flamestrike while Hot Streak is active has a $s1% chance to instantly
+// reactivate Hot Streak."
+static void ConsumeHotStreak(Unit* caster)
+{
+    if (!caster->HasAura(SPELL_MAGE_HOT_STREAK))
+        return;
+
+    caster->RemoveAurasDueToSpell(SPELL_MAGE_HOT_STREAK);
+
+    AuraEffect const* pyromaniac = caster->GetAuraEffect(SPELL_MAGE_PYROMANIAC, EFFECT_0);
+    if (pyromaniac && roll_chance_i(pyromaniac->GetAmount()))
+    {
+        caster->RemoveAurasDueToSpell(SPELL_MAGE_HEATING_UP);
+        caster->CastSpell(caster, SPELL_MAGE_HOT_STREAK, true);
+    }
+}
+
 // 11366 - Pyroblast
 // Consumes Hot Streak on cast; without this the aura would never be removed and Hot Streak
 // would grant unlimited free instant Pyroblasts instead of just the one it earned.
@@ -1798,19 +1974,18 @@ class spell_mage_pyroblast : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_HOT_STREAK });
+        return ValidateSpellInfo({ SPELL_MAGE_HOT_STREAK, SPELL_MAGE_HEATING_UP, SPELL_MAGE_PYROMANIAC });
     }
 
-    void ConsumeHotStreak(SpellEffIndex /*effIndex*/)
+    void HandleHotStreak(SpellEffIndex /*effIndex*/)
     {
         if (Unit* caster = GetCaster())
-            if (caster->HasAura(SPELL_MAGE_HOT_STREAK))
-                caster->RemoveAurasDueToSpell(SPELL_MAGE_HOT_STREAK);
+            ConsumeHotStreak(caster);
     }
 
     void Register() override
     {
-        OnEffectHit += SpellEffectFn(spell_mage_pyroblast::ConsumeHotStreak, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnEffectHit += SpellEffectFn(spell_mage_pyroblast::HandleHotStreak, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 };
 
@@ -1820,19 +1995,18 @@ class spell_mage_flamestrike : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_HOT_STREAK });
+        return ValidateSpellInfo({ SPELL_MAGE_HOT_STREAK, SPELL_MAGE_HEATING_UP, SPELL_MAGE_PYROMANIAC });
     }
 
-    void ConsumeHotStreak(SpellEffIndex /*effIndex*/)
+    void HandleHotStreak(SpellEffIndex /*effIndex*/)
     {
         if (Unit* caster = GetCaster())
-            if (caster->HasAura(SPELL_MAGE_HOT_STREAK))
-                caster->RemoveAurasDueToSpell(SPELL_MAGE_HOT_STREAK);
+            ConsumeHotStreak(caster);
     }
 
     void Register() override
     {
-        OnEffectHit += SpellEffectFn(spell_mage_flamestrike::ConsumeHotStreak, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnEffectHit += SpellEffectFn(spell_mage_flamestrike::HandleHotStreak, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 };
 
@@ -1927,24 +2101,21 @@ class spell_mage_frenetic_speed : public AuraScript
 };
 
 // 108839 - Ice Floes
-// Casting a non-instant spell while Ice Floes is up consumes a stack, letting that one cast
-// happen while moving. Scorch is excluded since it's already instant-equivalent for this purpose.
+// "Makes your next Mage spell with a cast time ... castable while moving." One stack is spent per such cast. The
+// aura is a stack of up to three with a single proc charge, so the stack has to be what the proc consumes
+// (PROC_ATTR_USE_STACKS_FOR_CHARGES in spell_proc): spending the charge would drop all three at once. This check
+// only keeps instant casts, and Scorch (always castable while moving), from taking a stack.
 class spell_mage_ice_floes : public AuraScript
 {
-    void HandleAfterProc(ProcEventInfo& eventInfo) const
+    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
     {
         SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
-        if (!spellInfo || !spellInfo->CalcCastTime() || spellInfo->Id == SPELL_MAGE_SCORCH)
-            return;
-
-        if (Unit* caster = GetCaster())
-            if (Aura* iceFloes = caster->GetAura(SPELL_MAGE_ICE_FLOES))
-                iceFloes->ModStackAmount(-1);
+        return spellInfo && spellInfo->CalcCastTime() && spellInfo->Id != SPELL_MAGE_SCORCH;
     }
 
     void Register() override
     {
-        AfterProc += AuraProcFn(spell_mage_ice_floes::HandleAfterProc);
+        DoCheckProc += AuraCheckProcFn(spell_mage_ice_floes::CheckProc);
     }
 };
 
@@ -2024,7 +2195,8 @@ class spell_mage_living_bomb : public SpellScript
     void HandleDummy(SpellEffIndex effIndex)
     {
         PreventHitDefaultEffect(effIndex);
-        GetCaster()->CastSpell(GetHitUnit(), SPELL_MAGE_LIVING_BOMB_PERIODIC, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT2, 1));
+        // EFFECT_1 of the periodic aura (217694) is the "can still spread" marker read back on expiry
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_MAGE_LIVING_BOMB_PERIODIC, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT1, 1));
     }
 
     void Register() override
@@ -2033,7 +2205,10 @@ class spell_mage_living_bomb : public SpellScript
     }
 };
 
-// 44461 - Living Bomb
+// 44461 - Living Bomb (explosion)
+// "...exploding to deal an additional $44461s2 Fire damage to the target and all other enemies within $44461A2
+// yards. Other enemies hit by this explosion also become a Living Bomb, but this effect cannot spread further."
+// In 7.3.5 the area damage is EFFECT_1 and includes the bomb's own target; only the other enemies are infected.
 class spell_mage_living_bomb_explosion : public SpellScript
 {
     bool Validate(SpellInfo const* spellInfo) override
@@ -2041,20 +2216,15 @@ class spell_mage_living_bomb_explosion : public SpellScript
         return spellInfo->NeedsExplicitUnitTarget() && ValidateSpellInfo({ SPELL_MAGE_LIVING_BOMB_PERIODIC });
     }
 
-    void FilterTargets(std::list<WorldObject*>& targets)
-    {
-        targets.remove(GetExplTargetWorldObject());
-    }
-
     void HandleSpread(SpellEffIndex /*effIndex*/)
     {
-        if (GetSpellValue()->EffectBasePoints[EFFECT_0] > 0)
-            GetCaster()->CastSpell(GetHitUnit(), SPELL_MAGE_LIVING_BOMB_PERIODIC, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT2, 0));
+        if (GetSpellValue()->EffectBasePoints[EFFECT_0] > 0 && GetHitUnit() != GetExplTargetUnit())
+            GetCaster()->CastSpell(GetHitUnit(), SPELL_MAGE_LIVING_BOMB_PERIODIC,
+                CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT1, 0));
     }
 
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_mage_living_bomb_explosion::FilterTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ENEMY);
         OnEffectHitTarget += SpellEffectFn(spell_mage_living_bomb_explosion::HandleSpread, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 };
@@ -2131,6 +2301,26 @@ uint32 const spell_mage_polymorph_visual::PolymorhForms[6] =
 // (patch 10.0.0) content via web search, removed again in patch 11.0.0 - didn't exist in Legion
 // 7.3.5 at all. Both ids confirmed completely absent from this build, and the class was never
 // bound in the DB, so nothing to unbind.
+
+// 116011 - Rune of Power
+// AreaTrigger Create Properties - 304
+// "...increases your spell damage by $116014s1% while you stand within 8 yds": the rune only empowers its owner.
+struct at_mage_rune_of_power : AreaTriggerAI
+{
+    using AreaTriggerAI::AreaTriggerAI;
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        if (unit->GetGUID() == at->GetCasterGuid())
+            unit->CastSpell(unit, SPELL_MAGE_RUNE_OF_POWER_AURA, true);
+    }
+
+    void OnUnitExit(Unit* unit) override
+    {
+        if (unit->GetGUID() == at->GetCasterGuid())
+            unit->RemoveAurasDueToSpell(SPELL_MAGE_RUNE_OF_POWER_AURA);
+    }
+};
 
 // 205021 - Ray of Frost
 class spell_mage_ray_of_frost_aura : public AuraScript
@@ -2394,7 +2584,7 @@ class spell_mage_touch_of_the_magi_aura : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_TOUCH_OF_THE_MAGI_EXPLODE });
+        return ValidateSpellInfo({ SPELL_MAGE_TOUCH_OF_THE_MAGI_EXPLODE }) && ValidateSpellEffect({ { SPELL_MAGE_TOUCH_OF_THE_MAGI, EFFECT_0 } });
     }
 
     void HandleProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
@@ -2404,7 +2594,9 @@ class spell_mage_touch_of_the_magi_aura : public AuraScript
         {
             if (damageInfo->GetAttacker() == GetCaster() && damageInfo->GetVictim() == GetTarget())
             {
-                uint32 extra = CalculatePct(damageInfo->GetDamage(), 25);
+                // "accumulating $s1% of the damage you deal to the target" - $s1 of the trait (210725)
+                int32 pct = sSpellMgr->AssertSpellInfo(SPELL_MAGE_TOUCH_OF_THE_MAGI, DIFFICULTY_NONE)->GetEffect(EFFECT_0).CalcValue(GetCaster());
+                uint32 extra = CalculatePct(damageInfo->GetDamage(), pct);
                 if (extra > 0)
                     aurEff->ChangeAmount(aurEff->GetAmount() + extra);
             }
@@ -2442,10 +2634,7 @@ class spell_mage_water_elemental_freeze : public SpellScript
         if (!owner)
             return;
 
-        if (owner->HasAura(SPELL_MAGE_FINGERS_OF_FROST))
-            owner->CastSpell(owner, SPELL_MAGE_FINGERS_OF_FROST_VISUAL_UI, true);
-
-        owner->CastSpell(owner, SPELL_MAGE_FINGERS_OF_FROST, true);
+        GrantFingersOfFrost(owner);
     }
 
     void Register() override
@@ -2484,7 +2673,6 @@ void AddSC_mage_spell_scripts()
     RegisterSpellScript(spell_mage_displacement);
     RegisterSpellScript(spell_mage_fingers_of_frost);
     RegisterSpellScript(spell_mage_firestarter);
-    RegisterSpellScript(spell_mage_firestarter_dots);
     RegisterSpellScript(spell_mage_fire_blast);
     RegisterSpellScript(spell_mage_conflagration);
     RegisterSpellScript(spell_mage_enhanced_pyrotechnics);
@@ -2493,10 +2681,9 @@ void AddSC_mage_spell_scripts()
     RegisterAreaTriggerAI(at_mage_flame_patch);
     RegisterSpellScript(spell_mage_flamestrike);
     RegisterSpellScript(spell_mage_flurry);
-    RegisterSpellScript(spell_mage_flurry_damage);
     RegisterSpellScript(spell_mage_frostbolt);
+    RegisterAreaTriggerAI(at_mage_frozen_orb);
     RegisterSpellScript(spell_mage_frozen_orb);
-    RegisterSpellScript(spell_mage_hyper_impact);
     RegisterSpellScript(spell_mage_meteor);
     RegisterSpellScript(spell_mage_meteor_damage);
     RegisterAreaTriggerAI(at_mage_meteor_timer);
@@ -2526,6 +2713,7 @@ void AddSC_mage_spell_scripts()
     RegisterSpellScript(spell_mage_polymorph_visual);
     RegisterSpellScript(spell_mage_pyroblast);
     RegisterSpellScript(spell_mage_pyroblast_clearcasting_driver);
+    RegisterAreaTriggerAI(at_mage_rune_of_power);
     RegisterSpellScript(spell_mage_ray_of_frost_aura);
     RegisterSpellScript(spell_mage_ray_of_frost_buff);
     RegisterSpellScriptWithArgs(spell_mage_unstable_magic, "spell_mage_unstable_magic_arcane_blast");
