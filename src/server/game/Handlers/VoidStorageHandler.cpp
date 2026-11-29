@@ -23,7 +23,26 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "SpellAuraEffects.h"
 #include "VoidStoragePackets.h"
+
+namespace
+{
+enum VoidStorageSpells
+{
+    SPELL_ETHEREAL_CONNECTION   = 255667
+};
+
+// Ethereal Connection (255667, Void Elf racial, a dummy aura with value 50): "Reduces the cost of Void Storage and
+// Transmogrification by $s1%"
+uint64 ApplyVoidStorageCostMods(Player const* player, uint64 cost)
+{
+    if (AuraEffect const* etherealConnection = player->GetAuraEffect(SPELL_ETHEREAL_CONNECTION, EFFECT_0))
+        cost = cost * uint64(100 - std::clamp<int32>(etherealConnection->GetAmount(), 0, 100)) / 100;
+
+    return cost;
+}
+}
 
 void WorldSession::SendVoidStorageTransferResult(VoidTransferError result)
 {
@@ -45,13 +64,14 @@ void WorldSession::HandleVoidStorageUnlock(WorldPackets::VoidStorage::UnlockVoid
         return;
     }
 
-    if (!_player->HasEnoughMoney(uint64(VOID_STORAGE_UNLOCK_COST)))
+    uint64 unlockCost = ApplyVoidStorageCostMods(_player, uint64(VOID_STORAGE_UNLOCK_COST));
+    if (!_player->HasEnoughMoney(unlockCost))
     {
         TC_LOG_DEBUG("network", "WORLD: HandleVoidStorageUnlock - Player ({}, name: {}) does not have enough money to unlock void storage.", _player->GetGUID().ToString(), _player->GetName());
         return;
     }
 
-    _player->ModifyMoney(-int64(VOID_STORAGE_UNLOCK_COST));
+    _player->ModifyMoney(-int64(unlockCost));
     _player->UnlockVoidStorage();
 }
 
@@ -120,7 +140,7 @@ void WorldSession::HandleVoidStorageTransfer(WorldPackets::VoidStorage::VoidStor
         return;
     }
 
-    if (!_player->HasEnoughMoney(uint64(voidStorageTransfer.Deposits.size() * VOID_STORAGE_STORE_ITEM_COST)))
+    if (!_player->HasEnoughMoney(ApplyVoidStorageCostMods(_player, uint64(voidStorageTransfer.Deposits.size() * VOID_STORAGE_STORE_ITEM_COST))))
     {
         SendVoidStorageTransferResult(VOID_TRANSFER_ERROR_NOT_ENOUGH_MONEY);
         return;
@@ -157,7 +177,7 @@ void WorldSession::HandleVoidStorageTransfer(WorldPackets::VoidStorage::VoidStor
         ++depositCount;
     }
 
-    int64 cost = depositCount * VOID_STORAGE_STORE_ITEM_COST;
+    int64 cost = int64(ApplyVoidStorageCostMods(_player, uint64(depositCount) * VOID_STORAGE_STORE_ITEM_COST));
 
     _player->ModifyMoney(-cost);
 

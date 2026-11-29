@@ -22,7 +22,13 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "SpellAuraEffects.h"
 #include "TransmogrificationPackets.h"
+
+enum TransmogrificationSpells
+{
+    SPELL_ETHEREAL_CONNECTION   = 255667
+};
 
 void WorldSession::HandleTransmogrifyItems(WorldPackets::Transmogrification::TransmogrifyItems& transmogrifyItems)
 {
@@ -146,6 +152,11 @@ void WorldSession::HandleTransmogrifyItems(WorldPackets::Transmogrification::Tra
         else
             resetIllusionItems.push_back(itemTransmogrified);
     }
+
+    // Ethereal Connection (255667, Void Elf racial, a dummy aura with value 50): "Reduces the cost of Void Storage and
+    // Transmogrification by $s1%"
+    if (AuraEffect const* etherealConnection = player->GetAuraEffect(SPELL_ETHEREAL_CONNECTION, EFFECT_0))
+        cost = cost * int64(100 - std::clamp<int32>(etherealConnection->GetAmount(), 0, 100)) / 100;
 
     if (!player->HasAuraType(SPELL_AURA_REMOVE_TRANSMOG_COST) && cost) // 0 cost if reverting look
     {
