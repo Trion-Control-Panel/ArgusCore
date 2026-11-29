@@ -50,10 +50,13 @@ enum RogueSpells
     SPELL_ROGUE_DEADLY_POISON                       = 2823,
     SPELL_ROGUE_DEADLY_POISON_DEBUFF                = 2818,
     SPELL_ROGUE_DEADLY_POISON_INSTANT_DAMAGE        = 113780,
+    SPELL_ROGUE_DEATH_FROM_ABOVE                    = 152150,
     SPELL_ROGUE_DEEPENING_SHADOWS                   = 185314,
     SPELL_ROGUE_DEEPER_STRATAGEM                    = 193531,
     SPELL_ROGUE_ALACRITY                            = 193539,
     SPELL_ROGUE_ALACRITY_BUFF                       = 193538,
+    SPELL_ROGUE_ENVENOM                             = 32645,
+    SPELL_ROGUE_EVISCERATE                          = 196819,
     SPELL_ROGUE_FAN_OF_KNIVES                       = 51723,
     SPELL_ROGUE_GRAND_MELEE                         = 193358,
     SPELL_ROGUE_GRAPPLING_HOOK                      = 195457,
@@ -66,15 +69,21 @@ enum RogueSpells
     SPELL_ROGUE_MARKED_FOR_DEATH                    = 137619,
     SPELL_ROGUE_MAIN_GAUCHE                         = 86392,
     SPELL_ROGUE_MASTER_OF_SHADOWS                   = 196976,
+    SPELL_ROGUE_MASTER_OF_SHADOWS_ENERGIZE          = 196980,
+    SPELL_ROGUE_MASTER_OF_SUBTLETY                  = 31223,
+    SPELL_ROGUE_MASTER_OF_SUBTLETY_BUFF             = 31665,
+    SPELL_ROGUE_MUTILATE_MAIN_HAND                  = 5374,
+    SPELL_ROGUE_MUTILATE_OFF_HAND                   = 27576,
     SPELL_ROGUE_NIGHTBLADE                          = 195452,
-    SPELL_ROGUE_NIGHT_TERRORS                       = 206760, // real id, cross-referenced by Nightblade's (195452) own tooltip (277953 is a later-expansion remake id)
+    SPELL_ROGUE_NIGHTBLADE_SLOW                     = 206760, // "Night Terrors", the snare Nightblade's own tooltip refers to
+    SPELL_ROGUE_NIGHTSTALKER                        = 14062,
+    SPELL_ROGUE_NIGHTSTALKER_BUFF                   = 130493,
     SPELL_ROGUE_NUMBING_POISON                      = 5761,
     SPELL_ROGUE_NUMBING_POISON_DEBUFF               = 5760,
     SPELL_ROGUE_PREMEDITATION_PASSIVE               = 196979, // real id "Premeditation" Passive (343160 is a later-expansion remake id)
     SPELL_ROGUE_PREMEDITATION_AURA                  = 235777, // real id, tooltip-linked to 196979 (343173 is a later-expansion remake id)
-    SPELL_ROGUE_PREY_ON_THE_WEAK_TALENT             = 131511,
-    SPELL_ROGUE_PREY_ON_THE_WEAK                    = 131511, // real id "Prey on the Weak" (255909 is a later-expansion remake id)
     SPELL_ROGUE_RELENTLESS_STRIKES                  = 58423,
+    SPELL_ROGUE_RELENTLESS_STRIKES_ENERGIZE         = 98440,
     SPELL_ROGUE_RUTHLESS_PRECISION                  = 193357,
     SPELL_ROGUE_SANCTUARY                           = 98877,
     SPELL_ROGUE_SHADOWSTEP_LEAP                     = 36563,
@@ -86,15 +95,21 @@ enum RogueSpells
     SPELL_ROGUE_SHADOW_DANCE_AURA                   = 185422,
     SPELL_ROGUE_SHADOW_FOCUS                        = 108209,
     SPELL_ROGUE_SHADOW_FOCUS_EFFECT                 = 112942,
-    SPELL_ROGUE_SHADOWS_GRASP                       = 206760,
+    SPELL_ROGUE_SHADOWSTRIKE_RANK_2                 = 231718,
+    SPELL_ROGUE_SHADOWSTRIKE_STEALTH_BONUS          = 245623,
     SPELL_ROGUE_SHADOW_TECHNIQUES_ENERGIZE          = 196911,
     SPELL_ROGUE_SHURIKEN_STORM_DAMAGE               = 197835,
+    SPELL_ROGUE_SHURIKEN_COMBO                      = 245639,
+    SPELL_ROGUE_SHURIKEN_COMBO_BUFF                 = 245640,
     SPELL_ROGUE_SHURIKEN_STORM_ENERGIZE             = 212743,
     SPELL_ROGUE_SLICE_AND_DICE                      = 5171,
     SPELL_ROGUE_SPRINT                              = 2983,
     SPELL_ROGUE_STEALTH                             = 1784,
     SPELL_ROGUE_STEALTH_STEALTH_AURA                = 158185,
     SPELL_ROGUE_STEALTH_SHAPESHIFT_AURA             = 158188,
+    SPELL_ROGUE_STEALTH_SUBTERFUGE                  = 115191,
+    SPELL_ROGUE_SUBTERFUGE                          = 108208,
+    SPELL_ROGUE_SUBTERFUGE_AURA                     = 115192,
     SPELL_ROGUE_TRUE_BEARING                        = 193359,
     SPELL_ROGUE_TURN_THE_TABLES_BUFF                = 198027,
     SPELL_ROGUE_VANISH                              = 1856,
@@ -104,6 +119,7 @@ enum RogueSpells
     SPELL_ROGUE_HONOR_AMONG_THIEVES_ENERGIZE        = 51699,
     SPELL_ROGUE_SABER_SLASH                         = 193315,
     SPELL_ROGUE_OPPORTUNITY                         = 195627,
+    SPELL_ROGUE_VENOM_RUSH                          = 152152,
     SPELL_ROGUE_VENOMOUS_WOUNDS                     = 79134,
     SPELL_ROGUE_WOUND_POISON                        = 8679,
     SPELL_ROGUE_WOUND_POISON_DEBUFF                 = 8680,
@@ -134,17 +150,75 @@ bool IsFinishingMove(Spell const* spell)
     return GetFinishingMoveCPCost(spell).has_value();
 }
 
+/* The engine spreads the [Duration, MaxDuration] range of a finishing move over its base combo point cost (5).
+ * Kidney Shot, Envenom and Nightblade store the 6 combo point (Deeper Stratagem) value as MaxDuration, so that
+ * rule makes each of their combo points worth too much (Kidney Shot: 7 sec at 5 points, tooltip says 6 sec).
+ * Rescales the aura that was just applied to the tooltip duration and keeps whatever was applied on top of the
+ * engine value (diminishing returns, duration mods, refresh carry-over). */
+static void SetFinishingMoveDuration(Spell const* spell, Aura* aura, int32 baseDuration, int32 durationPerComboPoint)
+{
+    int32 comboPoints = spell->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0);
+    int32 engineDuration = spell->GetCaster()->CalcSpellDuration(aura->GetSpellInfo(), &spell->GetPowerCost());
+    if (comboPoints <= 0 || engineDuration <= 0 || aura->GetDuration() <= 0)
+        return;
+
+    int32 duration = int32(int64(aura->GetDuration()) * (baseDuration + durationPerComboPoint * comboPoints) / engineDuration);
+    aura->SetMaxDuration(duration);
+    aura->SetDuration(duration);
+}
+
+static bool IsStealthedOrShadowDancing(Unit const* rogue)
+{
+    return rogue->HasAuraType(SPELL_AURA_MOD_STEALTH) || rogue->HasAura(SPELL_ROGUE_SHADOW_DANCE);
+}
+
+/* Talents that are active "while Stealth or Shadow Dance is active": the passives are dummies, the server has
+ * to apply and remove the real auras. Called when Stealth (1784, 115191) or Shadow Dance (185313) is applied. */
+static void ApplyStealthTalentAuras(Unit* rogue, AuraEffect const* aurEff)
+{
+    CastSpellExtraArgs args(aurEff);
+    args.TriggerFlags = TRIGGERED_FULL_MASK;
+
+    // Master of Subtlety: lasts until 31223's amount seconds after leaving stealth
+    if (rogue->HasAura(SPELL_ROGUE_MASTER_OF_SUBTLETY))
+        rogue->CastSpell(rogue, SPELL_ROGUE_MASTER_OF_SUBTLETY_BUFF, args);
+
+    if (rogue->HasAura(SPELL_ROGUE_NIGHTSTALKER))
+        rogue->CastSpell(rogue, SPELL_ROGUE_NIGHTSTALKER_BUFF, args);
+
+    // Master of Shadows: 196980 holds both the instant and the periodic part of the Energy gain
+    if (rogue->HasAura(SPELL_ROGUE_MASTER_OF_SHADOWS))
+        rogue->CastSpell(rogue, SPELL_ROGUE_MASTER_OF_SHADOWS_ENERGIZE, args);
+}
+
+// Called after Stealth or Shadow Dance was removed
+static void RemoveStealthTalentAuras(Unit* rogue)
+{
+    if (IsStealthedOrShadowDancing(rogue))
+        return;
+
+    rogue->RemoveAurasDueToSpell(SPELL_ROGUE_NIGHTSTALKER_BUFF);
+
+    if (Aura* masterOfSubtlety = rogue->GetAura(SPELL_ROGUE_MASTER_OF_SUBTLETY_BUFF))
+    {
+        if (AuraEffect const* talent = rogue->GetAuraEffect(SPELL_ROGUE_MASTER_OF_SUBTLETY, EFFECT_0))
+        {
+            masterOfSubtlety->SetMaxDuration(talent->GetAmount() * IN_MILLISECONDS);
+            masterOfSubtlety->SetDuration(talent->GetAmount() * IN_MILLISECONDS);
+        }
+        else
+            masterOfSubtlety->Remove();
+    }
+}
+
 // 53 - Backstab
 class spell_rog_backstab : public SpellScript
 {
-    // real Backstab (53) only has 3 effects (EFFECT_0-EFFECT_2) - the "damage increased by $s4%
-    // when behind" tooltip text references a 4th effect (EFFECT_3, matching Blizzard's $s<N> ==
-    // EFFECT_<N-1> description-macro convention) that doesn't exist in this build's data at all,
-    // same "dead tooltip reference" pattern as Shadow Word: Death's backlash spell and Dragon
-    // Roar's knockback elsewhere in this codebase's own history. No live percentage value found
-    // to apply - left the positional check itself intact (still gates a real, separate bonus if
-    // one is ever found) but the bonus amount is a defensive no-op rather than reading out of
-    // bounds.
+    // EFFECT_3 is a dummy holding the "damage increased by $s4% when you are behind your target" value (20)
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_3 } });
+    }
 
     void HandleHitDamage(SpellEffIndex /*effIndex*/)
     {
@@ -153,7 +227,7 @@ class spell_rog_backstab : public SpellScript
             return;
 
         Unit* caster = GetCaster();
-        if (hitUnit->isInBack(caster) && GetSpellInfo()->GetEffects().size() > EFFECT_3)
+        if (hitUnit->isInBack(caster))
         {
             float currDamage = float(GetHitDamage());
             float newDamage = AddPct(currDamage, float(GetEffectInfo(EFFECT_3).CalcValue(caster)));
@@ -171,13 +245,19 @@ class spell_rog_backstab : public SpellScript
 // 13877, 33735, (check 51211, 65956) - Blade Flurry
 class spell_rog_blade_flurry : public AuraScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo({ SPELL_ROGUE_BLADE_FLURRY_EXTRA_ATTACK });
+        return ValidateSpellInfo({ SPELL_ROGUE_BLADE_FLURRY_EXTRA_ATTACK })
+            && (spellInfo->Id != SPELL_ROGUE_BLADE_FLURRY || ValidateSpellEffect({ { SPELL_ROGUE_BLADE_FLURRY, EFFECT_2 } }));
     }
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
+        // the copied damage must not copy itself
+        if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
+            if (spellInfo->Id == SPELL_ROGUE_BLADE_FLURRY_EXTRA_ATTACK)
+                return false;
+
         _procTarget = GetTarget()->SelectNearbyTarget(eventInfo.GetProcTarget());
         return _procTarget && eventInfo.GetDamageInfo();
     }
@@ -188,8 +268,13 @@ class spell_rog_blade_flurry : public AuraScript
 
         if (DamageInfo* damageInfo = eventInfo.GetDamageInfo())
         {
+            int32 damage = damageInfo->GetDamage();
+            // 13877: nearby enemies are struck for $s3% of the damage (EFFECT_2, 30)
+            if (GetId() == SPELL_ROGUE_BLADE_FLURRY)
+                damage = CalculatePct(damage, GetEffectInfo(EFFECT_2).CalcValue(GetTarget()));
+
             CastSpellExtraArgs args(aurEff);
-            args.AddSpellBP0(damageInfo->GetDamage());
+            args.AddSpellBP0(damage);
             GetTarget()->CastSpell(_procTarget, SPELL_ROGUE_BLADE_FLURRY_EXTRA_ATTACK, args);
         }
     }
@@ -283,7 +368,8 @@ class spell_rog_deepening_shadows : public AuraScript
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& procInfo) const
     {
         Milliseconds amount = -Seconds(aurEff->GetAmount()) * *procInfo.GetProcSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS);
-        GetTarget()->GetSpellHistory()->ModifyChargeRecoveryTime(sSpellMgr->AssertSpellInfo(SPELL_ROGUE_SHADOW_DANCE, GetCastDifficulty())->ChargeCategoryId, amount / 10);
+        uint32 chargeCategoryId = sSpellMgr->AssertSpellInfo(SPELL_ROGUE_SHADOW_DANCE, GetCastDifficulty())->ChargeCategoryId;
+        GetTarget()->GetSpellHistory()->ModifyChargeRecoveryTime(chargeCategoryId, amount / 10);
     }
 
     void Register() override
@@ -294,23 +380,16 @@ class spell_rog_deepening_shadows : public AuraScript
 };
 
 // 185313 - Shadow Dance
-// Subtlety's core stealth-enabling cooldown - was entirely missing its own cast effect
-// (SPELL_ROGUE_SHADOW_DANCE was already referenced elsewhere, e.g. spell_rog_deepening_shadows
-// above modifying its charge recovery time, but nothing actually applied the buff on cast).
 class spell_rog_shadow_dance : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_ROGUE_SHADOW_DANCE_AURA, SPELL_ROGUE_MASTER_OF_SHADOWS });
+        return ValidateSpellInfo({ SPELL_ROGUE_SHADOW_DANCE_AURA });
     }
 
     void HandleHit(SpellEffIndex /*effIndex*/)
     {
         Unit* caster = GetCaster();
-
-        if (caster->HasAura(SPELL_ROGUE_MASTER_OF_SHADOWS))
-            caster->ModifyPower(POWER_ENERGY, 30);
-
         caster->CastSpell(caster, SPELL_ROGUE_SHADOW_DANCE_AURA, true);
     }
 
@@ -320,11 +399,40 @@ class spell_rog_shadow_dance : public SpellScript
     }
 };
 
+// 185313 - Shadow Dance
+class spell_rog_shadow_dance_aura : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+        {
+            SPELL_ROGUE_MASTER_OF_SHADOWS_ENERGIZE,
+            SPELL_ROGUE_MASTER_OF_SUBTLETY_BUFF,
+            SPELL_ROGUE_NIGHTSTALKER_BUFF
+        });
+    }
+
+    void HandleEffectApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        ApplyStealthTalentAuras(GetTarget(), aurEff);
+    }
+
+    void HandleEffectRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        RemoveStealthTalentAuras(GetTarget());
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_rog_shadow_dance_aura::HandleEffectApply, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_rog_shadow_dance_aura::HandleEffectRemove, EFFECT_0, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 // 196912 - Shadow Techniques
-// Baseline Rogue passive (all specs, long-standing since Cataclysm): melee auto-attacks have a
-// chance to grant a combo point directly, independent of any finisher/builder. Was entirely
-// missing - one of the more fundamental combo-point-generation mechanisms across all 3 specs.
-// The proc chance is read from this aura's own DB2 data rather than hardcoded.
+// "Your auto attacks have a chance to generate a combo point". The client data holds no chance at all (the
+// dummy effect is 0 and the aura's proc chance is 100), so the 40% on main hand swings of the reference
+// implementation is used.
 class spell_rog_shadow_techniques : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -332,18 +440,21 @@ class spell_rog_shadow_techniques : public AuraScript
         return ValidateSpellInfo({ SPELL_ROGUE_SHADOW_TECHNIQUES_ENERGIZE });
     }
 
-    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    bool CheckProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
         DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
-        if (!damageInfo || (damageInfo->GetAttackType() != BASE_ATTACK && damageInfo->GetAttackType() != OFF_ATTACK))
-            return;
+        return damageInfo && !eventInfo.GetSpellInfo() && damageInfo->GetAttackType() == BASE_ATTACK && roll_chance_i(40);
+    }
 
-        if (roll_chance_i(aurEff->GetAmount()))
-            eventInfo.GetActor()->CastSpell(eventInfo.GetActor(), SPELL_ROGUE_SHADOW_TECHNIQUES_ENERGIZE, true);
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_ROGUE_SHADOW_TECHNIQUES_ENERGIZE, aurEff);
     }
 
     void Register() override
     {
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_rog_shadow_techniques::CheckProc, EFFECT_0, SPELL_AURA_DUMMY);
         OnEffectProc += AuraEffectProcFn(spell_rog_shadow_techniques::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
@@ -356,12 +467,22 @@ class spell_rog_envenom : public SpellScript
         pctMod *= GetSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0);
     }
 
+    // 1 point: 2 sec ... 5 points: 6 sec, 6 points: 7 sec
+    void HandleAfterHit()
+    {
+        if (GetHitUnit() == GetCaster())
+            if (Aura* aura = GetHitAura())
+                SetFinishingMoveDuration(GetSpell(), aura, GetSpellInfo()->GetDuration(), IN_MILLISECONDS);
+    }
+
     void Register() override
     {
         CalcDamage += SpellCalcDamageFn(spell_rog_envenom::CalculateDamage);
+        AfterHit += SpellHitFn(spell_rog_envenom::HandleAfterHit);
     }
 };
 
+// 2098 - Run Through
 // 196819 - Eviscerate
 class spell_rog_eviscerate : public SpellScript
 {
@@ -370,9 +491,17 @@ class spell_rog_eviscerate : public SpellScript
         pctMod *= GetSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0);
     }
 
+    // Shuriken Combo (245640) only empowers the next Eviscerate; it has neither charges nor a proc to consume it
+    void HandleAfterCast()
+    {
+        GetCaster()->RemoveAurasDueToSpell(SPELL_ROGUE_SHURIKEN_COMBO_BUFF);
+    }
+
     void Register() override
     {
         CalcDamage += SpellCalcDamageFn(spell_rog_eviscerate::CalculateDamage);
+        if (m_scriptSpellId == SPELL_ROGUE_EVISCERATE)
+            AfterCast += SpellCastFn(spell_rog_eviscerate::HandleAfterCast);
     }
 };
 
@@ -488,21 +617,13 @@ class spell_rog_killing_spree : public SpellScript
 };
 
 // 408 - Kidney Shot
-// Stun duration scales 1 sec per combo point spent (1-5, or 6 with Deeper Stratagem), rather than
-// the fixed default duration - real, long-standing base mechanic missing entirely (only its
-// downstream interactions, e.g. Prey on the Weak, existed in this file already).
+// 1 point: 2 sec ... 5 points: 6 sec, 6 points: 7 sec
 class spell_rog_kidney_shot : public SpellScript
 {
     void HandleAfterHit()
     {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
-        if (!caster || !target)
-            return;
-
-        int32 comboPoints = GetSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0);
-        if (Aura* aura = target->GetAura(SPELL_ROGUE_KIDNEY_SHOT, caster->GetGUID()))
-            aura->SetDuration(comboPoints * IN_MILLISECONDS);
+        if (Aura* aura = GetHitAura())
+            SetFinishingMoveDuration(GetSpell(), aura, GetSpellInfo()->GetDuration(), IN_MILLISECONDS);
     }
 
     void Register() override
@@ -512,25 +633,64 @@ class spell_rog_kidney_shot : public SpellScript
 };
 
 // 199804 - Between the Eyes
-// Duration scales with combo points spent - same shape as spell_rog_kidney_shot above.
+// Damage and stun duration (1 sec) per combo point. SpellDuration is [0, 5000] and WorldObject::CalcSpellDuration
+// returns a 0 minimum as is, so the aura arrives with no duration and gets it here, with the same diminishing
+// returns and duration mods the spell would have applied.
 class spell_rog_between_the_eyes : public SpellScript
 {
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        pctMod *= GetSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0);
+    }
+
+    void HandleBeforeHit(SpellMissInfo missInfo)
+    {
+        if (missInfo != SPELL_MISS_NONE)
+            return;
+
+        // the level the spell itself reads right after this hook, before the hit raises it
+        if (Unit* target = GetExplTargetUnit())
+            if (DiminishingGroup group = GetSpellInfo()->GetDiminishingReturnsGroupForSpell())
+                _diminishLevel = target->GetDiminishing(group);
+    }
+
     void HandleAfterHit()
     {
         Unit* caster = GetCaster();
         Unit* target = GetHitUnit();
-        if (!caster || !target)
+        if (!target)
             return;
 
-        int32 comboPoints = GetSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0);
-        if (Aura* aura = target->GetAura(SPELL_ROGUE_BETWEEN_THE_EYES, caster->GetGUID()))
-            aura->SetDuration(comboPoints * IN_MILLISECONDS);
+        Aura* aura = target->GetAura(SPELL_ROGUE_BETWEEN_THE_EYES, caster->GetGUID());
+        if (!aura)
+            return;
+
+        int32 duration = GetSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0) * IN_MILLISECONDS;
+        // diminishing returns are tracked for players only (Spell::PreprocessSpellHit)
+        if (target->GetTypeId() == TYPEID_PLAYER && !target->ApplyDiminishingToDuration(GetSpellInfo(), duration, caster, _diminishLevel))
+            duration = 0;
+
+        if (duration > 0)
+            duration = caster->ModSpellDuration(GetSpellInfo(), target, duration, false, aura->GetEffectMask());
+
+        if (duration <= 0)
+        {
+            aura->Remove();
+            return;
+        }
+
+        aura->SetMaxDuration(duration);
+        aura->SetDuration(duration);
     }
 
     void Register() override
     {
+        CalcDamage += SpellCalcDamageFn(spell_rog_between_the_eyes::CalculateDamage);
+        BeforeHit += BeforeSpellHitFn(spell_rog_between_the_eyes::HandleBeforeHit);
         AfterHit += SpellHitFn(spell_rog_between_the_eyes::HandleAfterHit);
     }
+
+    DiminishingLevels _diminishLevel = DIMINISHING_LEVEL_1;
 };
 
 // 195457 - Grappling Hook
@@ -558,11 +718,14 @@ class spell_rog_grappling_hook : public SpellScript
 };
 
 // 58423 - Relentless Strikes
-// Finishing moves generate 5 Energy per combo point spent - generic across all finishers via
-// Spell::GetPowerTypeCostAmount, the same "any combo-point-costing spell" idiom already used
-// in this file for spell_rog_deepening_shadows above.
+// Finishing moves generate $98440s1 Energy per combo point spent
 class spell_rog_relentless_strikes : public AuraScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_ROGUE_RELENTLESS_STRIKES_ENERGIZE, EFFECT_0 } });
+    }
+
     static bool CheckProc(AuraScript const&, AuraEffect const* /*aurEff*/, ProcEventInfo const& procEvent)
     {
         if (Spell const* procSpell = procEvent.GetProcSpell())
@@ -571,10 +734,18 @@ class spell_rog_relentless_strikes : public AuraScript
         return false;
     }
 
-    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& procInfo) const
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& procInfo)
     {
+        PreventDefaultAction();
+
+        Unit* target = GetTarget();
         int32 comboPoints = *procInfo.GetProcSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS);
-        GetTarget()->ModifyPower(POWER_ENERGY, comboPoints * aurEff->GetAmount());
+        SpellInfo const* energize = sSpellMgr->AssertSpellInfo(SPELL_ROGUE_RELENTLESS_STRIKES_ENERGIZE, GetCastDifficulty());
+        int32 energyPerComboPoint = energize->GetEffect(EFFECT_0).CalcValue(target);
+
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(energyPerComboPoint * comboPoints);
+        target->CastSpell(target, SPELL_ROGUE_RELENTLESS_STRIKES_ENERGIZE, args);
     }
 
     void Register() override
@@ -585,17 +756,12 @@ class spell_rog_relentless_strikes : public AuraScript
 };
 
 // 193539 - Alacrity
-// Finishing moves have a 20% chance per combo point spent to grant a stacking 1% haste buff
-// (per community guides - "up to 25 times"), generic across all finishers via
-// Spell::GetPowerTypeCostAmount, the same idiom as spell_rog_relentless_strikes above.
-// Implemented as its own standalone proc rather than duplicated inside every finisher script
-// (the reference source inlines this same roll separately inside its Nightblade and
-// Enveloping Shadows classes - this avoids that duplication).
+// Finishing moves have a $s2% chance per combo point spent to grant 193538 (stacking Haste)
 class spell_rog_alacrity : public AuraScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo({ SPELL_ROGUE_ALACRITY_BUFF });
+        return ValidateSpellInfo({ SPELL_ROGUE_ALACRITY_BUFF }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
     }
 
     static bool CheckProc(AuraScript const&, AuraEffect const* /*aurEff*/, ProcEventInfo const& procEvent)
@@ -606,10 +772,12 @@ class spell_rog_alacrity : public AuraScript
         return false;
     }
 
-    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo const& procInfo) const
+    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo const& procInfo)
     {
+        PreventDefaultAction();
+
         int32 comboPoints = *procInfo.GetProcSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS);
-        if (roll_chance_i(20 * comboPoints))
+        if (roll_chance_i(GetEffect(EFFECT_1)->GetAmount() * comboPoints))
             GetTarget()->CastSpell(GetTarget(), SPELL_ROGUE_ALACRITY_BUFF, true);
     }
 
@@ -680,16 +848,19 @@ class spell_rog_kingsbane : public AuraScript
 {
     bool CheckProc(AuraEffect const* /*aurEff*/, ProcEventInfo& procInfo)
     {
-        return procInfo.GetActionTarget()->HasAura(GetId(), GetCasterGUID());
+        Unit* target = procInfo.GetActionTarget();
+        return target && target->HasAura(GetId(), GetCasterGUID());
     }
 
     void Register() override
     {
-        DoCheckEffectProc += AuraCheckEffectProcFn(spell_rog_kingsbane::CheckProc, EFFECT_4, SPELL_AURA_PROC_TRIGGER_SPELL);;
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_rog_kingsbane::CheckProc, EFFECT_4, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 
 // 76806 - Mastery: Main Gauche
+// "Your main-hand attacks have a $m1% chance to trigger an attack with your off-hand": the chance is the
+// mastery-scaled amount of EFFECT_0, the aura's own proc chance is 100.
 class spell_rog_mastery_main_gauche : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -697,51 +868,65 @@ class spell_rog_mastery_main_gauche : public AuraScript
         return ValidateSpellInfo({ SPELL_ROGUE_MAIN_GAUCHE });
     }
 
-    bool HandleCheckProc(ProcEventInfo& eventInfo)
+    bool HandleCheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
-        return eventInfo.GetDamageInfo() && eventInfo.GetDamageInfo()->GetVictim();
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetVictim() && damageInfo->GetAttackType() == BASE_ATTACK && roll_chance_i(aurEff->GetAmount());
     }
 
     void HandleProc(AuraEffect* aurEff, ProcEventInfo& procInfo)
     {
-        if (Unit* target = GetTarget())
-            target->CastSpell(procInfo.GetDamageInfo()->GetVictim(), SPELL_ROGUE_MAIN_GAUCHE, aurEff);
+        PreventDefaultAction();
+        GetTarget()->CastSpell(procInfo.GetDamageInfo()->GetVictim(), SPELL_ROGUE_MAIN_GAUCHE, aurEff);
     }
 
     void Register() override
     {
-        DoCheckProc += AuraCheckProcFn(spell_rog_mastery_main_gauche::HandleCheckProc);
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_rog_mastery_main_gauche::HandleCheckProc, EFFECT_0, SPELL_AURA_DUMMY);
         OnEffectProc += AuraEffectProcFn(spell_rog_mastery_main_gauche::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
-// 277953 - Night Terrors (attached to 197835 - Shuriken Storm)
-class spell_rog_night_terrors : public SpellScript
+// 195452 - Nightblade
+// 1 point: 8 sec, +2 sec per combo point
+class spell_rog_nightblade : public SpellScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    void HandleAfterHit()
     {
-        return ValidateSpellInfo ({ SPELL_ROGUE_NIGHT_TERRORS, SPELL_ROGUE_SHADOWS_GRASP });
-    }
-
-    bool Load() override
-    {
-        return GetCaster()->HasAura(SPELL_ROGUE_NIGHT_TERRORS);
-    }
-
-    void HandleEnergize(SpellEffIndex /*effIndex*/) const
-    {
-        GetCaster()->CastSpell(GetHitUnit(), SPELL_ROGUE_SHADOWS_GRASP, CastSpellExtraArgsInit{
-            .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
-            .TriggeringSpell = GetSpell()
-        });
+        if (Aura* aura = GetHitAura())
+            SetFinishingMoveDuration(GetSpell(), aura, GetSpellInfo()->GetDuration(), 2 * IN_MILLISECONDS);
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_rog_night_terrors::HandleEnergize, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        AfterHit += SpellHitFn(spell_rog_nightblade::HandleAfterHit);
     }
 };
 
+// 195452 - Nightblade
+// "...causing attacks against the target to reduce movement speed by $206760s1% for $206760d"
+class spell_rog_nightblade_aura : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ROGUE_NIGHTBLADE_SLOW });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), SPELL_ROGUE_NIGHTBLADE_SLOW, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_rog_nightblade_aura::HandleProc, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 921 - Pick Pocket
 class spell_rog_pickpocket : public SpellScript
 {
     SpellCastResult CheckCast()
@@ -820,33 +1005,13 @@ class spell_rog_premeditation : public AuraScript
     }
 };
 
-// 131511 - Prey on the Weak
-// Called by Cheap Shot - 1833 and Kidney Shot - 408
-class spell_rog_prey_on_the_weak : public AuraScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_ROGUE_PREY_ON_THE_WEAK_TALENT, SPELL_ROGUE_PREY_ON_THE_WEAK });
-    }
-
-    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
-    {
-        if (Unit* caster = GetCaster())
-            if (caster->HasAura(SPELL_ROGUE_PREY_ON_THE_WEAK_TALENT))
-                caster->CastSpell(GetTarget(), SPELL_ROGUE_PREY_ON_THE_WEAK, true);
-    }
-
-    void Register() override
-    {
-        AfterEffectApply += AuraEffectApplyFn(spell_rog_prey_on_the_weak::OnApply, EFFECT_0, SPELL_AURA_MOD_STUN, AURA_EFFECT_HANDLE_REAL);
-    }
-};
-
 // 79096 - Restless Blades
+// 193359 - True Bearing
 class spell_rog_restless_blades : public AuraScript
 {
     static uint32 constexpr Spells[] = { SPELL_ROGUE_ADRENALINE_RUSH, SPELL_ROGUE_BETWEEN_THE_EYES, SPELL_ROGUE_SPRINT,
-        SPELL_ROGUE_GRAPPLING_HOOK, SPELL_ROGUE_VANISH, SPELL_ROGUE_KILLING_SPREE, SPELL_ROGUE_MARKED_FOR_DEATH };
+        SPELL_ROGUE_GRAPPLING_HOOK, SPELL_ROGUE_CANNONBALL_BARRAGE, SPELL_ROGUE_KILLING_SPREE, SPELL_ROGUE_MARKED_FOR_DEATH,
+        SPELL_ROGUE_DEATH_FROM_ABOVE, SPELL_ROGUE_VANISH };
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
@@ -855,13 +1020,16 @@ class spell_rog_restless_blades : public AuraScript
 
     void HandleProc(AuraEffect* aurEff, ProcEventInfo& procInfo)
     {
+        PreventDefaultAction();
+
         if (Optional<int32> spentCP = GetFinishingMoveCPCost(procInfo.GetProcSpell()))
         {
-            int32 cdExtra = -(float(aurEff->GetAmount() * *spentCP) * 0.1f);
+            // the amount is in tenths of a second per combo point
+            Milliseconds cooldownMod = -Milliseconds(aurEff->GetAmount() * *spentCP * 100);
 
             SpellHistory* history = GetTarget()->GetSpellHistory();
             for (uint32 spellId : Spells)
-                history->ModifyCooldown(spellId, Seconds(cdExtra), true);
+                history->ModifyCooldown(spellId, cooldownMod, true);
         }
     }
 
@@ -882,45 +1050,43 @@ class spell_rog_roll_the_bones : public SpellScript
         return ValidateSpellInfo(Spells);
     }
 
-    void HandleDummy(SpellEffIndex /*effIndex*/)
+    void HandleAfterHit()
     {
-        int32 currentDuration = 0;
+        // the buffs last "for the duration of Roll the Bones": 12 sec at 1 combo point, +6 sec per point
+        Aura* rollTheBones = GetHitAura();
+        if (!rollTheBones)
+            return;
+
+        Unit* caster = GetCaster();
         for (uint32 spellId : Spells)
+            caster->RemoveAurasDueToSpell(spellId);
+
+        // Six dice are rolled, each side stands for one buff. The side that comes up most often is the buff
+        // granted, ties grant every tied buff (so six different sides grant all six).
+        uint32 const sides = uint32(std::size(Spells));
+        uint8 rolls[std::size(Spells)] = { };
+        for (uint32 i = 0; i < sides; ++i)
+            ++rolls[urand(0, sides - 1)];
+
+        uint8 highestRoll = 0;
+        for (uint8 roll : rolls)
+            highestRoll = std::max(highestRoll, roll);
+
+        for (uint32 i = 0; i < sides; ++i)
         {
-            if (Aura* aura = GetCaster()->GetAura(spellId))
-            {
-                currentDuration = aura->GetDuration();
-                GetCaster()->RemoveAura(aura);
-            }
-        }
+            if (rolls[i] != highestRoll)
+                continue;
 
-        std::vector<uint32> possibleBuffs(std::begin(Spells), std::end(Spells));
-        Trinity::Containers::RandomShuffle(possibleBuffs);
-
-        // https://www.icy-veins.com/wow/outlaw-rogue-pve-dps-rotation-cooldowns-abilities
-        // 1 Roll the Bones buff  : 100.0 % chance;
-        // 2 Roll the Bones buffs : 19 % chance;
-        // 5 Roll the Bones buffs : 1 % chance.
-        int32 chance = irand(1, 100);
-        int32 numBuffs = 1;
-        if (chance <= 1)
-            numBuffs = 5;
-        else if (chance <= 20)
-            numBuffs = 2;
-
-        for (int32 i = 0; i < numBuffs; ++i)
-        {
-            uint32 spellId = possibleBuffs[i];
             CastSpellExtraArgs args;
             args.TriggerFlags = TRIGGERED_FULL_MASK;
-            args.AddSpellMod(SPELLVALUE_DURATION, GetSpellInfo()->GetDuration() + currentDuration);
-            GetCaster()->CastSpell(GetCaster(), spellId, args);
+            args.AddSpellMod(SPELLVALUE_DURATION, rollTheBones->GetDuration());
+            caster->CastSpell(caster, Spells[i], args);
         }
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_rog_roll_the_bones::HandleDummy, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
+        AfterHit += SpellHitFn(spell_rog_roll_the_bones::HandleAfterHit);
     }
 };
 
@@ -998,10 +1164,13 @@ class spell_rog_shadowstrike : public SpellScript
         return SPELL_FAILED_SUCCESS;
     }
 
-    // Shadowstrike's whole identity - teleport behind the target before the strike lands.
-    // Was completely missing: this ability did not reposition the caster at all previously.
+    // "While Stealth is active, you strike through the shadows and appear behind your target": the range and
+    // damage part is 245623, which spell_rog_stealth keeps up while stealthed for rogues that know rank 2
     void HandleLeapBehind()
     {
+        if (!GetCaster()->HasAura(SPELL_ROGUE_SHADOWSTRIKE_STEALTH_BONUS))
+            return;
+
         if (Unit* target = GetExplTargetUnit())
             GetCaster()->CastSpell(target, SPELL_ROGUE_SHADOWSTEP_LEAP, true);
     }
@@ -1026,11 +1195,7 @@ class spell_rog_shadowstrike : public SpellScript
         }
     }
 
-    // Strike from the Shadows (level 75 talent, patch 7.0.3-8.0.1): applies a snare to players,
-    // a stun to NPCs (a common Blizzard PvP-balance split for on-hit CC talents).
-    // Real Shadowstrike (185438) effect layout confirmed via wago.tools SpellEffect data:
-    // EFFECT_0 = NORMALIZED_WEAPON_DMG, EFFECT_1 = WEAPON_PERCENT_DAMAGE, EFFECT_2 = ENERGIZE -
-    // both hooks below were off by one index.
+    // Strike from the Shadows: stuns the target, players are dazed instead
     void HandleHitTarget(SpellEffIndex /*effIndex*/)
     {
         Unit* caster = GetCaster();
@@ -1095,24 +1260,54 @@ class spell_rog_shadow_focus : public AuraScript
 // 197835 - Shuriken Storm
 class spell_rog_shuriken_storm : public SpellScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo ({ SPELL_ROGUE_SHURIKEN_STORM_ENERGIZE });
+        return ValidateSpellInfo({ SPELL_ROGUE_SHURIKEN_STORM_ENERGIZE, SPELL_ROGUE_SHURIKEN_COMBO_BUFF })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
+    }
+
+    SpellCastResult HandleCheckCast()
+    {
+        // Stealth is gone by the time the shurikens land
+        _stealthed = IsStealthedOrShadowDancing(GetCaster());
+        return SPELL_CAST_OK;
+    }
+
+    // "Damage increased by $s3% while Stealth or Shadow Dance is active"
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        if (_stealthed)
+            AddPct(pctMod, GetEffectInfo(EFFECT_2).CalcValue(GetCaster()));
     }
 
     void HandleEnergize(SpellEffIndex effIndex) const
     {
-        GetCaster()->CastSpell(GetCaster(), SPELL_ROGUE_SHURIKEN_STORM_ENERGIZE, CastSpellExtraArgsInit{
+        Unit* caster = GetCaster();
+        int32 targets = static_cast<int32>(GetUnitTargetCountForEffect(effIndex));
+
+        caster->CastSpell(caster, SPELL_ROGUE_SHURIKEN_STORM_ENERGIZE, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
             .TriggeringSpell = GetSpell(),
-            .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, static_cast<int32>(GetUnitTargetCountForEffect(effIndex))  } }
+            .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, targets } }
         });
+
+        // Shuriken Combo: one stack of 245640 for each enemy hit beyond the first
+        if (targets > 1 && caster->HasAura(SPELL_ROGUE_SHURIKEN_COMBO))
+            caster->CastSpell(caster, SPELL_ROGUE_SHURIKEN_COMBO_BUFF, CastSpellExtraArgsInit{
+                .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+                .TriggeringSpell = GetSpell(),
+                .SpellValueOverrides = { { SPELLVALUE_AURA_STACK, targets - 1 } }
+            });
     }
 
     void Register() override
     {
+        OnCheckCast += SpellCheckCastFn(spell_rog_shuriken_storm::HandleCheckCast);
+        CalcDamage += SpellCalcDamageFn(spell_rog_shuriken_storm::CalculateDamage);
         OnEffectHit += SpellEffectFn(spell_rog_shuriken_storm::HandleEnergize, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
+
+    bool _stealthed = false;
 };
 
 // 51723 - Fan of Knives
@@ -1182,27 +1377,26 @@ class spell_rog_saber_slash : public SpellScript
 };
 
 // 193537 - Weaponmaster
-// Chance on a weapon hit to duplicate the damage as a free extra instance. Chance read from
-// this aura's own DB2 data. Uses the same SpellNonMeleeDamage/DealSpellDamage idiom already
-// established in this file for spell_rog_saber_slash's extra-hit mechanic above.
+// "Your abilities have a $h% chance to hit the target twice each time they deal damage". EFFECT_0 is
+// SPELL_AURA_PROC_TRIGGER_SPELL_COPY, which has no engine handler, so the second hit is dealt here. The chance
+// (6%) and the 0.5 sec internal cooldown are the aura's own proc data and are rolled by the proc system.
 class spell_rog_weaponmaster : public AuraScript
 {
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        return eventInfo.GetDamageInfo() != nullptr;
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetDamage() && eventInfo.GetSpellInfo() && eventInfo.GetActionTarget();
     }
 
-    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
-        if (!roll_chance_i(aurEff->GetAmount()))
-            return;
+        PreventDefaultAction();
 
-        Unit* caster = eventInfo.GetActor();
+        Unit* caster = GetTarget();
         Unit* target = eventInfo.GetActionTarget();
-        if (!caster || !target)
-            return;
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
 
-        SpellNonMeleeDamage log(caster, target, GetSpellInfo(), {}, GetSpellInfo()->SchoolMask);
+        SpellNonMeleeDamage log(caster, target, spellInfo, { spellInfo->GetSpellXSpellVisualId(caster), 0 }, spellInfo->SchoolMask);
         log.damage = eventInfo.GetDamageInfo()->GetDamage();
         log.cleanDamage = log.damage;
         caster->DealSpellDamage(&log, false);
@@ -1211,15 +1405,13 @@ class spell_rog_weaponmaster : public AuraScript
 
     void Register() override
     {
-        // real Weaponmaster (193537) EFFECT_0 is SPELL_AURA_PROC_TRIGGER_SPELL_COPY, not DUMMY -
-        // ArgusCore's own AuraEffect handler for that aura type is a HandleNULL stub, so this
-        // script's manual re-damage is what actually implements the "hit twice" mechanic
         DoCheckProc += AuraCheckProcFn(spell_rog_weaponmaster::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_rog_weaponmaster::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL_COPY);
     }
 };
 
 // 1784 - Stealth
+// 115191 - Stealth (replaces 1784 for rogues with Subterfuge)
 class spell_rog_stealth : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1228,13 +1420,21 @@ class spell_rog_stealth : public AuraScript
         {
             SPELL_ROGUE_SANCTUARY,
             SPELL_ROGUE_STEALTH_STEALTH_AURA,
-            SPELL_ROGUE_STEALTH_SHAPESHIFT_AURA
+            SPELL_ROGUE_STEALTH_SHAPESHIFT_AURA,
+            SPELL_ROGUE_MASTER_OF_SHADOWS_ENERGIZE,
+            SPELL_ROGUE_MASTER_OF_SUBTLETY_BUFF,
+            SPELL_ROGUE_NIGHTSTALKER_BUFF,
+            SPELL_ROGUE_SHADOWSTRIKE_STEALTH_BONUS,
+            SPELL_ROGUE_SUBTERFUGE_AURA
         });
     }
 
     void HandleEffectApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
         Unit* target = GetTarget();
+
+        // the Subterfuge grace period ends when stealth is entered again
+        target->RemoveAurasDueToSpell(SPELL_ROGUE_SUBTERFUGE_AURA);
 
         target->CastSpell(target, SPELL_ROGUE_SANCTUARY, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
@@ -1248,20 +1448,71 @@ class spell_rog_stealth : public AuraScript
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
             .TriggeringAura = aurEff
         });
+
+        // Shadowstrike (Rank 2): more range and damage, and the leap behind the target, while Stealth is active
+        if (target->HasAura(SPELL_ROGUE_SHADOWSTRIKE_RANK_2))
+            target->CastSpell(target, SPELL_ROGUE_SHADOWSTRIKE_STEALTH_BONUS, CastSpellExtraArgsInit{
+                .TriggerFlags = TRIGGERED_FULL_MASK,
+                .TriggeringAura = aurEff
+            });
+
+        ApplyStealthTalentAuras(target, aurEff);
     }
 
-    void HandleEffectRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    void HandleEffectRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
         Unit* target = GetTarget();
 
         target->RemoveAurasDueToSpell(SPELL_ROGUE_STEALTH_STEALTH_AURA);
         target->RemoveAurasDueToSpell(SPELL_ROGUE_STEALTH_SHAPESHIFT_AURA);
+        target->RemoveAurasDueToSpell(SPELL_ROGUE_SHADOWSTRIKE_STEALTH_BONUS);
+
+        RemoveStealthTalentAuras(target);
+
+        // Subterfuge: abilities requiring Stealth stay usable for 115192's duration after Stealth breaks
+        if (target->HasAura(SPELL_ROGUE_SUBTERFUGE))
+            target->CastSpell(target, SPELL_ROGUE_SUBTERFUGE_AURA, CastSpellExtraArgsInit{
+                .TriggerFlags = TRIGGERED_FULL_MASK,
+                .TriggeringAura = aurEff
+            });
     }
 
     void Register() override
     {
         AfterEffectApply += AuraEffectApplyFn(spell_rog_stealth::HandleEffectApply, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
         AfterEffectRemove += AuraEffectRemoveFn(spell_rog_stealth::HandleEffectRemove, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 115192 - Subterfuge
+class spell_rog_subterfuge : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ROGUE_STEALTH_SHAPESHIFT_AURA });
+    }
+
+    void HandleEffectApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        // the stealth "stance" is what the client and the cast checks look at for abilities requiring Stealth
+        GetTarget()->CastSpell(GetTarget(), SPELL_ROGUE_STEALTH_SHAPESHIFT_AURA, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .TriggeringAura = aurEff
+        });
+    }
+
+    void HandleEffectRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // Stealth or Vanish took over in the meantime and owns the stance now
+        Unit* target = GetTarget();
+        if (!target->HasAuraType(SPELL_AURA_MOD_STEALTH))
+            target->RemoveAurasDueToSpell(SPELL_ROGUE_STEALTH_SHAPESHIFT_AURA);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_rog_subterfuge::HandleEffectApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_rog_subterfuge::HandleEffectRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -1410,12 +1661,14 @@ class spell_rog_vanish_aura : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_ROGUE_STEALTH });
+        return ValidateSpellInfo({ SPELL_ROGUE_STEALTH, SPELL_ROGUE_STEALTH_SUBTERFUGE });
     }
 
     void HandleEffectRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
-        GetTarget()->CastSpell(GetTarget(), SPELL_ROGUE_STEALTH, TRIGGERED_FULL_MASK);
+        Unit* target = GetTarget();
+        // Subterfuge replaces Stealth with 115191
+        target->CastSpell(target, target->HasAura(SPELL_ROGUE_SUBTERFUGE) ? SPELL_ROGUE_STEALTH_SUBTERFUGE : SPELL_ROGUE_STEALTH, TRIGGERED_FULL_MASK);
     }
 
     void Register() override
@@ -1427,15 +1680,84 @@ class spell_rog_vanish_aura : public AuraScript
 // 79134 - Venomous Wounds
 class spell_rog_venomous_wounds : public AuraScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_ROGUE_VENOM_RUSH, EFFECT_0 } });
+    }
+
     void HandleProc(AuraEffect* aurEff, ProcEventInfo& /*eventInfo*/)
     {
         int32 extraEnergy = aurEff->GetAmount();
+        // Venom Rush: Venomous Wounds grants $s1 additional Energy
+        if (AuraEffect const* venomRush = GetTarget()->GetAuraEffect(SPELL_ROGUE_VENOM_RUSH, EFFECT_0))
+            extraEnergy += venomRush->GetAmount();
+
         GetTarget()->ModifyPower(POWER_ENERGY, extraEnergy);
     }
 
     void Register() override
     {
         OnEffectProc += AuraEffectProcFn(spell_rog_venomous_wounds::HandleProc, EFFECT_1, SPELL_AURA_DUMMY);
+    }
+};
+
+// 35551 - Combat Potency
+// "Your off-hand attacks have a $s1% chance to generate $35546s1 Energy": the chance is the amount of the
+// trigger effect, the aura's own proc chance is 100.
+class spell_rog_combat_potency : public AuraScript
+{
+    bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetAttackType() == OFF_ATTACK && roll_chance_i(aurEff->GetAmount());
+    }
+
+    void Register() override
+    {
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_rog_combat_potency::CheckProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 193640 - Elaborate Planning
+// "Your finishing moves grant..." - the trigger effect carries no spell class mask to restrict it itself
+class spell_rog_elaborate_planning : public AuraScript
+{
+    bool CheckProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+    {
+        return GetFinishingMoveCPCost(eventInfo.GetProcSpell()).value_or(0) > 0;
+    }
+
+    void Register() override
+    {
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_rog_elaborate_planning::CheckProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 14190 - Seal Fate
+// "When you critically strike with a melee attack that generates combo points, you gain an additional combo
+// point per critical strike". The critical strike requirement is the spell_proc HitMask.
+class spell_rog_seal_fate : public AuraScript
+{
+    bool CheckProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (!spellInfo)
+            return false;
+
+        // the two strikes of Mutilate (1329) are separate triggered spells, the combo points are on 1329 itself
+        if (spellInfo->Id == SPELL_ROGUE_MUTILATE_MAIN_HAND || spellInfo->Id == SPELL_ROGUE_MUTILATE_OFF_HAND)
+            return true;
+
+        for (SpellEffectInfo const& spellEffectInfo : spellInfo->GetEffects())
+            if (spellEffectInfo.IsEffect(SPELL_EFFECT_ENERGIZE) && spellEffectInfo.MiscValue == POWER_COMBO_POINTS)
+                return true;
+
+        return false;
+    }
+
+    void Register() override
+    {
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_rog_seal_fate::CheckProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 
@@ -1446,8 +1768,10 @@ void AddSC_rogue_spell_scripts()
     RegisterSpellScript(spell_rog_alacrity);
     RegisterSpellAndAuraScriptPair(spell_rog_cannonball_barrage, spell_rog_cannonball_barrage_aura);
     RegisterSpellScript(spell_rog_cheat_death);
+    RegisterSpellScript(spell_rog_combat_potency);
     RegisterSpellScript(spell_rog_deadly_poison);
     RegisterSpellScript(spell_rog_deepening_shadows);
+    RegisterSpellScript(spell_rog_elaborate_planning);
     RegisterSpellScript(spell_rog_envenom);
     RegisterSpellScript(spell_rog_eviscerate);
     RegisterSpellScript(spell_rog_grappling_hook);
@@ -1458,23 +1782,24 @@ void AddSC_rogue_spell_scripts()
     RegisterSpellScript(spell_rog_between_the_eyes);
     RegisterSpellScript(spell_rog_kingsbane);
     RegisterSpellScript(spell_rog_mastery_main_gauche);
-    RegisterSpellScript(spell_rog_night_terrors);
+    RegisterSpellAndAuraScriptPair(spell_rog_nightblade, spell_rog_nightblade_aura);
     RegisterSpellScript(spell_rog_pickpocket);
     RegisterSpellScript(spell_rog_poisoned_knife);
     RegisterSpellScript(spell_rog_premeditation);
-    RegisterSpellScript(spell_rog_prey_on_the_weak);
     RegisterSpellScript(spell_rog_restless_blades);
     RegisterSpellScript(spell_rog_roll_the_bones);
     RegisterSpellScript(spell_rog_rupture);
     RegisterSpellScript(spell_rog_ruthlessness);
-    RegisterSpellScript(spell_rog_shadow_dance);
+    RegisterSpellAndAuraScriptPair(spell_rog_shadow_dance, spell_rog_shadow_dance_aura);
     RegisterSpellScript(spell_rog_shadow_techniques);
     RegisterSpellScript(spell_rog_fan_of_knives);
     RegisterSpellScript(spell_rog_shadowstrike);
     RegisterSpellScript(spell_rog_shadow_focus);
     RegisterSpellScript(spell_rog_shuriken_storm);
     RegisterSpellScript(spell_rog_saber_slash);
+    RegisterSpellScript(spell_rog_seal_fate);
     RegisterSpellScript(spell_rog_stealth);
+    RegisterSpellScript(spell_rog_subterfuge);
     RegisterSpellScript(spell_rog_weaponmaster);
     RegisterSpellAndAuraScriptPair(spell_rog_tricks_of_the_trade, spell_rog_tricks_of_the_trade_aura);
     RegisterSpellScript(spell_rog_tricks_of_the_trade_proc);
