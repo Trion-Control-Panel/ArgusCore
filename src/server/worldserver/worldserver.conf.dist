@@ -1028,6 +1028,17 @@ ResetSchedule.Hour = 8
 Quests.EnableQuestTracker = 0
 
 #
+#    Quests.TaskQuests.AutoGrant
+#        Description: Bonus objectives (task quests) are granted when a player enters their area and taken away when
+#                     they leave it, keep their progress while away, use quest log slots 25-49 so they never count
+#                     against the 25-quest limit, and auto-complete ones reward themselves. Not tested in game yet.
+#                     Disabled, task quests behave exactly as before. Needs a restart.
+#        Default:     0  - (Disabled)
+#                     1  - (Enabled)
+
+Quests.TaskQuests.AutoGrant = 0
+
+#
 #    Quests.LowLevelHideDiff
 #        Description: Level difference between player and quest level at which quests are
 #                     considered trivial and are not shown via exclamation mark (!) at quest

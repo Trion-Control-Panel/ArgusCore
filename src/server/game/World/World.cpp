@@ -635,6 +635,7 @@ void World::LoadConfigSettings(bool reload)
         { .Name = "ActivateWeather"sv, .DefaultValue = true, .Index = CONFIG_WEATHER },
         { .Name = "Event.Announce"sv, .DefaultValue = false, .Index = CONFIG_EVENT_ANNOUNCE },
         { .Name = "Quests.EnableQuestTracker"sv, .DefaultValue = false, .Index = CONFIG_QUEST_ENABLE_QUEST_TRACKER },
+        { .Name = "Quests.TaskQuests.AutoGrant"sv, .DefaultValue = false, .Index = CONFIG_QUEST_TASK_AUTO_GRANT, .Reloadable = false },
         { .Name = "Quests.IgnoreRaid"sv, .DefaultValue = false, .Index = CONFIG_QUEST_IGNORE_RAID },
         { .Name = "Quests.IgnoreAutoAccept"sv, .DefaultValue = false, .Index = CONFIG_QUEST_IGNORE_AUTO_ACCEPT },
         { .Name = "Quests.IgnoreAutoComplete"sv, .DefaultValue = false, .Index = CONFIG_QUEST_IGNORE_AUTO_COMPLETE },
