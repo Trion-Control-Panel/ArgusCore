@@ -407,6 +407,7 @@ TEST_CASE("Lifecycle: MP-080 maps built and destroyed in sequence share one pool
     uint32 const threadsWithoutPool = ReadProcStatus("Threads");
     uint32 const budget = MapPartitionMgr::GetWorkerThreadBudget();
     REQUIRE(budget >= 1);
+    uint32 threadsAfterFirstRound = 0;
 
     char const* const layouts[] = { "2x2", "3x3", "4x4", "2x2", "8x8" };
     for (uint32 round = 0; round < std::size(layouts); ++round)
@@ -420,8 +421,15 @@ TEST_CASE("Lifecycle: MP-080 maps built and destroyed in sequence share one pool
         for (uint32 tick = 0; tick < 3; ++tick)
             fixture.Tick();
 
+        // The first fan-out tick starts the pool; later rounds reuse it, so the thread count must not grow again. (The first map
+        // can also start one lazy helper thread of its own, e.g. when the test runs alone in its process, so round 0 checks >=.)
         REQUIRE(sMapPartitionMgr->HasWorkerPool());
-        REQUIRE(ReadProcStatus("Threads") == threadsWithoutPool + budget);
+        uint32 const threadsNow = ReadProcStatus("Threads");
+        REQUIRE(threadsNow >= threadsWithoutPool + budget);
+        if (round == 0)
+            threadsAfterFirstRound = threadsNow;
+        else
+            REQUIRE(threadsNow == threadsAfterFirstRound);
         std::set<int32> slots;
         for (TestWorldObject* anchor : anchors)
         {
@@ -444,7 +452,15 @@ TEST_CASE("Lifecycle: MP-080 maps built and destroyed in sequence share one pool
     REQUIRE(threadsWithPool >= threadsWithoutPool + budget);
     sMapPartitionMgr->ReleaseIdleWorkerPool(1);
     REQUIRE_FALSE(sMapPartitionMgr->HasWorkerPool());
-    REQUIRE(ReadProcStatus("Threads") == threadsWithPool - budget);
+    // pthread_join returns once the thread has cleared its tid, which can be before the kernel drops it from the process's
+    // "Threads" count; poll briefly instead of reading once.
+    uint32 threadsAfterRelease = ReadProcStatus("Threads");
+    for (uint32 attempt = 0; attempt < 200 && threadsAfterRelease > threadsWithPool - budget; ++attempt)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        threadsAfterRelease = ReadProcStatus("Threads");
+    }
+    REQUIRE(threadsAfterRelease == threadsWithPool - budget);
 
     // a serial-only map does not bring it back; the next fan-out tick does
     {

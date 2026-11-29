@@ -1665,6 +1665,8 @@ TEST_CASE("PathGenerator: the tasks of every fan-out slot path concurrently on t
     std::array<std::atomic<uint32>, Shards> goodPaths;
     std::array<std::atomic<uint32>, Shards> badPaths;
     std::array<TestWorldObject*, Shards> objects;
+    // the thread each slot task ran on in the rendezvous tick (later ticks do not rendezvous, so their threads prove nothing)
+    std::array<std::thread::id, Shards> rendezvousThreads;
     for (uint32 shard = 0; shard < Shards; ++shard)
     {
         goodPaths[shard] = 0;
@@ -1676,7 +1678,10 @@ TEST_CASE("PathGenerator: the tasks of every fan-out slot path concurrently on t
             // all four slot tasks are inside Update() before any of them starts pathing (the main
             // thread helps while it waits, so one of them may be the main thread)
             if (rendezvous.Arrived.load() < Shards)
+            {
+                rendezvousThreads[shard] = std::this_thread::get_id();
                 rendezvous.ArriveAndWait();
+            }
             for (uint32 i = 0; i < pathsPerTick; ++i)
             {
                 // a fresh generator per path, as most movement generators do
@@ -1704,13 +1709,13 @@ TEST_CASE("PathGenerator: the tasks of every fan-out slot path concurrently on t
         REQUIRE(slot >= 0);
         REQUIRE(slot < int32(Shards));
         slots.insert(slot);
-        threads.insert(objects[shard]->GetLastUpdateThread());
+        threads.insert(rendezvousThreads[shard]);
         REQUIRE(badPaths[shard].load() == 0);
         REQUIRE(goodPaths[shard].load() == pathsPerTick * ticks);
         REQUIRE(NodeCount(nav.Query(uint32(slot))) > 0);
     }
     REQUIRE(slots.size() == Shards);
-    // the rendezvous proves the four ran at the same time, hence on four distinct threads
+    // the rendezvous proves the four ran at the same time in that tick, hence on four distinct threads
     REQUIRE(threads.size() == Shards);
 }
 

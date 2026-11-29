@@ -1875,6 +1875,15 @@ TEST_CASE("Deferred ops: thousands of operations issued by all shard workers in 
     uint32 const shardCount = fixture.GetShardCount();
     REQUIRE(shardCount == 9);
 
+    // Every shard's hook waits until all nine are inside at once; with fewer threads able to run slot tasks the rendezvous can
+    // never complete, so the case is skipped there (CI runners have four).
+    uint32 const slotCapacity = MapPartitionMgr::GetWorkerThreadBudget() + 1;
+    if (slotCapacity < shardCount)
+    {
+        WARN("skipped: only " << slotCapacity << " threads can run slot tasks at once, this case needs " << shardCount);
+        return;
+    }
+
     uint32 const rounds = 3 + StressScale();
     uint32 const createdPerRound = 250;     // synchronous inserts per shard and round
     uint32 const deferredPerRound = 250;    // foreign-shard inserts per shard and round
