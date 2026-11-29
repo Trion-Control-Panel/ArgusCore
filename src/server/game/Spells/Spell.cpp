@@ -7447,7 +7447,14 @@ SpellCastResult Spell::CheckMovement() const
 int32 Spell::CalculateDamage(SpellEffectInfo const& spellEffectInfo, Unit const* target, float* var /*= nullptr*/) const
 {
     bool needRecalculateBasePoints = !(m_spellValue->CustomBasePointsMask & (1 << spellEffectInfo.EffectIndex));
-    return m_caster->CalculateSpellDamage(target, spellEffectInfo, needRecalculateBasePoints ? nullptr : &m_spellValue->EffectBasePoints[spellEffectInfo.EffectIndex], var, m_castItemEntry, m_castItemLevel);
+    if (var)
+        *var = 0.0f;
+
+    // TakePower runs before the effects, so the caster's combo points are already gone when a per-combo-point effect
+    // (EffectPointsPerResource) is calculated: hand over the amount this cast consumed instead
+    Optional<int32> spentComboPoints = GetPowerTypeCostAmount(POWER_COMBO_POINTS);
+    return spellEffectInfo.CalcValue(m_caster, needRecalculateBasePoints ? nullptr : &m_spellValue->EffectBasePoints[spellEffectInfo.EffectIndex], target, var,
+        m_castItemEntry, m_castItemLevel, spentComboPoints ? &*spentComboPoints : nullptr);
 }
 
 bool Spell::CanAutoCast(Unit* target)

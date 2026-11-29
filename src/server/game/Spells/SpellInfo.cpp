@@ -488,7 +488,8 @@ bool SpellEffectInfo::IsUnitOwnedAuraEffect() const
     return IsAreaAuraEffect() || Effect == SPELL_EFFECT_APPLY_AURA || Effect == SPELL_EFFECT_APPLY_AURA_ON_PET;
 }
 
-int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 const* bp /*= nullptr*/, Unit const* target /*= nullptr*/, float* variance /*= nullptr*/, uint32 castItemId /*= 0*/, int32 itemLevel /*= -1*/) const
+int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 const* bp /*= nullptr*/, Unit const* target /*= nullptr*/, float* variance /*= nullptr*/, uint32 castItemId /*= 0*/, int32 itemLevel /*= -1*/,
+    int32 const* spentComboPoints /*= nullptr*/) const
 {
     double basePointsPerLevel = RealPointsPerLevel;
     // TODO: this needs to be a float, not rounded
@@ -514,7 +515,7 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 
     if (Scaling.Coefficient != 0.0f)
     {
         if (Scaling.ResourceCoefficient)
-            comboDamage *= Scaling.ResourceCoefficient * value;
+            comboDamage = Scaling.ResourceCoefficient * value;
     }
     else if (GetScalingExpectedStat() == ExpectedStatType::None)
     {
@@ -535,9 +536,10 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster /*= nullptr*/, int32 
     // random damage
     if (casterUnit)
     {
-        // bonus amount from combo points
+        // bonus amount from combo points. A cast has already paid its combo points when its effects are calculated,
+        // so it supplies the amount it consumed; everything else reads the caster's current combo points
         if (comboDamage)
-            if (int32 comboPoints = casterUnit->GetPower(POWER_COMBO_POINTS))
+            if (int32 comboPoints = spentComboPoints ? *spentComboPoints : casterUnit->GetPower(POWER_COMBO_POINTS))
                 value += comboDamage * comboPoints;
     }
 
