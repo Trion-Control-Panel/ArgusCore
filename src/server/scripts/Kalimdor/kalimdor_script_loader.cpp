@@ -113,6 +113,9 @@ void AddSC_instance_throne_of_the_four_winds();
 // The Lost City of the Tol'vir
 void AddSC_boss_general_husam();
 void AddSC_boss_lockmaw();
+void AddSC_boss_high_prophet_barim();
+void AddSC_boss_siamat();
+void AddSC_lost_city_of_the_tolvir();
 void AddSC_instance_lost_city_of_the_tolvir();
 // The Vortex Pinnacle
 void AddSC_instance_vortex_pinnacle();
@@ -264,6 +267,9 @@ void AddKalimdorScripts()
     // The Lost City of the Tol'vir
     AddSC_boss_general_husam();
     AddSC_boss_lockmaw();
+    AddSC_boss_high_prophet_barim();
+    AddSC_boss_siamat();
+    AddSC_lost_city_of_the_tolvir();
     AddSC_instance_lost_city_of_the_tolvir();
     // The Vortex Pinnacle
     AddSC_instance_vortex_pinnacle();

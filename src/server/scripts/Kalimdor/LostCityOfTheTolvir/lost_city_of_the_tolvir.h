@@ -39,7 +39,14 @@ enum LCTData
     DATA_ADD_STALKER_3,
     DATA_ADD_STALKER_4,
     DATA_DUST_FLAIL,
-    DATA_HEROIC_AUGH_DESPAWNED
+    DATA_HEROIC_AUGH_DESPAWNED,
+    DATA_BLAZE_OF_THE_HEAVENS,
+    DATA_HARBINGER_OF_DARKNESS,
+    DATA_SERVANT_OF_SIAMAT_1,
+    DATA_SERVANT_OF_SIAMAT_2,
+    DATA_SERVANT_OF_SIAMAT_3,
+    DATA_SIAMAT_ENABLED,
+    DATA_SIAMAT_PLATFORM
 };
 
 enum LCTCreatureIds
@@ -65,6 +72,42 @@ enum LCTCreatureIds
     NPC_DUST_FLAIL_CASTER           = 43650,
     NPC_AUGH_ADD_1                  = 45379,
     NPC_AUGH_ADD_2                  = 45378,
+
+    /*High Prophet Barim*/
+    NPC_REPENTANCE                  = 43817,
+    NPC_BLAZE_OF_THE_HEAVENS        = 48906,
+    NPC_BLAZE_OF_THE_HEAVENS_SUMMONER = 48904,
+    NPC_VEIL_OF_TWILIGHT            = 43926,
+    NPC_SOUL_FRAGMENT               = 43934,
+    NPC_HARBINGER_OF_DARKNESS       = 43927,
+
+    /*Siamat*/
+    NPC_SERVANT_OF_SIAMAT_1         = 45259,
+    NPC_SERVANT_OF_SIAMAT_2         = 45268,
+    NPC_SERVANT_OF_SIAMAT_3         = 45269,
+    NPC_MINION_OF_SIAMAT            = 44704,
+    NPC_MINION_OF_SIAMAT_STORM      = 44713,
+    NPC_CLOUD_BURST                 = 44541,
+
+    // Trash and misc
+    NPC_AUGH_INTRO                  = 45377,
+    NPC_WIND_TUNNEL                 = 48092,
+    NPC_WIND_TUNNEL_LANDING_ZONE    = 48097
+};
+
+enum LCTGameObjectIds
+{
+    GO_SIAMATS_PLATFORM             = 205365
+};
+
+enum LCTActions
+{
+    ACTION_SIAMAT_UNLEASHED         = 1
+};
+
+enum LCTMisc
+{
+    ZONE_ID_LOST_CITY               = 5396
 };
 
 template <class AI, class T>
