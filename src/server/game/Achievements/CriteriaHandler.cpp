@@ -697,6 +697,7 @@ void CriteriaHandler::UpdateCriteria(Criteria const* criteria, uint64 miscValue1
         case CriteriaType::EnterArea:
         case CriteriaType::LeaveArea:
         case CriteriaType::RecruitGarrisonFollower:
+        case CriteriaType::UpgradeGarrison:
         case CriteriaType::LearnHeirloom:
         case CriteriaType::ActivelyReachLevel:
         case CriteriaType::CollectTransmogSetFromGroup:
@@ -812,7 +813,6 @@ void CriteriaHandler::UpdateCriteria(Criteria const* criteria, uint64 miscValue1
         case CriteriaType::WinPetBattle:
         case CriteriaType::PlayerObtainPetThroughBattle:
         case CriteriaType::ActivateGarrisonBuilding:
-        case CriteriaType::UpgradeGarrison:
         case CriteriaType::StartAnyGarrisonMissionWithFollowerType:
         case CriteriaType::SucceedAnyGarrisonMissionWithFollowerType:
         case CriteriaType::RecruitAnyGarrisonFollower:
@@ -1246,6 +1246,7 @@ bool CriteriaHandler::IsCompletedCriteria(Criteria const* criteria, uint64 requi
         case CriteriaType::EnterArea:
         case CriteriaType::LeaveArea:
         case CriteriaType::RecruitGarrisonFollower:
+        case CriteriaType::UpgradeGarrison:
         case CriteriaType::HonorLevelIncrease:
         case CriteriaType::PrestigeLevelIncrease:
         case CriteriaType::ActivelyReachLevel:
@@ -1645,6 +1646,11 @@ bool CriteriaHandler::RequirementsSatisfied(Criteria const* criteria, uint64 mis
             break;
         case CriteriaType::RecruitGarrisonFollower:
             if (miscValue1 != uint32(criteria->Entry->Asset.GarrFollowerID))
+                return false;
+            break;
+        case CriteriaType::UpgradeGarrison:
+            // the asset is the tier reached
+            if (miscValue1 != uint32(criteria->Entry->Asset.ID))
                 return false;
             break;
         case CriteriaType::SucceedGarrisonMission:

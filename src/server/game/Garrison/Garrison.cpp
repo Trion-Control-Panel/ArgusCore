@@ -28,8 +28,30 @@
 #include "ObjectMgr.h"
 #include "PhasingHandler.h"
 #include "Player.h"
+#include "QuestDef.h"
 #include "VehicleDefines.h"
+#include "WorldSession.h"
 #include "advstd.h"
+
+namespace
+{
+constexpr uint32 CURRENCY_GARRISON_RESOURCES = 824;
+
+// the quests that ask for the next tier ("Bigger is Better", "My Very Own Fortress" / "My Very Own Castle"):
+// a garrison is upgraded while its owner is on one of them
+constexpr uint32 UpgradeQuests[2][2] =
+{
+    { 36567, 36592 },   // to tier 2
+    { 36614, 36615 }    // to tier 3
+};
+
+// where the owner arrives in the upgraded garrison, by faction index and new tier
+Position const UpgradeArrivalPositions[2][2] =
+{
+    { { 5754.82f, 4495.425f, 132.50f, 2.90f }, { 5622.5063f, 4465.5161f, 130.1637f, 0.0f } },   // Horde, tier 2 and 3
+    { { 1759.94f, 184.86f, 71.50f, 0.57f }, { 1759.94f, 184.86f, 71.50f, 0.57f } }              // Alliance, tier 2 and 3
+};
+}
 
 Garrison::Garrison(Player* owner) : _owner(owner), _siteLevel(nullptr), _followerActivationsRemainingToday(1)
 {
@@ -281,8 +303,72 @@ void Garrison::InitializePlots()
     }
 }
 
+GarrisonError Garrison::CheckUpgrade(bool checkCost) const
+{
+    GarrSiteLevelEntry const* nextLevel = sGarrisonMgr.GetGarrSiteLevelEntry(_siteLevel->GarrSiteID, _siteLevel->GarrLevel + 1);
+    if (!nextLevel || !sMapStore.LookupEntry(nextLevel->MapID))
+        return GARRISON_ERROR_INVALID_GARRISON_LEVEL;
+
+    std::size_t tier = _siteLevel->GarrLevel - 1;
+    if (tier >= std::size(UpgradeQuests) || std::ranges::none_of(UpgradeQuests[tier], [this](uint32 questId)
+    {
+        return _owner->FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE;
+    }))
+        return GARRISON_ERROR_UPGRADE_CONDITION_FAILED;
+
+    if (checkCost)
+    {
+        if (!_owner->HasCurrency(CURRENCY_GARRISON_RESOURCES, _siteLevel->UpgradeCost))
+            return GARRISON_ERROR_NOT_ENOUGH_CURRENCY;
+
+        if (!_owner->HasEnoughMoney(uint64(_siteLevel->UpgradeGoldCost) * GOLD))
+            return GARRISON_ERROR_NOT_ENOUGH_GOLD;
+    }
+
+    return GARRISON_SUCCESS;
+}
+
 void Garrison::Upgrade()
 {
+    WorldPackets::Garrison::GarrisonUpgradeResult upgradeResult;
+    upgradeResult.Result = CheckUpgrade(true);
+    upgradeResult.GarrSiteLevelID = _siteLevel->ID;
+    if (upgradeResult.Result != GARRISON_SUCCESS)
+    {
+        _owner->SendDirectMessage(upgradeResult.Write());
+        return;
+    }
+
+    // each tier is a map of its own: the plots of this one go with it
+    Map* oldMap = FindMap();
+    bool wasInside = _owner->GetMapId() == _siteLevel->MapID;
+    for (auto& [garrPlotInstanceId, plot] : _plots)
+    {
+        if (oldMap)
+            plot.DeleteGameObject(oldMap);
+
+        plot.BuildingInfo.Spawns.clear();
+        plot.BuildingInfo.Guid.Clear();
+    }
+
+    _owner->RemoveCurrency(CURRENCY_GARRISON_RESOURCES, _siteLevel->UpgradeCost, CurrencyDestroyReason::Garrison);
+    _owner->ModifyMoney(-int64(_siteLevel->UpgradeGoldCost) * GOLD, false);
+
+    _siteLevel = sGarrisonMgr.GetGarrSiteLevelEntry(_siteLevel->GarrSiteID, _siteLevel->GarrLevel + 1);
+    InitializePlots();
+
+    upgradeResult.GarrSiteLevelID = _siteLevel->ID;
+    _owner->SendDirectMessage(upgradeResult.Write());
+
+    // the plots moved and new ones opened
+    _owner->GetSession()->SendGarrisonInfo();
+    SendRemoteInfo();
+    PhasingHandler::OnConditionChange(_owner);
+
+    _owner->UpdateCriteria(CriteriaType::UpgradeGarrison, _siteLevel->GarrLevel);
+
+    if (wasInside)
+        _owner->TeleportTo(WorldLocation(_siteLevel->MapID, UpgradeArrivalPositions[GetFaction()][_siteLevel->GarrLevel - 2]));
 }
 
 void Garrison::Enter() const
@@ -401,6 +487,8 @@ void Garrison::PlaceBuilding(uint32 garrPlotInstanceId, uint32 garrBuildingId)
 
         if (oldBuildingId)
         {
+            RemoveFollowersFromBuilding(oldBuildingId);
+
             WorldPackets::Garrison::GarrisonBuildingRemoved buildingRemoved;
             buildingRemoved.GarrTypeID = GetType();
             buildingRemoved.Result = GARRISON_SUCCESS;
@@ -528,6 +616,61 @@ Garrison::Follower const* Garrison::GetFollower(uint64 dbId) const
         return &itr->second;
 
     return nullptr;
+}
+
+void Garrison::AssignFollowerToBuilding(uint32 garrPlotInstanceId, uint64 dbId)
+{
+    WorldPackets::Garrison::GarrisonAssignFollowerToBuildingResult assignResult;
+    assignResult.FollowerDBID = dbId;
+    assignResult.PlotInstanceID = garrPlotInstanceId;
+    assignResult.Result = CheckFollowerAssignment(garrPlotInstanceId, dbId);
+    if (assignResult.Result == GARRISON_SUCCESS)
+        _followers[dbId].PacketInfo.CurrentBuildingID = GetPlot(garrPlotInstanceId)->BuildingInfo.PacketInfo->GarrBuildingID;
+
+    _owner->SendDirectMessage(assignResult.Write());
+}
+
+void Garrison::RemoveFollowerFromBuilding(uint64 dbId)
+{
+    auto itr = _followers.find(dbId);
+    if (itr == _followers.end() || !itr->second.PacketInfo.CurrentBuildingID)
+        return;
+
+    itr->second.PacketInfo.CurrentBuildingID = 0;
+
+    WorldPackets::Garrison::GarrisonUpdateFollower updateFollower;
+    updateFollower.Result = GARRISON_SUCCESS;
+    updateFollower.Follower = itr->second.PacketInfo;
+    _owner->SendDirectMessage(updateFollower.Write());
+}
+
+void Garrison::RemoveFollowersFromBuilding(uint32 garrBuildingId)
+{
+    for (auto const& [dbId, follower] : _followers)
+        if (follower.PacketInfo.CurrentBuildingID == garrBuildingId)
+            RemoveFollowerFromBuilding(dbId);
+}
+
+void Garrison::SetFollowerFavorite(uint64 dbId, bool favorite)
+{
+    WorldPackets::Garrison::GarrisonFollowerChangedStatus followerChangedStatus;
+    auto itr = _followers.find(dbId);
+    if (itr == _followers.end())
+    {
+        followerChangedStatus.Result = GARRISON_ERROR_INVALID_FOLLOWER;
+        followerChangedStatus.Follower.DbID = dbId;
+        _owner->SendDirectMessage(followerChangedStatus.Write());
+        return;
+    }
+
+    if (favorite)
+        itr->second.PacketInfo.FollowerStatus |= FOLLOWER_STATUS_FAVORITE;
+    else
+        itr->second.PacketInfo.FollowerStatus &= ~FOLLOWER_STATUS_FAVORITE;
+
+    followerChangedStatus.Result = GARRISON_SUCCESS;
+    followerChangedStatus.Follower = itr->second.PacketInfo;
+    _owner->SendDirectMessage(followerChangedStatus.Write());
 }
 
 void Garrison::BuildInfo(WorldPackets::Garrison::GarrisonInfo& garrison)
@@ -659,6 +802,42 @@ GarrisonError Garrison::CheckBuildingRemoval(uint32 garrPlotInstanceId) const
 
     if (plot->BuildingInfo.CanActivate())
         return GARRISON_ERROR_BUILDING_EXISTS;
+
+    return GARRISON_SUCCESS;
+}
+
+GarrisonError Garrison::CheckFollowerAssignment(uint32 garrPlotInstanceId, uint64 dbId) const
+{
+    Plot const* plot = GetPlot(garrPlotInstanceId);
+    if (!plot)
+        return GARRISON_ERROR_INVALID_PLOT_INSTANCEID;
+
+    if (!plot->BuildingInfo.PacketInfo)
+        return GARRISON_ERROR_NO_BUILDING;
+
+    if (!plot->BuildingInfo.PacketInfo->Active)
+        return GARRISON_ERROR_BUILDING_NOT_ACTIVE;
+
+    Follower const* follower = GetFollower(dbId);
+    if (!follower)
+        return GARRISON_ERROR_INVALID_FOLLOWER;
+
+    if (follower->PacketInfo.FollowerStatus & FOLLOWER_STATUS_INACTIVE)
+        return GARRISON_ERROR_FOLLOWER_INACTIVE;
+
+    if (follower->PacketInfo.CurrentMissionID)
+        return GARRISON_ERROR_FOLLOWER_ALREADY_ON_MISSION;
+
+    if (follower->PacketInfo.CurrentBuildingID)
+        return GARRISON_ERROR_FOLLOWER_IN_BUILDING;
+
+    // a building takes a follower when it has a trait for one to work with, and only one at a time
+    uint32 garrBuildingId = plot->BuildingInfo.PacketInfo->GarrBuildingID;
+    if (!sGarrBuildingStore.AssertEntry(garrBuildingId)->GarrAbilityID)
+        return GARRISON_ERROR_FOLLOWER_INVALID_FOR_BUILDING;
+
+    if (CountFollowers([garrBuildingId](Follower const& other) { return other.PacketInfo.CurrentBuildingID == garrBuildingId; }))
+        return GARRISON_ERROR_FOLLOWER_IN_BUILDING;
 
     return GARRISON_SUCCESS;
 }

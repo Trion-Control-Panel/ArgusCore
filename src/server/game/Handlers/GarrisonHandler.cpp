@@ -79,6 +79,47 @@ void WorldSession::HandleGarrisonCancelConstruction(WorldPackets::Garrison::Garr
         garrison->CancelBuildingConstruction(garrisonCancelConstruction.PlotInstanceID);
 }
 
+void WorldSession::HandleGarrisonCheckUpgradeable(WorldPackets::Garrison::GarrisonCheckUpgradeable& /*garrisonCheckUpgradeable*/)
+{
+    // only the Warlords garrison has tiers to upgrade to; the cost is checked when the upgrade is asked for
+    WorldPackets::Garrison::GarrisonIsUpgradeableResult isUpgradeableResult;
+    if (Garrison const* garrison = _player->GetGarrison())
+        isUpgradeableResult.Result = garrison->CheckUpgrade(false);
+    else
+        isUpgradeableResult.Result = GARRISON_ERROR_NO_GARRISON;
+
+    SendPacket(isUpgradeableResult.Write());
+}
+
+void WorldSession::HandleGarrisonUpgrade(WorldPackets::Garrison::GarrisonUpgrade& garrisonUpgrade)
+{
+    if (!_player->GetNPCIfCanInteractWith(garrisonUpgrade.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG_2_GARRISON_ARCHITECT))
+        return;
+
+    if (Garrison* garrison = _player->GetGarrison())
+        garrison->Upgrade();
+}
+
+void WorldSession::HandleGarrisonAssignFollowerToBuilding(WorldPackets::Garrison::GarrisonAssignFollowerToBuilding& garrisonAssignFollowerToBuilding)
+{
+    if (!_player->GetNPCIfCanInteractWith(garrisonAssignFollowerToBuilding.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG_2_GARRISON_ARCHITECT))
+        return;
+
+    // class halls have no buildings to work in
+    if (Garrison* garrison = _player->GetGarrison())
+        garrison->AssignFollowerToBuilding(garrisonAssignFollowerToBuilding.PlotInstanceID, garrisonAssignFollowerToBuilding.FollowerDBID);
+}
+
+void WorldSession::HandleGarrisonRemoveFollowerFromBuilding(
+    WorldPackets::Garrison::GarrisonRemoveFollowerFromBuilding& garrisonRemoveFollowerFromBuilding)
+{
+    if (!_player->GetNPCIfCanInteractWith(garrisonRemoveFollowerFromBuilding.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG_2_GARRISON_ARCHITECT))
+        return;
+
+    if (Garrison* garrison = _player->GetGarrison())
+        garrison->RemoveFollowerFromBuilding(garrisonRemoveFollowerFromBuilding.FollowerDBID);
+}
+
 void WorldSession::HandleGarrisonRequestBlueprintAndSpecializationData(WorldPackets::Garrison::GarrisonRequestBlueprintAndSpecializationData& /*garrisonRequestBlueprintAndSpecializationData*/)
 {
     if (Garrison* garrison = _player->GetGarrison())
@@ -121,6 +162,18 @@ void WorldSession::HandleGarrisonSetFollowerInactive(WorldPackets::Garrison::Gar
 
     if (ClassHall* classHall = _player->GetClassHall())
         classHall->GetFollowers().SetFollowerInactive(garrisonSetFollowerInactive.FollowerDBID, garrisonSetFollowerInactive.Inactive);
+}
+
+void WorldSession::HandleGarrisonSetFollowerFavorite(WorldPackets::Garrison::GarrisonSetFollowerFavorite& garrisonSetFollowerFavorite)
+{
+    if (IsGarrisonFollower(_player, garrisonSetFollowerFavorite.FollowerDBID))
+    {
+        _player->GetGarrison()->SetFollowerFavorite(garrisonSetFollowerFavorite.FollowerDBID, garrisonSetFollowerFavorite.Favorite);
+        return;
+    }
+
+    if (ClassHall* classHall = _player->GetClassHall())
+        classHall->GetFollowers().SetFollowerFavorite(garrisonSetFollowerFavorite.FollowerDBID, garrisonSetFollowerFavorite.Favorite);
 }
 
 void WorldSession::HandleGarrisonRemoveFollower(WorldPackets::Garrison::GarrisonRemoveFollower& garrisonRemoveFollower)
@@ -172,6 +225,17 @@ void WorldSession::HandleOpenMissionNpc(WorldPackets::Garrison::OpenMissionNpc& 
 {
     if (!_player->GetNPCIfCanInteractWith(openMissionNpc.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG_2_GARRISON_MISSION_NPC))
         return;
+
+    // the command table of a Warlords garrison, which stands inside it
+    Garrison const* garrison = _player->GetGarrison();
+    if (garrison && openMissionNpc.GarrFollowerTypeID == FOLLOWER_TYPE_GARRISON && _player->GetMapId() == garrison->GetSiteLevel()->MapID)
+    {
+        WorldPackets::Garrison::GarrisonOpenMissionNpc garrisonOpenMissionNpc;
+        garrisonOpenMissionNpc.NpcGUID = openMissionNpc.NpcGUID;
+        garrisonOpenMissionNpc.GarrFollowerTypeID = openMissionNpc.GarrFollowerTypeID;
+        SendPacket(garrisonOpenMissionNpc.Write());
+        return;
+    }
 
     if (ClassHall* classHall = _player->GetClassHall())
         classHall->GetMissions().OpenNpc(openMissionNpc.NpcGUID);

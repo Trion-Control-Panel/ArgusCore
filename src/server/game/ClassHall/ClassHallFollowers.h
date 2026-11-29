@@ -84,6 +84,7 @@ public:
     GarrisonError AddFollower(uint32 garrFollowerId, Optional<uint32> vitality = {});
     void RemoveFollower(uint64 dbId);
     void SetFollowerInactive(uint64 dbId, bool inactive);
+    void SetFollowerFavorite(uint64 dbId, bool favorite);
 
     Follower const* GetFollower(uint64 dbId) const;
     Follower const* GetChampion(uint32 garrFollowerId) const;

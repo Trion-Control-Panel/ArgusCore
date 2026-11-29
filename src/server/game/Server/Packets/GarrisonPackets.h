@@ -779,6 +779,107 @@ namespace WorldPackets
             int32 GarrMissionID = 0;
             uint32 Result = 0;
         };
+
+        class GarrisonCheckUpgradeable final : public ClientPacket
+        {
+        public:
+            explicit GarrisonCheckUpgradeable(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_CHECK_UPGRADEABLE, std::move(packet)) { }
+
+            void Read() override;
+
+            int32 GarrTypeID = 0;
+        };
+
+        class GarrisonIsUpgradeableResult final : public ServerPacket
+        {
+        public:
+            explicit GarrisonIsUpgradeableResult() : ServerPacket(SMSG_GARRISON_IS_UPGRADEABLE_RESULT, 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 Result = 0;
+        };
+
+        class GarrisonUpgrade final : public ClientPacket
+        {
+        public:
+            explicit GarrisonUpgrade(WorldPacket&& packet) : ClientPacket(CMSG_UPGRADE_GARRISON, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid NpcGUID;
+        };
+
+        class GarrisonUpgradeResult final : public ServerPacket
+        {
+        public:
+            explicit GarrisonUpgradeResult() : ServerPacket(SMSG_GARRISON_UPGRADE_RESULT, 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 Result = 0;
+            uint32 GarrSiteLevelID = 0;
+        };
+
+        class GarrisonAssignFollowerToBuilding final : public ClientPacket
+        {
+        public:
+            explicit GarrisonAssignFollowerToBuilding(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_ASSIGN_FOLLOWER_TO_BUILDING,
+                std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid NpcGUID;
+            uint32 PlotInstanceID = 0;
+            uint64 FollowerDBID = 0;
+        };
+
+        class GarrisonAssignFollowerToBuildingResult final : public ServerPacket
+        {
+        public:
+            explicit GarrisonAssignFollowerToBuildingResult() : ServerPacket(SMSG_GARRISON_ASSIGN_FOLLOWER_TO_BUILDING_RESULT, 8 + 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            uint64 FollowerDBID = 0;
+            uint32 Result = 0;
+            uint32 PlotInstanceID = 0;
+        };
+
+        class GarrisonRemoveFollowerFromBuilding final : public ClientPacket
+        {
+        public:
+            explicit GarrisonRemoveFollowerFromBuilding(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_REMOVE_FOLLOWER_FROM_BUILDING,
+                std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid NpcGUID;
+            uint64 FollowerDBID = 0;
+        };
+
+        class GarrisonSetFollowerFavorite final : public ClientPacket
+        {
+        public:
+            explicit GarrisonSetFollowerFavorite(WorldPacket&& packet) : ClientPacket(CMSG_GARRISON_SET_FOLLOWER_FAVORITE, std::move(packet)) { }
+
+            void Read() override;
+
+            uint64 FollowerDBID = 0;
+            bool Favorite = false;
+        };
+
+        // opens the mission table of a Warlords garrison; the class hall's is the adventure map
+        class GarrisonOpenMissionNpc final : public ServerPacket
+        {
+        public:
+            explicit GarrisonOpenMissionNpc() : ServerPacket(SMSG_GARRISON_OPEN_MISSION_NPC, 16 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid NpcGUID;
+            int32 GarrFollowerTypeID = 0;
+        };
     }
 }
 

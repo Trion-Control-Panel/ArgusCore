@@ -386,6 +386,28 @@ void ClassHallFollowers::SetFollowerInactive(uint64 dbId, bool inactive)
     _owner->SendDirectMessage(followerChangedStatus.Write());
 }
 
+void ClassHallFollowers::SetFollowerFavorite(uint64 dbId, bool favorite)
+{
+    WorldPackets::Garrison::GarrisonFollowerChangedStatus followerChangedStatus;
+    auto itr = _followers.find(dbId);
+    if (itr == _followers.end())
+    {
+        followerChangedStatus.Result = GARRISON_ERROR_INVALID_FOLLOWER;
+        followerChangedStatus.Follower.DbID = dbId;
+        _owner->SendDirectMessage(followerChangedStatus.Write());
+        return;
+    }
+
+    if (favorite)
+        itr->second.PacketInfo.FollowerStatus |= FOLLOWER_STATUS_FAVORITE;
+    else
+        itr->second.PacketInfo.FollowerStatus &= ~FOLLOWER_STATUS_FAVORITE;
+
+    followerChangedStatus.Result = GARRISON_SUCCESS;
+    followerChangedStatus.Follower = itr->second.PacketInfo;
+    _owner->SendDirectMessage(followerChangedStatus.Write());
+}
+
 ClassHallFollowers::Follower const* ClassHallFollowers::GetFollower(uint64 dbId) const
 {
     auto itr = _followers.find(dbId);

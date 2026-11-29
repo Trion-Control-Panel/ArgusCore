@@ -223,6 +223,7 @@ public:
 
     bool Create(uint32 garrSiteId);
     void Delete();
+    GarrisonError CheckUpgrade(bool checkCost) const;
     void Upgrade();
 
     void Enter() const;
@@ -248,6 +249,9 @@ public:
     // Followers
     void AddFollower(uint32 garrFollowerId);
     Follower const* GetFollower(uint64 dbId) const;
+    void AssignFollowerToBuilding(uint32 garrPlotInstanceId, uint64 dbId);
+    void RemoveFollowerFromBuilding(uint64 dbId);
+    void SetFollowerFavorite(uint64 dbId, bool favorite);
     template<typename Predicate>
     uint32 CountFollowers(Predicate&& predicate) const
     {
@@ -271,6 +275,8 @@ private:
     void InitializePlots();
     GarrisonError CheckBuildingPlacement(uint32 garrPlotInstanceId, uint32 garrBuildingId) const;
     GarrisonError CheckBuildingRemoval(uint32 garrPlotInstanceId) const;
+    GarrisonError CheckFollowerAssignment(uint32 garrPlotInstanceId, uint64 dbId) const;
+    void RemoveFollowersFromBuilding(uint32 garrBuildingId);
     Player* _owner;
     GarrSiteLevelEntry const* _siteLevel;
     uint32 _followerActivationsRemainingToday;

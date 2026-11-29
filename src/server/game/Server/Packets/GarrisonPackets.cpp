@@ -661,4 +661,65 @@ WorldPacket const* GarrisonMissionBonusRollResult::Write()
 
     return &_worldPacket;
 }
+
+void GarrisonCheckUpgradeable::Read()
+{
+    _worldPacket >> GarrTypeID;
+}
+
+WorldPacket const* GarrisonIsUpgradeableResult::Write()
+{
+    _worldPacket << uint32(Result);
+
+    return &_worldPacket;
+}
+
+void GarrisonUpgrade::Read()
+{
+    _worldPacket >> NpcGUID;
+}
+
+WorldPacket const* GarrisonUpgradeResult::Write()
+{
+    _worldPacket << uint32(Result);
+    _worldPacket << uint32(GarrSiteLevelID);
+
+    return &_worldPacket;
+}
+
+void GarrisonAssignFollowerToBuilding::Read()
+{
+    _worldPacket >> NpcGUID;
+    _worldPacket >> PlotInstanceID;
+    _worldPacket >> FollowerDBID;
+}
+
+WorldPacket const* GarrisonAssignFollowerToBuildingResult::Write()
+{
+    _worldPacket << uint64(FollowerDBID);
+    _worldPacket << uint32(Result);
+    _worldPacket << uint32(PlotInstanceID);
+
+    return &_worldPacket;
+}
+
+void GarrisonRemoveFollowerFromBuilding::Read()
+{
+    _worldPacket >> NpcGUID;
+    _worldPacket >> FollowerDBID;
+}
+
+void GarrisonSetFollowerFavorite::Read()
+{
+    _worldPacket >> FollowerDBID;
+    _worldPacket >> Bits<1>(Favorite);
+}
+
+WorldPacket const* GarrisonOpenMissionNpc::Write()
+{
+    _worldPacket << NpcGUID;
+    _worldPacket << int32(GarrFollowerTypeID);
+
+    return &_worldPacket;
+}
 }
