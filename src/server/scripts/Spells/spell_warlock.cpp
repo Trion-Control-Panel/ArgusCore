@@ -35,19 +35,32 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "Random.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
+#include <algorithm>
+#include <any>
+#include <array>
+#include <vector>
 
 enum WarlockSpells
 {
     SPELL_WARLOCK_ABSOLUTE_CORRUPTION               = 196103,
     SPELL_WARLOCK_AGONY                             = 980,
+    SPELL_WARLOCK_AGONY_ENERGIZE                    = 17941,
     SPELL_WARLOCK_BACKDRAFT                         = 196406,
     SPELL_WARLOCK_BACKDRAFT_PROC                    = 117828,
     SPELL_WARLOCK_CALL_DREADSTALKERS_SUMMON         = 193331,
+    // Improved Dreadstalkers' Wild Imps (creature 99737): two spells named "Call Dreadstalkers"
+    // whose destinations mirror the two Dreadstalker summons (193331/193332)
+    SPELL_WARLOCK_CALL_DREADSTALKERS_IMP_1          = 196273,
+    SPELL_WARLOCK_CALL_DREADSTALKERS_IMP_2          = 196274,
+    // caster aura required by Channel Demonfire (SpellAuraRestrictions.CasterAuraSpell of 196447)
+    SPELL_WARLOCK_CHANNEL_DEMONFIRE_ACTIVATOR       = 228312,
     SPELL_WARLOCK_CHANNEL_DEMONFIRE_DAMAGE          = 196448,
     // real id "Roaring Blaze" debuff (265931 doesn't exist); cross-referenced via Roaring
     // Blaze's (205184) own tooltip ("$205690s1") and 205690's own tooltip ("Damage taken from
@@ -56,14 +69,16 @@ enum WarlockSpells
     SPELL_WARLOCK_CONFLAGRATE_ENERGIZE              = 245330,
     SPELL_WARLOCK_CORRUPTION_DAMAGE                 = 146739,
     SPELL_WARLOCK_CREATE_HEALTHSTONE                = 23517,
-    // real id "Death's Embrace" (453189 is a later-expansion remake id); confirmed via
-    // wago.tools SpellEffect data - only 2 real effects (EFFECT_0 the damage-increase %,
-    // EFFECT_1 the health-threshold %), matching drain_life's own EFFECT_0/EFFECT_1 usage
+    // real id "Death's Embrace" (453189 is a later-expansion remake id): EFFECT_0 is the aura
+    // effect with the maximum damage increase %, EFFECT_1 a SPELL_EFFECT_DUMMY with the health threshold %
     SPELL_WARLOCK_DEATHS_EMBRACE                    = 234876,
     SPELL_WARLOCK_DEMONIC_CIRCLE_SUMMON             = 48018,
     SPELL_WARLOCK_DEMONBOLT                         = 157695,
     SPELL_WARLOCK_DEMONIC_CALLING                   = 205145,
     SPELL_WARLOCK_DEMONIC_CALLING_TRIGGER           = 205146,
+    // caster aura required by Demonic Circle: Teleport (SpellAuraRestrictions.CasterAuraSpell of
+    // 48020). Not in Spell.db2: a serverside spell (world.serverside_spell)
+    SPELL_WARLOCK_DEMONIC_CIRCLE_ALLOW_CAST         = 62388,
     SPELL_WARLOCK_DEMONIC_CIRCLE_TELEPORT           = 48020,
     // Demonic Gateway (111771, confirmed via independent web sources - WowDB/Wowhead both
     // agree - since neither reference core declares the base cast id explicitly, only its
@@ -77,6 +92,8 @@ enum WarlockSpells
     SPELL_WARLOCK_GATEWAY_TELEPORT_VISUAL_PURPLE      = 236671,
     NPC_WARLOCK_GATEWAY_GREEN                          = 59262,
     NPC_WARLOCK_GATEWAY_PURPLE                         = 59271,
+    SPELL_WARLOCK_DEMONWRATH_AURA                   = 193440,
+    SPELL_WARLOCK_DEMONWRATH_ENERGIZE               = 194379,
     SPELL_WARLOCK_DEVOUR_MAGIC_HEAL                 = 19658,
     SPELL_WARLOCK_DOOM                              = 603,
     SPELL_WARLOCK_DOOM_ENERGIZE                     = 193318,
@@ -84,37 +101,46 @@ enum WarlockSpells
     SPELL_WARLOCK_ERADICATION                       = 196412,
     SPELL_WARLOCK_EYE_LASER                         = 205231,
     SPELL_WARLOCK_ERADICATION_DEBUFF                = 196414,
+    SPELL_WARLOCK_FEAR_EFFECT                       = 118699,
+    SPELL_WARLOCK_FIRE_AND_BRIMSTONE                = 196408,
     SPELL_WARLOCK_FLAMESHADOW                       = 37379,
-    // FIXME: old active-glyph-system id (doesn't exist in Legion, same as Glyph of
-    // Felhunter/Succubus above) - spell_warl_soul_swap still fails Validate() on this and its
-    // own separate SOUL_SWAP_CD_MARKER problem below, so left as-is rather than a partial fix.
-    SPELL_WARLOCK_GLYPH_OF_SOUL_SWAP                = 56226,
     SPELL_WARLOCK_GRIMOIRE_OF_SYNERGY_BUFF          = 171982,
     SPELL_WARLOCK_HAND_OF_DOOM                      = 196283,
     SPELL_WARLOCK_HAND_OF_GULDAN_DAMAGE             = 86040,
-    SPELL_WARLOCK_HAND_OF_GULDAN_SUMMON             = 196282,
+    // Wild Imp summon (creature 55659, one per cast): the id Hand of Gul'dan's own tooltip reads
+    // its imp count from ("$104317m2"). 196282 summons creature 99739 "Wild Imps", an unselectable
+    // helper unit, not the pet.
+    SPELL_WARLOCK_HAND_OF_GULDAN_SUMMON             = 104317,
+    SPELL_WARLOCK_HEALTH_FUNNEL_HEAL                = 217979,
+    SPELL_WARLOCK_IMMOLATE                          = 348,
+    SPELL_WARLOCK_IMMOLATE_ENERGIZE                 = 193540,
     SPELL_WARLOCK_IMMOLATE_PERIODIC                 = 157736,
+    SPELL_WARLOCK_IMPENDING_DOOM                    = 196270,
+    SPELL_WARLOCK_IMPENDING_DOOM_SUMMON             = 196271,
     SPELL_WARLOCK_IMPLOSION_DAMAGE                  = 196278,
     SPELL_WARLOCK_IMPLOSION_JUMP                    = 205205,
-    // Wild Imp pet creature entry, needed by Implosion below to find the caster's currently
-    // active imps via Unit::m_Controlled - confirmed independently via Wowhead, since neither
-    // reference core actually defines this id anywhere (their own Implosion logic is dead,
-    // commented-out code referencing an undefined PET_ENTRY_WILD_IMP that never compiled).
+    // Wild Imp creature entries, needed by Implosion below to find the caster's currently
+    // active imps via Unit::m_Controlled: 55659 is summoned by Hand of Gul'dan (104317) and
+    // Impending Doom (196271), 99737 by Improved Dreadstalkers (196273/196274).
     NPC_WARLOCK_WILD_IMP                            = 55659,
+    NPC_WARLOCK_WILD_IMP_DREADSTALKER               = 99737,
     SPELL_WARLOCK_IMPROVED_DREADSTALKERS            = 196272,
-    SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_BUFF_R1    = 60955,
-    SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_BUFF_R2    = 60956,
-    SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_R1         = 18703,
-    SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_R2         = 18704,
+    SPELL_WARLOCK_INCINERATE_ENERGIZE               = 244670,
+    SPELL_WARLOCK_PHANTOM_SINGULARITY_DAMAGE        = 205246,
+    SPELL_WARLOCK_POWER_TRIP                        = 196605,
+    SPELL_WARLOCK_POWER_TRIP_ENERGIZE               = 216125,
     SPELL_WARLOCK_RAIN_OF_FIRE                      = 5740,
     SPELL_WARLOCK_RAIN_OF_FIRE_DAMAGE               = 42223,
     SPELL_WARLOCK_ROARING_BLAZE                     = 205184,
     SPELL_WARLOCK_SEED_OF_CORRUPTION_DAMAGE         = 27285,
     SPELL_WARLOCK_SEED_OF_CORRUPTION_GENERIC        = 32865,
     SPELL_WARLOCK_SHADOWBURN_ENERGIZE               = 245731,
+    SPELL_WARLOCK_SHADOWBURN_DEATH_ENERGIZE         = 29341,
     SPELL_WARLOCK_SHADOW_BOLT                       = 686,
     SPELL_WARLOCK_SHADOW_BOLT_ENERGIZE              = 194192,
     SPELL_WARLOCK_SHADOWFLAME                       = 37378,
+    SPELL_WARLOCK_SHADOWY_INSPIRATION               = 196269,
+    SPELL_WARLOCK_SHADOWY_INSPIRATION_EFFECT        = 196606,
     SPELL_WARLOCK_SOUL_CONDUIT_REFUND                = 215942,
     SPELL_WARLOCK_DEMONSKIN                         = 219272,
     SPELL_WARLOCK_SOUL_LEECH                        = 228974,
@@ -129,20 +155,38 @@ enum WarlockSpells
     // earlier migration, 2025_05_30_04), so Soul Fire has been silently non-functional since -
     // unbinding below since a wrong-but-bound id is no better than an unbound one.
     SPELL_WARLOCK_SOUL_FIRE_ENERGIZE                = 281490,
-    // SPELL_WARLOCK_SOUL_SWAP_CD_MARKER (94229) turned out to be a vestigial dependency -
-    // spell_warl_soul_swap checked it in Validate() but never actually used it, so it was dropped
-    // there rather than needing a fix. SOUL_SWAP_MOD_COST (92794) is a real remaining gap though:
-    // confirmed absent from Spell.db2 under any id (checked the immediate id neighborhood, no
-    // candidate found), and it IS actually used (spell_warl_soul_swap_exhale casts it for the
-    // cost-refund mechanic) - that dependency still blocks Validate() there.
-    SPELL_WARLOCK_SOUL_SWAP_CD_MARKER               = 94229,
     SPELL_WARLOCK_SOUL_SWAP_DOT_MARKER              = 92795,
-    SPELL_WARLOCK_SOUL_SWAP_MOD_COST                = 92794,
     SPELL_WARLOCK_SOUL_SWAP_OVERRIDE                = 86211,
     SPELL_WARLOCK_SOULSHATTER_EFFECT                = 32835,
+    SPELL_WARLOCK_UNSTABLE_AFFLICTION               = 30108,
+    SPELL_WARLOCK_UNSTABLE_AFFLICTION_DOT_1         = 233490,
+    SPELL_WARLOCK_UNSTABLE_AFFLICTION_DOT_2         = 233496,
+    SPELL_WARLOCK_UNSTABLE_AFFLICTION_DOT_3         = 233497,
+    SPELL_WARLOCK_UNSTABLE_AFFLICTION_DOT_4         = 233498,
+    SPELL_WARLOCK_UNSTABLE_AFFLICTION_DOT_5         = 233499,
     SPELL_WARLOCK_UNSTABLE_AFFLICTION_DAMAGE        = 196364,
     SPELL_WARLOCK_UNSTABLE_AFFLICTION_ENERGIZE      = 31117,
+    SPELL_WARLOCK_UNSTABLE_AFFLICTION_RANK_2        = 231791,
 };
+
+// The five auras Unstable Affliction (30108) can put on one target at the same time.
+constexpr std::array<uint32, 5> UnstableAfflictionDots =
+{
+    uint32(SPELL_WARLOCK_UNSTABLE_AFFLICTION_DOT_1),
+    uint32(SPELL_WARLOCK_UNSTABLE_AFFLICTION_DOT_2),
+    uint32(SPELL_WARLOCK_UNSTABLE_AFFLICTION_DOT_3),
+    uint32(SPELL_WARLOCK_UNSTABLE_AFFLICTION_DOT_4),
+    uint32(SPELL_WARLOCK_UNSTABLE_AFFLICTION_DOT_5)
+};
+
+// Calls predicate for each of the unit's own living demons (permanent pet, Wild Imps, Dreadstalkers, ...).
+template <typename Predicate>
+inline void ForEachActiveDemon(Unit const* owner, Predicate&& predicate)
+{
+    for (Unit* controlled : owner->m_Controlled)
+        if (controlled->IsAlive() && controlled->GetCreatureType() == CREATURE_TYPE_DEMON)
+            predicate(controlled);
+}
 
 enum MiscSpells
 {
@@ -180,6 +224,48 @@ class spell_warl_absolute_corruption : public SpellScript
     {
         OnEffectHitTarget += SpellEffectFn(spell_warl_absolute_corruption::HandleApply, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
     }
+};
+
+// 980 - Agony
+// EFFECT_1 is a periodic dummy ticking alongside the damage: "Damage starts low and increases over
+// the duration" (one more stack per tick, up to the aura's maximum - 6, raised by Agony Rank 2 and
+// Writhe in Agony through SpellModOp::MaxAuraStacks) and "Agony damage sometimes generates 1 Soul
+// Shard" (17941). The stack is raised with SetStackAmount, not ModStackAmount, which would also
+// refresh the duration on every tick.
+// The shard chance is not in the client data. As in both reference cores every tick adds 16 to a
+// counter that starts at a random value and pays out a shard at 100; unlike them the remainder is
+// kept instead of rerolled, so the long-term rate stays at 16% per tick, and the counter lives on
+// the aura (per target) because there is no per-caster store.
+class spell_warl_agony : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_AGONY_ENERGIZE });
+    }
+
+    void HandleDummyTick(AuraEffect const* aurEff)
+    {
+        if (uint32(GetStackAmount()) < GetAura()->CalcMaxStackAmount())
+            SetStackAmount(GetStackAmount() + 1);
+
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        _shardCounter += 16.0f;
+        if (_shardCounter < 100.0f)
+            return;
+
+        _shardCounter -= 100.0f;
+        caster->CastSpell(caster, SPELL_WARLOCK_AGONY_ENERGIZE, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warl_agony::HandleDummyTick, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+
+    float _shardCounter = frand(0.0f, 99.0f);
 };
 
 // Called by 17962 - Conflagrate
@@ -286,7 +372,13 @@ class spell_warl_call_dreadstalkers : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_CALL_DREADSTALKERS_SUMMON, SPELL_WARLOCK_HAND_OF_GULDAN_SUMMON });
+        return ValidateSpellInfo(
+        {
+            SPELL_WARLOCK_CALL_DREADSTALKERS_SUMMON,
+            uint32(SPELL_WARLOCK_CALL_DREADSTALKERS_SUMMON + 1),
+            SPELL_WARLOCK_CALL_DREADSTALKERS_IMP_1,
+            SPELL_WARLOCK_CALL_DREADSTALKERS_IMP_2
+        });
     }
 
     void HandleHit(SpellEffIndex /*effIndex*/) const
@@ -298,9 +390,10 @@ class spell_warl_call_dreadstalkers : public SpellScript
         caster->CastSpell(caster, SPELL_WARLOCK_CALL_DREADSTALKERS_SUMMON, true);
         caster->CastSpell(caster, SPELL_WARLOCK_CALL_DREADSTALKERS_SUMMON + 1, true);
 
+        // Improved Dreadstalkers: "Call Dreadstalkers now also summons $s1 Wild Imps", one per summon spell
         if (AuraEffect const* improvedDreadstalkers = caster->GetAuraEffect(SPELL_WARLOCK_IMPROVED_DREADSTALKERS, EFFECT_0))
             for (int32 i = 0; i < improvedDreadstalkers->GetAmount(); ++i)
-                caster->CastSpell(caster, SPELL_WARLOCK_HAND_OF_GULDAN_SUMMON, true);
+                caster->CastSpell(caster, (i % 2) ? SPELL_WARLOCK_CALL_DREADSTALKERS_IMP_2 : SPELL_WARLOCK_CALL_DREADSTALKERS_IMP_1, true);
     }
 
     void Register() override
@@ -309,16 +402,11 @@ class spell_warl_call_dreadstalkers : public SpellScript
     }
 };
 
-// 205145 - Demonic Calling (Demonology talent): Shadow Bolt/Demonbolt hits have a 20% chance
-// to grant a buff making the next Call Dreadstalkers free/instant. Confirmed via two
-// independent reference sources (identical implementations) - both also carry an apparently-erroneous second
-// copy of this exact check inside their unrelated Demonwrath class, which was not ported here
-// since it reads as leftover/copy-paste drift rather than a genuine second trigger (Demonic
-// Calling's real tooltip is specifically about Shadow Bolt/Demonbolt). Only grants the buff -
-// nothing in either reference ever scripts consuming it either, meaning the "next Call
-// Dreadstalkers is free" effect is entirely the buff's own DB2 spell-modifier data
-// (SpellClassMask-restricted, auto-consumed by the generic engine spell-mod pipeline when Call
-// Dreadstalkers is cast), needing no script on the consuming side at all.
+// 205145 - Demonic Calling (Demonology talent): "Shadowbolt has a $h% chance, and Demonwrath has a
+// $s2% chance on each target, to make your next Call Dreadstalkers cost no Soul Shards." This script
+// is the Shadow Bolt / Demonbolt half; the Demonwrath half is rolled per target hit in
+// spell_warl_demonwrath. Only grants the buff (205146): consuming it is the buff's own DB2
+// spell-modifier data.
 class spell_warl_demonic_calling : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -343,6 +431,132 @@ class spell_warl_demonic_calling : public AuraScript
     {
         DoCheckProc += AuraCheckProcFn(spell_warl_demonic_calling::CheckProc);
     }
+};
+
+// 157695 - Demonbolt
+// "Damage increased $s3% for each demon you have active." The Soul Shard comes from the spell's own
+// EFFECT_1 (trigger spell 196300).
+class spell_warl_demonbolt : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        int32 demons = 0;
+        ForEachActiveDemon(caster, [&demons](Unit const* /*demon*/) { ++demons; });
+
+        int32 damage = GetHitDamage();
+        AddPct(damage, demons * GetEffectInfo(EFFECT_2).CalcValue(caster));
+        SetHitDamage(damage);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warl_demonbolt::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 193396 - Demonic Empowerment
+// "Empowers your active demons": the aura effects target TARGET_UNIT_CASTER_AND_SUMMONS, which also
+// selects the warlock himself - only demons may keep them.
+// Shadowy Inspiration: "Demonic Empowerment also causes your next Shadow Bolt to be Instant."
+// Power Trip: "Demonic Empowerment has a $s1% chance to generate 1 Soul Shard when used in combat."
+class spell_warl_demonic_empowerment : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_SHADOWY_INSPIRATION, SPELL_WARLOCK_SHADOWY_INSPIRATION_EFFECT, SPELL_WARLOCK_POWER_TRIP_ENERGIZE })
+            && ValidateSpellEffect({ { SPELL_WARLOCK_POWER_TRIP, EFFECT_0 } });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets) const
+    {
+        targets.remove_if([](WorldObject const* target)
+        {
+            Creature const* creature = target->ToCreature();
+            return !creature || creature->GetCreatureType() != CREATURE_TYPE_DEMON;
+        });
+    }
+
+    void HandleAfterCast() const
+    {
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_WARLOCK_SHADOWY_INSPIRATION))
+            caster->CastSpell(caster, SPELL_WARLOCK_SHADOWY_INSPIRATION_EFFECT, true);
+
+        if (AuraEffect const* powerTrip = caster->GetAuraEffect(SPELL_WARLOCK_POWER_TRIP, EFFECT_0))
+            if (caster->IsInCombat() && roll_chance_i(powerTrip->GetAmount()))
+                caster->CastSpell(caster, SPELL_WARLOCK_POWER_TRIP_ENERGIZE, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warl_demonic_empowerment::FilterTargets, EFFECT_ALL, TARGET_UNIT_CASTER_AND_SUMMONS);
+        AfterCast += SpellCastFn(spell_warl_demonic_empowerment::HandleAfterCast);
+    }
+};
+
+// 193439 - Demonwrath (damage, triggered every second by the 193440 channel)
+// "dealing Shadow damage to all enemies within $193440s1 yds of any of your demons": the spell itself
+// selects every enemy in a wide area around the caster, the targets are narrowed down here.
+// "Demonwrath damage has a $193440s3% chance to generate 1 Soul Shard" - rolled once per damage
+// pulse that hit something. Demonic Calling: "Demonwrath has a $205145s2% chance on each target".
+class spell_warl_demonwrath : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_DEMONWRATH_ENERGIZE, SPELL_WARLOCK_DEMONIC_CALLING_TRIGGER })
+            && ValidateSpellEffect({ { SPELL_WARLOCK_DEMONWRATH_AURA, EFFECT_2 }, { SPELL_WARLOCK_DEMONIC_CALLING, EFFECT_1 } });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* caster = GetCaster();
+        SpellInfo const* demonwrath = sSpellMgr->AssertSpellInfo(SPELL_WARLOCK_DEMONWRATH_AURA, GetCastDifficulty());
+        float range = float(demonwrath->GetEffect(EFFECT_0).CalcValue(caster));
+
+        std::vector<Unit const*> demons;
+        ForEachActiveDemon(caster, [&demons](Unit const* demon) { demons.push_back(demon); });
+
+        targets.remove_if([&demons, range](WorldObject const* target)
+        {
+            return std::none_of(demons.begin(), demons.end(), [target, range](Unit const* demon) { return demon->IsWithinDist(target, range); });
+        });
+
+        _hasTargets = !targets.empty();
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* caster = GetCaster();
+        if (AuraEffect const* demonicCalling = caster->GetAuraEffect(SPELL_WARLOCK_DEMONIC_CALLING, EFFECT_1))
+            if (roll_chance_i(demonicCalling->GetAmount()))
+                caster->CastSpell(caster, SPELL_WARLOCK_DEMONIC_CALLING_TRIGGER, true);
+    }
+
+    void HandleAfterCast() const
+    {
+        if (!_hasTargets)
+            return;
+
+        Unit* caster = GetCaster();
+        SpellInfo const* demonwrath = sSpellMgr->AssertSpellInfo(SPELL_WARLOCK_DEMONWRATH_AURA, GetCastDifficulty());
+        if (roll_chance_i(demonwrath->GetEffect(EFFECT_2).CalcValue(caster)))
+            caster->CastSpell(caster, SPELL_WARLOCK_DEMONWRATH_ENERGIZE, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warl_demonwrath::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_warl_demonwrath::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        AfterCast += SpellCastFn(spell_warl_demonwrath::HandleAfterCast);
+    }
+
+    bool _hasTargets = false;
 };
 
 // 111771 - Demonic Gateway: summons a green gateway at the target destination (despawning any
@@ -407,7 +621,12 @@ class spell_warl_demonic_gateway_interact : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_GATEWAY_COOLDOWN_MARKER, SPELL_WARLOCK_GATEWAY_TELEPORT_VISUAL_GREEN, SPELL_WARLOCK_GATEWAY_TELEPORT_VISUAL_PURPLE });
+        return ValidateSpellInfo(
+        {
+            SPELL_WARLOCK_GATEWAY_COOLDOWN_MARKER,
+            SPELL_WARLOCK_GATEWAY_TELEPORT_VISUAL_GREEN,
+            SPELL_WARLOCK_GATEWAY_TELEPORT_VISUAL_PURPLE
+        });
     }
 
     SpellCastResult CheckCast()
@@ -678,22 +897,32 @@ class spell_warl_dark_pact : public AuraScript
 {
     bool Validate(SpellInfo const* spellInfo) override
     {
-        // real Dark Pact (108416) only has 2 effects (EFFECT_0 SCHOOL_ABSORB, EFFECT_1 DUMMY) -
-        // no EFFECT_2 for the "% converted to absorb" factor this reads separately; left unresolved
         return ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
     }
 
-    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
+    // "Sacrifices $s2% of your demon's current health to shield you for $s1% of the sacrificed
+    // health. If you have no demon, your health is sacrificed instead."
+    void CalculateAmount(AuraEffect const* aurEff, int32& amount, bool& canBeRecalculated)
     {
         canBeRecalculated = false;
-        if (Unit* caster = GetCaster())
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        int32 sacrificePct = GetEffectInfo(EFFECT_1).CalcValue(caster);
+        Guardian* pet = caster->GetGuardianPet();
+        if (pet && pet->IsAlive())
         {
-            float extraAmount = caster->SpellBaseDamageBonusDone(GetSpellInfo()->GetSchoolMask()) * 2.5f;
-            int32 absorb = caster->CountPctFromCurHealth(GetEffectInfo(EFFECT_1).CalcValue(caster));
-            caster->SetHealth(caster->GetHealth() - absorb);
-            // EFFECT_2 (the "% of drained health converted to absorb" factor) doesn't exist in
-            // this build - defaulting to a full 100% conversion rather than reading out of bounds
-            amount = absorb + int32(extraAmount);
+            uint32 sacrificed = pet->CountPctFromCurHealth(sacrificePct);
+            // engine-guarded health loss (the pet is another object); a share of its current health can never kill it
+            Unit::DealDamage(caster, pet, sacrificed, nullptr, NODAMAGE, SPELL_SCHOOL_MASK_NORMAL, GetSpellInfo(), false);
+            amount = int32(CalculatePct(sacrificed, aurEff->GetBaseAmount()));
+        }
+        else
+        {
+            uint32 sacrificed = caster->CountPctFromCurHealth(sacrificePct);
+            caster->SetHealth(caster->GetHealth() - sacrificed);
+            amount = int32(CalculatePct(sacrificed, aurEff->GetBaseAmount()));
         }
     }
 
@@ -703,22 +932,10 @@ class spell_warl_dark_pact : public AuraScript
     }
 };
 
-struct spell_warl_deaths_embrace_impl
-{
-    static void HandleDamageOrHealingCalculation(Unit const* caster, Unit const* target, float& pctMod, SpellEffIndex inreaseEffect, SpellEffIndex healthLimitEffect)
-    {
-        Aura const* deathsEmbrace = caster->GetAura(SPELL_WARLOCK_DEATHS_EMBRACE, ObjectGuid::Empty, ObjectGuid::Empty, 1 << inreaseEffect | 1 << healthLimitEffect);
-        if (!deathsEmbrace)
-            return;
-
-        if (!target->HealthBelowPct(deathsEmbrace->GetEffect(healthLimitEffect)->GetAmount()))
-            return;
-
-        AddPct(pctMod, deathsEmbrace->GetEffect(inreaseEffect)->GetAmount());
-    }
-};
-
-// Called by 980 - Agony, 146739 - Corruption and 316099 - Unstable Affliction
+// 234876 - Death's Embrace
+// Called by 980 - Agony, 146739 - Corruption and 233490, 233496, 233497, 233498, 233499 - Unstable Affliction
+// "deal up to $s1% increased damage on targets below $m2% health. Higher damage increase against
+// lower health targets": the bonus grows linearly from 0 at the threshold to $s1% at 0 health.
 class spell_warl_deaths_embrace_dots : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -728,8 +945,21 @@ class spell_warl_deaths_embrace_dots : public AuraScript
 
     void CalculateDamage(AuraEffect const* /*aurEff*/, Unit const* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
     {
-        if (Unit const* caster = GetCaster())
-            spell_warl_deaths_embrace_impl::HandleDamageOrHealingCalculation(caster, victim, pctMod, EFFECT_0, EFFECT_1);
+        Unit const* caster = GetCaster();
+        if (!caster)
+            return;
+
+        // EFFECT_0 is the aura effect holding the maximum bonus, EFFECT_1 a plain SPELL_EFFECT_DUMMY holding the health threshold
+        AuraEffect const* deathsEmbrace = caster->GetAuraEffect(SPELL_WARLOCK_DEATHS_EMBRACE, EFFECT_0);
+        if (!deathsEmbrace)
+            return;
+
+        float healthLimit = float(deathsEmbrace->GetSpellInfo()->GetEffect(EFFECT_1).CalcValue(caster));
+        float healthPct = victim->GetHealthPct();
+        if (healthLimit <= 0.0f || healthPct >= healthLimit)
+            return;
+
+        AddPct(pctMod, float(deathsEmbrace->GetAmount()) * (1.0f - healthPct / healthLimit));
     }
 
     void Register() override
@@ -738,33 +968,10 @@ class spell_warl_deaths_embrace_dots : public AuraScript
     }
 };
 
-// 234153 - Drain Life
-class spell_warl_deaths_embrace_drain_life : public AuraScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellEffect({ { SPELL_WARLOCK_DEATHS_EMBRACE, EFFECT_1 } });
-    }
-
-    void CalculateHeal(AuraEffect const* /*aurEff*/, Unit const* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
-    {
-        Unit const* caster = GetCaster();
-        if (!caster)
-            return;
-
-        if (caster != victim)   // check who is being targeted, this hook is called for both damage and healing of PERIODIC_LEECH
-            return;
-
-        spell_warl_deaths_embrace_impl::HandleDamageOrHealingCalculation(caster, caster, pctMod, EFFECT_0, EFFECT_1);
-    }
-
-    void Register() override
-    {
-        DoEffectCalcDamageAndHealing += AuraEffectCalcHealingFn(spell_warl_deaths_embrace_drain_life::CalculateHeal, EFFECT_0, SPELL_AURA_PERIODIC_LEECH);
-    }
-};
-
 // 48018 - Demonic Circle: Summon
+// Demonic Circle: Teleport (48020) has SpellAuraRestrictions.CasterAuraSpell = 62388, so the engine
+// refuses the cast unless the caster carries that aura. This periodic effect is what grants it:
+// present while the caster stands within teleport range of the circle, removed otherwise.
 class spell_warl_demonic_circle_summon : public AuraScript
 {
     void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes mode)
@@ -772,25 +979,39 @@ class spell_warl_demonic_circle_summon : public AuraScript
         // If effect is removed by expire remove the summoned demonic circle too.
         if (!(mode & AURA_EFFECT_HANDLE_REAPPLY))
             GetTarget()->RemoveGameObject(GetId(), true);
+
+        GetTarget()->RemoveAurasDueToSpell(SPELL_WARLOCK_DEMONIC_CIRCLE_ALLOW_CAST);
+    }
+
+    void HandleDummyTick(AuraEffect const* /*aurEff*/)
+    {
+        Unit* target = GetTarget();
+        SpellInfo const* teleport = sSpellMgr->GetSpellInfo(SPELL_WARLOCK_DEMONIC_CIRCLE_TELEPORT, GetCastDifficulty());
+        if (!teleport || !sSpellMgr->GetSpellInfo(SPELL_WARLOCK_DEMONIC_CIRCLE_ALLOW_CAST, DIFFICULTY_NONE))
+            return;
+
+        GameObject* circle = target->GetGameObject(GetId());
+        if (circle && target->IsWithinDist(circle, teleport->GetMaxRange(true)))
+        {
+            if (!target->HasAura(SPELL_WARLOCK_DEMONIC_CIRCLE_ALLOW_CAST))
+                target->CastSpell(target, SPELL_WARLOCK_DEMONIC_CIRCLE_ALLOW_CAST, true);
+        }
+        else
+            target->RemoveAurasDueToSpell(SPELL_WARLOCK_DEMONIC_CIRCLE_ALLOW_CAST);
     }
 
     void Register() override
     {
-        OnEffectRemove += AuraEffectApplyFn(spell_warl_demonic_circle_summon::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        OnEffectRemove += AuraEffectApplyFn(spell_warl_demonic_circle_summon::HandleRemove,
+            EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warl_demonic_circle_summon::HandleDummyTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
     }
 };
 
 // 48020 - Demonic Circle: Teleport
-// Range gate: real Demonic Circle: Teleport used a client-only "fake aura" marker (62388) to grey
-// out the button when out of range - confirmed genuinely absent from Spell.db2 across three
-// separate 7.3.5 client builds (not even a blank placeholder row, unlike ArgusCore's own real
-// serverside custom-spell markers such as SPELL_PALADIN_IMMUNE_SHIELD_MARKER/61988), and
-// ArgusCore's engine has no SendFakeAuraUpdate equivalent either. Rather than guess at either a
-// nonexistent id or unverified engine-level custom-spell infrastructure, this is reimplemented
-// without any marker spell at all: a direct OnCheckCast range check against the summoned circle's
-// own GameObject position, using the spell's own native max range - functionally identical
-// gameplay result (can't teleport if you've wandered too far from your circle) with no dependency
-// on a phantom id.
+// Server-side range check against the summoned circle. The client greys the button out through the
+// 62388 caster aura maintained by spell_warl_demonic_circle_summon; that aura is refreshed once per
+// second, so this covers the gap between two ticks.
 class spell_warl_demonic_circle_teleport_check : public SpellScript
 {
     SpellCastResult CheckCast()
@@ -865,13 +1086,22 @@ class spell_warl_doom : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo ({ SPELL_WARLOCK_DOOM_ENERGIZE });
+        return ValidateSpellInfo({ SPELL_WARLOCK_DOOM_ENERGIZE, SPELL_WARLOCK_IMPENDING_DOOM_SUMMON })
+            && ValidateSpellEffect({ { SPELL_WARLOCK_IMPENDING_DOOM, EFFECT_1 } });
     }
 
     void HandleEffectPeriodic(AuraEffect const* /*aurEff*/)
     {
-        if (Unit* caster = GetCaster())
-            caster->CastSpell(caster, SPELL_WARLOCK_DOOM_ENERGIZE, true);
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        caster->CastSpell(caster, SPELL_WARLOCK_DOOM_ENERGIZE, true);
+
+        // Impending Doom: "it summons $s2 Wild Imps when it deals damage"
+        if (Aura const* impendingDoom = caster->GetAura(SPELL_WARLOCK_IMPENDING_DOOM))
+            for (int32 i = 0; i < impendingDoom->GetSpellInfo()->GetEffect(EFFECT_1).CalcValue(caster); ++i)
+                caster->CastSpell(GetTarget(), SPELL_WARLOCK_IMPENDING_DOOM_SUMMON, true);
     }
 
     void Register() override
@@ -910,6 +1140,26 @@ class spell_warl_drain_soul : public AuraScript
     {
         AfterEffectRemove += AuraEffectApplyFn(spell_warl_drain_soul::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_LEECH, AURA_EFFECT_HANDLE_REAL);
         DoEffectCalcDamageAndHealing += AuraEffectCalcDamageFn(spell_warl_drain_soul::CalculateDamage, EFFECT_0, SPELL_AURA_PERIODIC_LEECH);
+    }
+};
+
+// 5782 - Fear
+// The cast spell is only a dummy on the target; the disorient itself is 118699.
+class spell_warl_fear : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_FEAR_EFFECT });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_WARLOCK_FEAR_EFFECT, GetSpell());
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warl_fear::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
 
@@ -981,18 +1231,14 @@ class spell_warl_grimoire_of_synergy_aura : public AuraScript
 };
 
 // 105174 - Hand of Gul'dan
-// Summons Wild Imps (one extra per shard spent, capped) and deals damage scaled the same way,
-// via 86040; Hand of Doom additionally applies Doom to the target. Deliberately merged into a
-// single script rather than the reference's separate "damage" script: the damage spell (86040)
-// has no Soul Shard cost of its own, so a script bound to it can't independently re-derive how
-// many shards the original cast spent - doing the scaling here, where that information is still
-// available, avoids that dependency entirely.
+// Costs 1 Soul Shard plus up to 3 optional ones (SpellPower: ManaCost 10, OptionalCost 30; a shard is
+// 10 power). Summons one Wild Imp per shard spent and casts the impact (86040), handing the shard
+// count over to spell_warl_hand_of_guldan_damage as the cast's custom argument.
 class spell_warl_hand_of_guldan : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellEffect({ { SPELL_WARLOCK_HAND_OF_GULDAN_DAMAGE, EFFECT_0 } })
-            && ValidateSpellInfo({ SPELL_WARLOCK_HAND_OF_GULDAN_SUMMON, SPELL_WARLOCK_HAND_OF_DOOM, SPELL_WARLOCK_DOOM });
+        return ValidateSpellInfo({ SPELL_WARLOCK_HAND_OF_GULDAN_DAMAGE, SPELL_WARLOCK_HAND_OF_GULDAN_SUMMON });
     }
 
     void HandleOnHit(SpellEffIndex /*effIndex*/) const
@@ -1002,25 +1248,13 @@ class spell_warl_hand_of_guldan : public SpellScript
         if (!caster || !target)
             return;
 
-        int32 shardsSpent = GetSpell()->GetPowerTypeCostAmount(POWER_SOUL_SHARDS).value_or(0);
+        // "$m1" is the maximum number of shards the spell can consume
+        int32 shardsSpent = std::clamp(GetSpell()->GetPowerTypeCostAmount(POWER_SOUL_SHARDS).value_or(0) / 10, 1, std::max(GetEffectValue(), 1));
 
-        static float const offsetX[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-        static float const offsetY[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
+        for (int32 i = 0; i < shardsSpent; ++i)
+            caster->CastSpell(target, SPELL_WARLOCK_HAND_OF_GULDAN_SUMMON, true);
 
-        for (int32 i = 1; i < std::min(shardsSpent + 1, 4); ++i)
-        {
-            Position dest(target->GetPositionX() + offsetX[i], target->GetPositionY() + offsetY[i], target->GetPositionZ());
-            caster->CastSpell(dest, SPELL_WARLOCK_HAND_OF_GULDAN_SUMMON, true);
-        }
-
-        int32 baseDamage = sSpellMgr->AssertSpellInfo(SPELL_WARLOCK_HAND_OF_GULDAN_DAMAGE, GetCastDifficulty())->GetEffect(EFFECT_0).CalcValue(caster);
-        caster->CastSpell(target, SPELL_WARLOCK_HAND_OF_GULDAN_DAMAGE, CastSpellExtraArgsInit{
-            .TriggerFlags = TRIGGERED_FULL_MASK,
-            .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, baseDamage * std::min(shardsSpent + 1, 3) } }
-        });
-
-        if (caster->HasAura(SPELL_WARLOCK_HAND_OF_DOOM))
-            caster->CastSpell(target, SPELL_WARLOCK_DOOM, true);
+        caster->CastSpell(target, SPELL_WARLOCK_HAND_OF_GULDAN_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetCustomArg(shardsSpent));
     }
 
     void Register() override
@@ -1029,23 +1263,43 @@ class spell_warl_hand_of_guldan : public SpellScript
     }
 };
 
-// 196277 - Implosion (Demonology): commands all active Wild Imp pets to fly to the target and
-// explode, dealing damage. Both independent reference sources have this ability's real logic
-// entirely commented out (dead code referencing an undefined PET_ENTRY_WILD_IMP that never
-// compiled even in the reference) - the intended design is clear from the comment though, and
-// was used to inform this implementation: iterate Unit::m_Controlled (the established idiom
-// for "my current pets/guardians," e.g. spell_dk.cpp's Dancing Rune Weapon lookup), filtered
-// to the Wild Imp creature entry, guarded the same safe way DK's lookup is (Validate() checks
-// sObjectMgr->GetCreatureTemplate() first, so the script simply no-ops if the entry somehow
-// isn't in this server's DB rather than assuming it blindly). Uses the
-// Unit::m_Events/AddEventAtOffset lambda idiom for the ~1 sec travel delay before each imp
-// detonates, matching this project's own established pattern for staggered delayed casts.
+// 86040 - Hand of Gul'dan (impact)
+// "Deals up to ${$m1*$86040m1} Shadowflame damage on impact to all enemies within $86040A1 yds of the
+// target, applies Doom to each target [Hand of Doom]": the damage of one shard, multiplied by the
+// number of shards spent. The multiplier has to be applied to the final hit damage: the spell's
+// damage comes from its spell power coefficient, which a base point override does not scale.
+class spell_warl_hand_of_guldan_damage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_HAND_OF_DOOM, SPELL_WARLOCK_DOOM });
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        if (int32 const* shardsSpent = std::any_cast<int32>(&GetSpell()->m_customArg))
+            SetHitDamage(GetHitDamage() * *shardsSpent);
+
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_WARLOCK_HAND_OF_DOOM))
+            caster->CastSpell(GetHitUnit(), SPELL_WARLOCK_DOOM, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warl_hand_of_guldan_damage::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 196277 - Implosion (Demonology): commands all active Wild Imps to fly to the target and explode,
+// dealing damage. The imps are found through Unit::m_Controlled (the established idiom for "my
+// current pets/guardians", e.g. spell_dk.cpp's Dancing Rune Weapon lookup), filtered to the two Wild
+// Imp creature entries the class can summon. Uses the Unit::m_Events/AddEventAtOffset lambda idiom
+// for the ~1 sec travel delay before each imp detonates.
 class spell_warl_implosion : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        if (!sObjectMgr->GetCreatureTemplate(NPC_WARLOCK_WILD_IMP))
-            return false;
         return ValidateSpellInfo({ SPELL_WARLOCK_IMPLOSION_JUMP, SPELL_WARLOCK_IMPLOSION_DAMAGE });
     }
 
@@ -1060,8 +1314,8 @@ class spell_warl_implosion : public SpellScript
 
         for (Unit* controlled : caster->m_Controlled)
         {
-            Creature* imp = controlled->GetEntry() == NPC_WARLOCK_WILD_IMP ? controlled->ToCreature() : nullptr;
-            if (!imp)
+            Creature* imp = controlled->ToCreature();
+            if (!imp || !imp->IsAlive() || (imp->GetEntry() != NPC_WARLOCK_WILD_IMP && imp->GetEntry() != NPC_WARLOCK_WILD_IMP_DREADSTALKER))
                 continue;
 
             imp->CastStop();
@@ -1138,26 +1392,13 @@ class spell_warl_havoc : public AuraScript
 };
 
 // 755 - Health Funnel
+// Each tick casts 217979 (EFFECT_0 damages the caster, EFFECT_1 heals the pet): the caster gives up
+// the periodic effect's percentage of maximum health and the demon is healed for twice as much.
 class spell_warl_health_funnel : public AuraScript
 {
-    void ApplyEffect(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return;
-
-        Unit* target = GetTarget();
-        if (caster->HasAura(SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_R2))
-            target->CastSpell(target, SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_BUFF_R2, true);
-        else if (caster->HasAura(SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_R1))
-            target->CastSpell(target, SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_BUFF_R1, true);
-    }
-
-    void RemoveEffect(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        Unit* target = GetTarget();
-        target->RemoveAurasDueToSpell(SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_BUFF_R1);
-        target->RemoveAurasDueToSpell(SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_BUFF_R2);
+        return ValidateSpellEffect({ { SPELL_WARLOCK_HEALTH_FUNNEL_HEAL, EFFECT_1 } });
     }
 
     void OnPeriodic(AuraEffect const* aurEff)
@@ -1165,41 +1406,21 @@ class spell_warl_health_funnel : public AuraScript
         Unit* caster = GetCaster();
         if (!caster)
             return;
-        //! HACK for self damage, is not blizz :/
-        uint32 damage = caster->CountPctFromMaxHealth(aurEff->GetBaseAmount());
 
-        if (Player* modOwner = caster->GetSpellModOwner())
-            modOwner->ApplySpellMod(GetSpellInfo(), SpellModOp::PowerCost0, damage);
-
-        SpellNonMeleeDamage damageInfo(caster, caster, GetSpellInfo(), GetAura()->GetSpellVisual(), GetSpellInfo()->SchoolMask, GetAura()->GetCastId());
-        damageInfo.periodicLog = true;
-        damageInfo.damage = damage;
-        caster->DealSpellDamage(&damageInfo, false);
-        caster->SendSpellNonMeleeDamageLog(&damageInfo);
+        int32 sacrificed = int32(caster->CountPctFromMaxHealth(aurEff->GetAmount()));
+        caster->CastSpell(GetTarget(), SPELL_WARLOCK_HEALTH_FUNNEL_HEAL, CastSpellExtraArgs(aurEff)
+            .AddSpellMod(SPELLVALUE_BASE_POINT0, sacrificed)
+            .AddSpellMod(SPELLVALUE_BASE_POINT1, sacrificed * 2));
     }
 
     void Register() override
     {
-        OnEffectApply += AuraEffectApplyFn(spell_warl_health_funnel::ApplyEffect, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
-        OnEffectRemove += AuraEffectRemoveFn(spell_warl_health_funnel::RemoveEffect, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_warl_health_funnel::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
     }
 };
 
-// 6262 - Healthstone
-class spell_warl_healthstone_heal : public SpellScript
-{
-    void HandleOnHit()
-    {
-        int32 heal = int32(CalculatePct(GetCaster()->GetCreateHealth(), GetHitHeal()));
-        SetHitHeal(heal);
-    }
-
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_warl_healthstone_heal::HandleOnHit);
-    }
-};
+// 6262 - Healthstone needs no script: its only effect is SPELL_EFFECT_HEAL_PCT ("Instantly restores
+// $s1% health"), which the engine already resolves against maximum health.
 
 // 348 - Immolate
 class spell_warl_immolate : public SpellScript
@@ -1217,6 +1438,160 @@ class spell_warl_immolate : public SpellScript
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_warl_immolate::HandleOnEffectHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 157736 - Immolate (periodic)
+// Keeps the caster's Channel Demonfire enabler (228312, the CasterAuraSpell of 196447) up while any
+// of his Immolates is active, and drops Roaring Blaze with it ("until Immolate expires or is refreshed").
+class spell_warl_immolate_periodic : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_CHANNEL_DEMONFIRE_ACTIVATOR, SPELL_WARLOCK_CONFLAGRATE_DEBUFF });
+    }
+
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes mode)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        if (mode & AURA_EFFECT_HANDLE_REAPPLY)
+            GetTarget()->RemoveAurasDueToSpell(SPELL_WARLOCK_CONFLAGRATE_DEBUFF, caster->GetGUID());
+
+        // the enabler lasts longer than any single Immolate application
+        caster->CastSpell(caster, SPELL_WARLOCK_CHANNEL_DEMONFIRE_ACTIVATOR, aurEff);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        GetTarget()->RemoveAurasDueToSpell(SPELL_WARLOCK_CONFLAGRATE_DEBUFF, caster->GetGUID());
+
+        if (!caster->HasAura(SPELL_WARLOCK_CHANNEL_DEMONFIRE_ACTIVATOR))
+            return;
+
+        std::list<Unit*> enemies;
+        Trinity::AnyUnfriendlyUnitInObjectRangeCheck checker(caster, caster, 100.0f);
+        Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(caster, enemies, checker);
+        Cell::VisitAllObjects(caster, searcher, 100.0f);
+        enemies.remove_if(Trinity::UnitAuraCheck(false, SPELL_WARLOCK_IMMOLATE_PERIODIC, caster->GetGUID()));
+        if (enemies.empty())
+            caster->RemoveAurasDueToSpell(SPELL_WARLOCK_CHANNEL_DEMONFIRE_ACTIVATOR);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_warl_immolate_periodic::HandleApply,
+            EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_warl_immolate_periodic::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 193541 - Immolate (Destruction passive)
+// "Periodic damage generates 1 Soul Shard Fragment and has a $348s2% chance to generate an additional
+// 1 on critical strikes."
+class spell_warl_immolate_fragments : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_IMMOLATE_ENERGIZE })
+            && ValidateSpellEffect({ { SPELL_WARLOCK_IMMOLATE, EFFECT_1 } });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == SPELL_WARLOCK_IMMOLATE_PERIODIC;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* caster = GetTarget();
+        caster->CastSpell(caster, SPELL_WARLOCK_IMMOLATE_ENERGIZE, aurEff);
+
+        if (!(eventInfo.GetHitMask() & PROC_HIT_CRITICAL))
+            return;
+
+        if (roll_chance_i(sSpellMgr->AssertSpellInfo(SPELL_WARLOCK_IMMOLATE, DIFFICULTY_NONE)->GetEffect(EFFECT_1).CalcValue(caster)))
+            caster->CastSpell(caster, SPELL_WARLOCK_IMMOLATE_ENERGIZE, aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_warl_immolate_fragments::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_warl_immolate_fragments::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 29722 - Incinerate
+// EFFECT_1 (the damage) is an area effect around the target: without Fire and Brimstone ("Incinerate
+// now hits all enemies near your target") only the target itself may be hit.
+// "Generates $244670s1 Soul Shard Fragments and an additional 1 on critical strikes."
+class spell_warl_incinerate : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_INCINERATE_ENERGIZE, SPELL_WARLOCK_FIRE_AND_BRIMSTONE });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets) const
+    {
+        if (GetCaster()->HasAura(SPELL_WARLOCK_FIRE_AND_BRIMSTONE))
+            return;
+
+        Unit* explicitTarget = GetExplTargetUnit();
+        targets.clear();
+        if (explicitTarget)
+            targets.push_back(explicitTarget);
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/) const
+    {
+        if (!IsHitCrit())
+            return;
+
+        Unit* caster = GetCaster();
+        caster->CastSpell(caster, SPELL_WARLOCK_INCINERATE_ENERGIZE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(1));
+    }
+
+    void HandleAfterCast() const
+    {
+        Unit* caster = GetCaster();
+        caster->CastSpell(caster, SPELL_WARLOCK_INCINERATE_ENERGIZE, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warl_incinerate::FilterTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_warl_incinerate::HandleHit, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
+        AfterCast += SpellCastFn(spell_warl_incinerate::HandleAfterCast);
+    }
+};
+
+// 205179 - Phantom Singularity
+// Each tick the caster casts 205246 at the afflicted target: an area health leech around it.
+class spell_warl_phantom_singularity : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_PHANTOM_SINGULARITY_DAMAGE });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff) const
+    {
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), SPELL_WARLOCK_PHANTOM_SINGULARITY_DAMAGE, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warl_phantom_singularity::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
     }
 };
 
@@ -1252,7 +1627,7 @@ class spell_warl_roaring_blaze : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo ({ SPELL_WARLOCK_ROARING_BLAZE, SPELL_WARLOCK_CONFLAGRATE_DEBUFF });
+        return ValidateSpellInfo ({ SPELL_WARLOCK_ROARING_BLAZE, SPELL_WARLOCK_CONFLAGRATE_DEBUFF, SPELL_WARLOCK_IMMOLATE_PERIODIC });
     }
 
     bool Load() override
@@ -1262,6 +1637,10 @@ class spell_warl_roaring_blaze : public SpellScript
 
     void HandleDummy(SpellEffIndex /*effIndex*/) const
     {
+        // "increases your remaining Immolate damage on the target"
+        if (!GetHitUnit()->HasAura(SPELL_WARLOCK_IMMOLATE_PERIODIC, GetCaster()->GetGUID()))
+            return;
+
         GetCaster()->CastSpell(GetHitUnit(), SPELL_WARLOCK_CONFLAGRATE_DEBUFF, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
             .TriggeringSpell = GetSpell()
@@ -1442,15 +1821,23 @@ class spell_warl_seed_of_corruption_generic : public AuraScript
 };
 
 // 17877 - Shadowburn
+// "Generates $245731s1 Soul Shard Fragments and an additional $29341s1 Soul Shard Fragments if the
+// target dies within $d."
 class spell_warl_shadowburn : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_SHADOWBURN_ENERGIZE });
+        return ValidateSpellInfo({ SPELL_WARLOCK_SHADOWBURN_ENERGIZE, SPELL_WARLOCK_SHADOWBURN_DEATH_ENERGIZE });
     }
 
     void HandleEnergize() const
     {
+        Unit* caster = GetCaster();
+        caster->CastSpell(caster, SPELL_WARLOCK_SHADOWBURN_ENERGIZE, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+            .TriggeringSpell = GetSpell()
+        });
+
         if (GetHitUnit()->IsAlive())
             return;
 
@@ -1460,7 +1847,7 @@ class spell_warl_shadowburn : public SpellScript
         if (!hitAura || !hitAura->IsRemoved())
             return;
 
-        TryEnergize(Object::ToPlayer(GetCaster()), GetHitUnit(), GetSpellInfo(), GetSpell(), nullptr);
+        TryEnergize(Object::ToPlayer(caster), GetHitUnit(), GetSpell(), nullptr);
     }
 
     void Register() override
@@ -1469,21 +1856,18 @@ class spell_warl_shadowburn : public SpellScript
     }
 
 public:
-    static void TryEnergize(Player* caster, Unit const* target, SpellInfo const* spellInfo,
-        Spell const* triggeringSpell, AuraEffect const* triggeringAura)
+    static void TryEnergize(Player* caster, Unit const* target, Spell const* triggeringSpell, AuraEffect const* triggeringAura)
     {
         if (!caster)
             return;
 
         if (caster->isHonorOrXPTarget(target))
         {
-            caster->CastSpell(caster, SPELL_WARLOCK_SHADOWBURN_ENERGIZE, CastSpellExtraArgsInit{
+            caster->CastSpell(caster, SPELL_WARLOCK_SHADOWBURN_DEATH_ENERGIZE, CastSpellExtraArgsInit{
                 .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
                 .TriggeringSpell = triggeringSpell,
                 .TriggeringAura = triggeringAura
             });
-
-            caster->GetSpellHistory()->RestoreCharge(spellInfo->ChargeCategoryId);
         }
     }
 };
@@ -1495,7 +1879,7 @@ class spell_warl_shadowburn_aura : public AuraScript
         if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH)
             return;
 
-        spell_warl_shadowburn::TryEnergize(Object::ToPlayer(GetCaster()), GetTarget(), GetSpellInfo(), nullptr, aurEff);
+        spell_warl_shadowburn::TryEnergize(Object::ToPlayer(GetCaster()), GetTarget(), nullptr, aurEff);
     }
 
     void Register() override
@@ -1512,8 +1896,13 @@ class spell_warl_shadow_bolt : public SpellScript
         return ValidateSpellInfo ({ SPELL_WARLOCK_SHADOW_BOLT_ENERGIZE });
     }
 
+    // "$?c2[Generates 1 Soul Shard.][]": Demonology only
     void HandleAfterCast()
     {
+        Player* caster = GetCaster()->ToPlayer();
+        if (caster && caster->GetPrimarySpecialization() != ChrSpecialization::WarlockDemonology)
+            return;
+
         GetCaster()->CastSpell(GetCaster(), SPELL_WARLOCK_SHADOW_BOLT_ENERGIZE, true);
     }
 
@@ -1534,9 +1923,13 @@ enum WarlockPetSpells
     SPELL_DOOMGUARD_SHADOW_LOCK    = 171138
 };
 
+// The Command Demon spells below (119905, 119907, 119909, 119910, 119914, 171140, 171152) carry
+// their own cooldown in SpellCooldowns, which the engine starts when they are cast. The scripts must
+// not add the pet ability's cooldown on top of it: SpellHistory::ModifyCooldown extends a running
+// cooldown, so doing that doubled every one of them.
+
 // 171140 - Shadow Lock
-// Commands a Doomguard guardian pet to interrupt/silence the target, mirroring the pet ability's
-// cooldown onto the player's own command spell.
+// Commands a Doomguard guardian pet to interrupt/silence the target.
 class spell_warl_shadow_lock : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1565,7 +1958,6 @@ class spell_warl_shadow_lock : public SpellScript
             return;
 
         pet->CastSpell(target, SPELL_DOOMGUARD_SHADOW_LOCK, true);
-        caster->GetSpellHistory()->ModifyCooldown(GetSpellInfo()->Id, 24s);
     }
 
     void Register() override
@@ -1659,12 +2051,9 @@ class spell_warl_soul_harvest : public AuraScript
     }
 };
 
-// 86121 - Soul Swap
-// SPELL_WARLOCK_GLYPH_OF_SOUL_SWAP (56226, old Glyph-system id - Glyphs don't exist in Legion) and
-// SPELL_WARLOCK_SOUL_SWAP_CD_MARKER (94229, confirmed absent from this build) were both being
-// checked here but neither is actually referenced anywhere in this class's logic - dropped as
-// vestigial dependencies, since HandleHit() below only ever needs SOUL_SWAP_OVERRIDE (and
-// SOUL_SWAP_DOT_MARKER, confirmed correct, now validated too).
+// 86121 - Soul Swap (Honor Talent)
+// "Inhales your damage over time effects from the target, preserving their duration. Your next use
+// of Soul Swap within $86211d will exhale those damage over time effects onto the new target".
 class spell_warl_soul_swap : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1695,17 +2084,27 @@ class spell_warl_soul_swap_override : public AuraScript
     void Register() override { }
 
 public:
-    void AddDot(uint32 id)                          { _dotList.push_back(id); }
-    std::list<uint32> const GetDotList() const      { return _dotList; }
-    Unit* GetOriginalSwapSource() const             { return _swapCaster; }
-    void SetOriginalSwapSource(Unit* victim)        { _swapCaster = victim; }
+    struct InhaledDot
+    {
+        uint32 SpellId = 0;
+        int32 Duration = 0;
+        uint8 StackAmount = 1;
+    };
+
+    void AddDot(Aura const* aura)                           { _dots.push_back({ aura->GetId(), aura->GetDuration(), aura->GetStackAmount() }); }
+    std::vector<InhaledDot> const& GetDots() const          { return _dots; }
+    ObjectGuid GetOriginalSwapSource() const                { return _swapSource; }
+    void SetOriginalSwapSource(ObjectGuid swapSource)       { _swapSource = swapSource; }
 
 private:
-    std::list<uint32> _dotList;
-    Unit* _swapCaster = nullptr;
+    std::vector<InhaledDot> _dots;
+    ObjectGuid _swapSource;
 };
 
 //! Soul Swap Copy Spells - 92795 - Simply copies spell IDs.
+// The marker's EffectSpellClassMask is empty in this build, so the damage over time effects are
+// recognised by what they are: the warlock's own non-channeled Warlock-family auras that deal
+// periodic damage.
 class spell_warl_soul_swap_dot_marker : public SpellScript
 {
     void HandleHit(SpellEffIndex /*effIndex*/)
@@ -1715,7 +2114,6 @@ class spell_warl_soul_swap_dot_marker : public SpellScript
         if (!warlock || !swapVictim)
             return;
 
-        Unit::AuraApplicationMap const& appliedAuras = swapVictim->GetAppliedAuras();
         spell_warl_soul_swap_override* swapSpellScript = nullptr;
         if (Aura* swapOverrideAura = warlock->GetAura(SPELL_WARLOCK_SOUL_SWAP_OVERRIDE))
             swapSpellScript = swapOverrideAura->GetScript<spell_warl_soul_swap_override>();
@@ -1723,17 +2121,20 @@ class spell_warl_soul_swap_dot_marker : public SpellScript
         if (!swapSpellScript)
             return;
 
-        flag128 classMask = GetEffectInfo().SpellClassMask;
-
-        for (Unit::AuraApplicationMap::const_iterator itr = appliedAuras.begin(); itr != appliedAuras.end(); ++itr)
+        for (auto const& [spellId, aurApp] : swapVictim->GetAppliedAuras())
         {
-            SpellInfo const* spellProto = itr->second->GetBase()->GetSpellInfo();
-            if (itr->second->GetBase()->GetCaster() == warlock)
-                if (spellProto->SpellFamilyName == SPELLFAMILY_WARLOCK && (spellProto->SpellFamilyFlags & classMask))
-                    swapSpellScript->AddDot(itr->first);
+            Aura const* aura = aurApp->GetBase();
+            SpellInfo const* spellProto = aura->GetSpellInfo();
+            if (aura->GetCasterGUID() != warlock->GetGUID() || spellProto->SpellFamilyName != SPELLFAMILY_WARLOCK || spellProto->IsChanneled())
+                continue;
+
+            if (!aura->HasEffectType(SPELL_AURA_PERIODIC_DAMAGE) && !aura->HasEffectType(SPELL_AURA_PERIODIC_LEECH))
+                continue;
+
+            swapSpellScript->AddDot(aura);
         }
 
-        swapSpellScript->SetOriginalSwapSource(swapVictim);
+        swapSpellScript->SetOriginalSwapSource(swapVictim->GetGUID());
     }
 
     void Register() override
@@ -1747,19 +2148,19 @@ class spell_warl_soul_swap_exhale : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_SOUL_SWAP_MOD_COST, SPELL_WARLOCK_SOUL_SWAP_OVERRIDE });
+        return ValidateSpellInfo({ SPELL_WARLOCK_SOUL_SWAP_OVERRIDE });
     }
 
     SpellCastResult CheckCast()
     {
         Unit* currentTarget = GetExplTargetUnit();
-        Unit* swapTarget = nullptr;
+        ObjectGuid swapSource;
         if (Aura const* swapOverride = GetCaster()->GetAura(SPELL_WARLOCK_SOUL_SWAP_OVERRIDE))
             if (spell_warl_soul_swap_override* swapScript = swapOverride->GetScript<spell_warl_soul_swap_override>())
-                swapTarget = swapScript->GetOriginalSwapSource();
+                swapSource = swapScript->GetOriginalSwapSource();
 
         // Soul Swap Exhale can't be cast on the same target than Soul Swap
-        if (swapTarget && currentTarget && swapTarget == currentTarget)
+        if (currentTarget && !swapSource.IsEmpty() && swapSource == currentTarget->GetGUID())
             return SPELL_FAILED_BAD_TARGETS;
 
         return SPELL_CAST_OK;
@@ -1767,35 +2168,36 @@ class spell_warl_soul_swap_exhale : public SpellScript
 
     void OnEffectHit(SpellEffIndex /*effIndex*/)
     {
-        GetCaster()->CastSpell(GetCaster(), SPELL_WARLOCK_SOUL_SWAP_MOD_COST, true);
-        bool hasGlyph = GetCaster()->HasAura(SPELL_WARLOCK_GLYPH_OF_SOUL_SWAP);
-
-        std::list<uint32> dotList;
-        Unit* swapSource = nullptr;
-        if (Aura const* swapOverride = GetCaster()->GetAura(SPELL_WARLOCK_SOUL_SWAP_OVERRIDE))
-        {
-            spell_warl_soul_swap_override* swapScript = swapOverride->GetScript<spell_warl_soul_swap_override>();
-            if (!swapScript)
-                return;
-            dotList = swapScript->GetDotList();
-            swapSource = swapScript->GetOriginalSwapSource();
-        }
-
-        if (dotList.empty())
+        Unit* caster = GetCaster();
+        Aura const* swapOverride = caster->GetAura(SPELL_WARLOCK_SOUL_SWAP_OVERRIDE);
+        if (!swapOverride)
             return;
 
-        for (std::list<uint32>::const_iterator itr = dotList.begin(); itr != dotList.end(); ++itr)
+        spell_warl_soul_swap_override* swapScript = swapOverride->GetScript<spell_warl_soul_swap_override>();
+        if (!swapScript)
+            return;
+
+        // copies: the override aura (and its script) is removed below
+        std::vector<spell_warl_soul_swap_override::InhaledDot> dots = swapScript->GetDots();
+        Unit* swapSource = ObjectAccessor::GetUnit(*caster, swapScript->GetOriginalSwapSource());
+
+        for (spell_warl_soul_swap_override::InhaledDot const& dot : dots)
         {
-            GetCaster()->AddAura(*itr, GetHitUnit());
-            if (!hasGlyph && swapSource)
-                swapSource->RemoveAurasDueToSpell(*itr);
+            if (Aura* exhaled = caster->AddAura(dot.SpellId, GetHitUnit()))
+            {
+                // "preserving their duration"
+                if (dot.StackAmount > 1)
+                    exhaled->SetStackAmount(dot.StackAmount);
+                if (dot.Duration > 0 && dot.Duration < exhaled->GetDuration())
+                    exhaled->SetDuration(dot.Duration);
+            }
+
+            if (swapSource)
+                swapSource->RemoveAurasDueToSpell(dot.SpellId, caster->GetGUID());
         }
 
         // Remove Soul Swap Exhale buff
-        GetCaster()->RemoveAurasDueToSpell(SPELL_WARLOCK_SOUL_SWAP_OVERRIDE);
-
-        if (hasGlyph) // Add a cooldown on Soul Swap if caster has the glyph
-            GetCaster()->CastSpell(GetCaster(), SPELL_WARLOCK_SOUL_SWAP_CD_MARKER, false);
+        caster->RemoveAurasDueToSpell(SPELL_WARLOCK_SOUL_SWAP_OVERRIDE);
     }
 
     void Register() override
@@ -1806,22 +2208,16 @@ class spell_warl_soul_swap_exhale : public SpellScript
 };
 
 // 228974 - Soul Leech (baseline passive, all specs): dealing damage grants an absorb shield
-// scaled by the damage dealt, capped at 15% max health. Confirmed via two independent
-// reference sources (identical implementations), but simplified: the reference also raises the cap to 20% if the
-// caster has "Demonskin" (a separate talent) - not ported, since Demonskin itself isn't
-// implemented in ArgusCore yet either (left as a documented follow-up rather than guessed at).
-// The reference's own separate "Soul Leach appliers" system (137046/137044/137043, cast on pet
-// summon) is unrelated pre-Legion drift under a similar name - modern Soul Leech is a simple
-// always-active baseline passive, not something that needs applying via a pet summon at all,
-// so that piece was not ported either. Translated `CastCustomSpell` (doesn't exist in
-// ArgusCore) to `CastSpellExtraArgs`/`AddSpellMod`, and the raw
-// `GetSpellInfo()->GetEffect(EFFECT_N)->BasePoints` pointer access (`SpellEffectInfo` has no
-// `operator->`) to `GetEffectInfo(EFFECT_N).CalcValue()`.
+// scaled by the damage dealt, "up to $?s219272[$219272s2][$s2]% of maximum health": 15%, or
+// Demon Skin's own 20% when that talent is known. The reference's separate "Soul Leach appliers"
+// system (137046/137044/137043, cast on pet summon) is unrelated pre-Legion drift under a similar
+// name and was not ported.
 class spell_warl_soul_leech : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_SOUL_LEECH_ABSORB });
+        return ValidateSpellInfo({ SPELL_WARLOCK_SOUL_LEECH_ABSORB })
+            && ValidateSpellEffect({ { SPELL_WARLOCK_DEMONSKIN, EFFECT_1 } });
     }
 
     bool CheckProc(ProcEventInfo& eventInfo)
@@ -1838,7 +2234,11 @@ class spell_warl_soul_leech : public AuraScript
             if (AuraEffect const* existingEffect = existing->GetEffect(EFFECT_0))
                 absorb += existingEffect->GetAmount();
 
-        int32 threshold = CalculatePct(int32(caster->GetMaxHealth()), GetEffectInfo(EFFECT_1).CalcValue(caster));
+        int32 thresholdPct = GetEffectInfo(EFFECT_1).CalcValue(caster);
+        if (AuraEffect const* demonSkin = caster->GetAuraEffect(SPELL_WARLOCK_DEMONSKIN, EFFECT_1))
+            thresholdPct = demonSkin->GetAmount();
+
+        int32 threshold = int32(caster->CountPctFromMaxHealth(thresholdPct));
         absorb = std::min(absorb, threshold);
 
         caster->CastSpell(caster, SPELL_WARLOCK_SOUL_LEECH_ABSORB, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, absorb));
@@ -1924,22 +2324,16 @@ class spell_warl_eye_laser : public SpellScript
     }
 };
 
-// 215941 - Soul Conduit (talent, all specs): each Soul Shard spent has a chance to be
-// refunded. Confirmed via two independent reference sources, but corrected a bug shared by both: they
-// check `POWER_MANA` instead of `POWER_SOUL_SHARDS` when looking up how much was just spent -
-// a mana-refund formula that was never adapted for what should be a Soul Shard refund.
-// Translated `CastCustomSpell` (doesn't exist in ArgusCore) to
-// `CastSpellExtraArgs`/`AddSpellMod`, and the raw
-// `GetSpellInfo()->GetEffect(EFFECT_0)->BasePoints` pointer access (`SpellEffectInfo` has no
-// `operator->`) to `aurEff->GetAmount()` (the same underlying DB2 value, already resolved by
-// the aura-effect pipeline for the effect this hook is bound to).
+// 215941 - Soul Conduit (talent, all specs): "Every Soul Shard you spend has a $s1% chance to be
+// refunded" - one roll per shard spent (a shard is 10 power). Both references look up POWER_MANA
+// here, a mana-refund formula never adapted to Soul Shards.
 class spell_warl_soul_conduit : public AuraScript
 {
-    int32 _refund = 0;
+    int32 _shardsSpent = 0;
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_SOUL_CONDUIT_REFUND });
+        return ValidateSpellEffect({ { SPELL_WARLOCK_SOUL_CONDUIT_REFUND, EFFECT_0 } });
     }
 
     bool CheckProc(ProcEventInfo& eventInfo)
@@ -1953,10 +2347,10 @@ class spell_warl_soul_conduit : public AuraScript
             return false;
 
         Optional<int32> cost = spell->GetPowerTypeCostAmount(POWER_SOUL_SHARDS);
-        if (!cost || *cost <= 0)
+        if (!cost || *cost < 10)
             return false;
 
-        _refund = *cost;
+        _shardsSpent = *cost / 10;
         return true;
     }
 
@@ -1966,8 +2360,18 @@ class spell_warl_soul_conduit : public AuraScript
         if (!caster)
             return;
 
-        if (roll_chance_i(aurEff->GetAmount()))
-            caster->CastSpell(caster, SPELL_WARLOCK_SOUL_CONDUIT_REFUND, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, _refund));
+        int32 refundedShards = 0;
+        for (int32 i = 0; i < _shardsSpent; ++i)
+            if (roll_chance_i(aurEff->GetAmount()))
+                ++refundedShards;
+
+        if (!refundedShards)
+            return;
+
+        // the refund spell's own value is one shard
+        int32 shardPower = sSpellMgr->AssertSpellInfo(SPELL_WARLOCK_SOUL_CONDUIT_REFUND, DIFFICULTY_NONE)->GetEffect(EFFECT_0).CalcValue(caster);
+        caster->CastSpell(caster, SPELL_WARLOCK_SOUL_CONDUIT_REFUND, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+            .AddSpellMod(SPELLVALUE_BASE_POINT0, shardPower * refundedShards));
     }
 
     void Register() override
@@ -2000,8 +2404,7 @@ class spell_warl_soulshatter : public SpellScript
 };
 
 // 119910 - Spell Lock
-// Commands a Felhunter guardian pet to interrupt/silence the target, mirroring the pet ability's
-// cooldown onto the player's own command spell.
+// Commands a Felhunter guardian pet to interrupt/silence the target.
 class spell_warl_spell_lock : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2030,7 +2433,6 @@ class spell_warl_spell_lock : public SpellScript
             return;
 
         pet->CastSpell(target, SPELL_FELHUNTER_SPELL_LOCK, true);
-        caster->GetSpellHistory()->ModifyCooldown(GetSpellInfo()->Id, 24s);
     }
 
     void Register() override
@@ -2041,8 +2443,7 @@ class spell_warl_spell_lock : public SpellScript
 };
 
 // 119907 - Suffering
-// Commands a Voidwalker guardian pet to taunt/damage nearby enemies, mirroring the pet ability's
-// cooldown onto the player's own command spell.
+// Commands a Voidwalker guardian pet to taunt the target.
 class spell_warl_suffering : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2071,7 +2472,6 @@ class spell_warl_suffering : public SpellScript
             return;
 
         pet->CastSpell(target, SPELL_VOIDWALKER_SUFFERING, true);
-        caster->GetSpellHistory()->ModifyCooldown(GetSpellInfo()->Id, 10s);
     }
 
     void Register() override
@@ -2082,8 +2482,8 @@ class spell_warl_suffering : public SpellScript
 };
 
 // 119914 - Felstorm
-// Commands a Felguard guardian pet to attack; the pet's DB2 data already handles the actual
-// mirrored cast, this script only needs to mirror its cooldown onto the player's command spell.
+// Commands a Felguard guardian pet to attack; the spell's own SPELL_EFFECT_FORCE_CAST makes the pet
+// cast 89751, this script only refuses the command while the pet's ability is on cooldown.
 class spell_warl_felstorm : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2103,15 +2503,9 @@ class spell_warl_felstorm : public SpellScript
         return SPELL_CAST_OK;
     }
 
-    void HandleCast() const
-    {
-        GetCaster()->GetSpellHistory()->ModifyCooldown(GetSpellInfo()->Id, 45s);
-    }
-
     void Register() override
     {
         OnCheckCast += SpellCheckCastFn(spell_warl_felstorm::CheckCast);
-        AfterCast += SpellCastFn(spell_warl_felstorm::HandleCast);
     }
 };
 
@@ -2144,7 +2538,6 @@ class spell_warl_meteor_strike : public SpellScript
             return;
 
         pet->CastSpell(pet, SPELL_INFERNAL_METEOR_STRIKE, true);
-        caster->GetSpellHistory()->ModifyCooldown(GetSpellInfo()->Id, 60s);
     }
 
     void Register() override
@@ -2183,7 +2576,6 @@ class spell_warl_cauterize_master : public SpellScript
             return;
 
         pet->CastSpell(caster, SPELL_IMP_CAUTERIZE_MASTER, true);
-        caster->GetSpellHistory()->ModifyCooldown(GetSpellInfo()->Id, 30s);
     }
 
     void Register() override
@@ -2223,7 +2615,6 @@ class spell_warl_whiplash : public SpellScript
             return;
 
         pet->CastSpell(*dest, SPELL_SUCCUBUS_WHIPLASH, true);
-        caster->GetSpellHistory()->ModifyCooldown(GetSpellInfo()->Id, 25s);
     }
 
     void Register() override
@@ -2256,12 +2647,66 @@ class spell_warl_t4_2p_bonus : public AuraScript
     }
 };
 
-// 316099 - Unstable Affliction
-class spell_warl_unstable_affliction : public AuraScript
+// 30108 - Unstable Affliction
+// The cast spell only carries two dummies: "Afflicts the target with $233490o1 Shadow damage over
+// $233490d. You may afflict a target with up to $s2 Unstable Afflictions at once." Each cast applies
+// the first of the five damage auras the target does not have yet from this caster; with all of them
+// up, the one closest to expiring is replaced.
+class spell_warl_unstable_affliction : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo(UnstableAfflictionDots)
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+
+        std::size_t maxCount = std::min<std::size_t>(std::max(GetEffectInfo(EFFECT_1).CalcValue(caster), 0), UnstableAfflictionDots.size());
+        uint32 spellId = 0;
+        int32 shortestDuration = 0;
+        for (std::size_t i = 0; i < maxCount; ++i)
+        {
+            Aura const* dot = target->GetAura(UnstableAfflictionDots[i], caster->GetGUID());
+            if (!dot)
+            {
+                spellId = UnstableAfflictionDots[i];
+                break;
+            }
+
+            if (!spellId || dot->GetDuration() < shortestDuration)
+            {
+                spellId = UnstableAfflictionDots[i];
+                shortestDuration = dot->GetDuration();
+            }
+        }
+
+        if (spellId)
+            caster->CastSpell(target, spellId, GetSpell());
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warl_unstable_affliction::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 233490, 233496, 233497, 233498, 233499 - Unstable Affliction (damage auras)
+// "If dispelled, deals ${$233490s1*$s1/100} damage to the dispeller and silences them for $196364d.
+// Refunds $231791m1 Soul Shard if the target dies while afflicted [Rank 2]."
+class spell_warl_unstable_affliction_aura : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_UNSTABLE_AFFLICTION_DAMAGE, SPELL_WARLOCK_UNSTABLE_AFFLICTION_ENERGIZE });
+        return ValidateSpellInfo(
+        {
+            SPELL_WARLOCK_UNSTABLE_AFFLICTION_DAMAGE,
+            SPELL_WARLOCK_UNSTABLE_AFFLICTION_ENERGIZE,
+            SPELL_WARLOCK_UNSTABLE_AFFLICTION_RANK_2
+        }) && ValidateSpellEffect({ { SPELL_WARLOCK_UNSTABLE_AFFLICTION, EFFECT_0 } });
     }
 
     void HandleDispel(DispelInfo const* dispelInfo) const
@@ -2270,39 +2715,55 @@ class spell_warl_unstable_affliction : public AuraScript
         if (!caster)
             return;
 
-        AuraEffect const* removedEffect = GetEffect(EFFECT_1);
+        AuraEffect const* removedEffect = GetEffect(EFFECT_0);
         if (!removedEffect)
             return;
 
-        int32 damage = GetEffectInfo(EFFECT_0).CalcValue(caster, nullptr, GetUnitOwner()) / 100.0f * *removedEffect->CalculateEstimatedAmount(caster, removedEffect->GetAmount());
+        // $s1 of the cast spell is the backlash, in percent of one tick of the dispelled aura
+        SpellInfo const* unstableAffliction = sSpellMgr->AssertSpellInfo(SPELL_WARLOCK_UNSTABLE_AFFLICTION, GetCastDifficulty());
+        float tickDamage = removedEffect->CalculateEstimatedAmount(caster, removedEffect->GetAmount()).value_or(float(removedEffect->GetAmount()));
+        int32 damage = int32(float(unstableAffliction->GetEffect(EFFECT_0).CalcValue(caster)) / 100.0f * tickDamage);
         caster->CastSpell(dispelInfo->GetDispeller(), SPELL_WARLOCK_UNSTABLE_AFFLICTION_DAMAGE, CastSpellExtraArgs()
             .AddSpellMod(SPELLVALUE_BASE_POINT0, damage)
             .SetTriggerFlags(TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR));
     }
 
-    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/) const
     {
         if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH)
             return;
 
-        GetCaster()->CastSpell(GetCaster(), SPELL_WARLOCK_UNSTABLE_AFFLICTION_ENERGIZE, true);
+        Unit* caster = GetCaster();
+        if (!caster || !caster->HasAura(SPELL_WARLOCK_UNSTABLE_AFFLICTION_RANK_2))
+            return;
+
+        // one refund per dying target, however many Unstable Afflictions it carried: only the last one removed pays
+        for (uint32 spellId : UnstableAfflictionDots)
+            if (spellId != GetId() && GetTarget()->HasAura(spellId, caster->GetGUID()))
+                return;
+
+        caster->CastSpell(caster, SPELL_WARLOCK_UNSTABLE_AFFLICTION_ENERGIZE, aurEff);
     }
 
     void Register() override
     {
-        AfterDispel += AuraDispelFn(spell_warl_unstable_affliction::HandleDispel);
-        OnEffectRemove += AuraEffectRemoveFn(spell_warl_unstable_affliction::HandleRemove, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+        AfterDispel += AuraDispelFn(spell_warl_unstable_affliction_aura::HandleDispel);
+        OnEffectRemove += AuraEffectRemoveFn(spell_warl_unstable_affliction_aura::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
 void AddSC_warlock_spell_scripts()
 {
     RegisterSpellScript(spell_warl_absolute_corruption);
+    RegisterSpellScript(spell_warl_agony);
     RegisterSpellScript(spell_warl_backdraft);
     RegisterSpellScript(spell_warl_banish);
     RegisterSpellAndAuraScriptPair(spell_warl_burning_rush, spell_warl_burning_rush_aura);
     RegisterSpellScript(spell_warl_call_dreadstalkers);
     RegisterSpellScript(spell_warl_demonic_calling);
+    RegisterSpellScript(spell_warl_demonbolt);
+    RegisterSpellScript(spell_warl_demonic_empowerment);
+    RegisterSpellScript(spell_warl_demonwrath);
     RegisterSpellScript(spell_warl_demonic_gateway);
     RegisterSpellScript(spell_warl_demonic_gateway_interact);
     RegisterCreatureAI(npc_warl_demonic_gateway);
@@ -2315,21 +2776,25 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScript(spell_warl_create_healthstone_soulwell);
     RegisterSpellScript(spell_warl_dark_pact);
     RegisterSpellScript(spell_warl_deaths_embrace_dots);
-    RegisterSpellScript(spell_warl_deaths_embrace_drain_life);
     RegisterSpellScript(spell_warl_demonic_circle_summon);
     RegisterSpellScript(spell_warl_demonic_circle_teleport);
     RegisterSpellScript(spell_warl_demonic_circle_teleport_check);
     RegisterSpellScript(spell_warl_devour_magic);
     RegisterSpellScript(spell_warl_doom);
     RegisterSpellScript(spell_warl_drain_soul);
+    RegisterSpellScript(spell_warl_fear);
     RegisterSpellAndAuraScriptPair(spell_warl_grimoire_of_synergy, spell_warl_grimoire_of_synergy_aura);
     RegisterSpellScript(spell_warl_hand_of_guldan);
+    RegisterSpellScript(spell_warl_hand_of_guldan_damage);
     RegisterSpellScript(spell_warl_implosion);
     RegisterSpellScript(spell_warl_haunt);
     RegisterSpellScript(spell_warl_havoc);
     RegisterSpellScript(spell_warl_health_funnel);
-    RegisterSpellScript(spell_warl_healthstone_heal);
     RegisterSpellScript(spell_warl_immolate);
+    RegisterSpellScript(spell_warl_immolate_periodic);
+    RegisterSpellScript(spell_warl_immolate_fragments);
+    RegisterSpellScript(spell_warl_incinerate);
+    RegisterSpellScript(spell_warl_phantom_singularity);
     RegisterSpellScript(spell_warl_rain_of_fire);
     RegisterSpellScript(spell_warl_roaring_blaze);
     RegisterSpellScript(spell_warl_seed_of_corruption);
@@ -2358,4 +2823,5 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScriptWithArgs(spell_warl_t4_2p_bonus<SPELL_WARLOCK_FLAMESHADOW>, "spell_warl_t4_2p_bonus_shadow");
     RegisterSpellScriptWithArgs(spell_warl_t4_2p_bonus<SPELL_WARLOCK_SHADOWFLAME>, "spell_warl_t4_2p_bonus_fire");
     RegisterSpellScript(spell_warl_unstable_affliction);
+    RegisterSpellScript(spell_warl_unstable_affliction_aura);
 }
