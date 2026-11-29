@@ -25,6 +25,7 @@
 #include "Item.h"
 #include "Map.h"
 #include "MoveSpline.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "PathGenerator.h"
 #include "Player.h"
@@ -39,17 +40,22 @@ enum WarriorSpells
 {
     SPELL_WARRIOR_AVATAR                            = 107574,
     SPELL_WARRIOR_BATTLE_CRY                        = 1719,
+    SPELL_WARRIOR_BATTLE_SCARS                      = 200857,
+    SPELL_WARRIOR_BATTLE_SCARS_BUFF                 = 200954,
+    SPELL_WARRIOR_BATTLE_TRANCE_BUFF                = 213858,
     SPELL_WARRIOR_BEST_SERVED_COLD                  = 202560,
     SPELL_WARRIOR_BLADESTORM                        = 227847,
-    SPELL_WARRIOR_BLADESTORM_NEW                    = 222634,
     SPELL_WARRIOR_BLADESTORM_OFFHAND                = 95738,
-    SPELL_WARRIOR_BLADESTORM_PERIODIC_WHIRLWIND     = 50622,
     SPELL_WARRIOR_BLOODBATH_DOT                     = 113344,
+    SPELL_WARRIOR_BLOODCRAZE                        = 200859,
     SPELL_WARRIOR_BLOODTHIRST_HEAL                  = 117313,
     SPELL_WARRIOR_BOUNDING_STRIDE                   = 202163,
     SPELL_WARRIOR_BOUNDING_STRIDE_SPEED             = 202164,
     SPELL_WARRIOR_CHARGE                            = 34846,
+    SPELL_WARRIOR_CHARGE_ABILITY                    = 100,
     SPELL_WARRIOR_CLEAVE                            = 845,
+    SPELL_WARRIOR_CLEAVE_BUFF                       = 188923,
+    SPELL_WARRIOR_CLEAVE_RANK_2                     = 231833,
     SPELL_WARRIOR_CHARGE_DROP_FIRE_PERIODIC         = 126661,
     SPELL_WARRIOR_CHARGE_EFFECT                     = 198337,
     SPELL_WARRIOR_CHARGE_ROOT_EFFECT                = 105771,
@@ -59,10 +65,19 @@ enum WarriorSpells
     // 97462 is the Commanding Shout cast itself (a DUMMY on every raid member in range), 97463 is the
     // max health buff it applies
     SPELL_WARRIOR_COMMANDING_SHOUT_BUFF             = 97463,
+    SPELL_WARRIOR_CORRUPTED_BLOOD_OF_ZAKAJZ_DOT     = 209569,
+    SPELL_WARRIOR_DEATH_AND_GLORY                   = 238148,
     SPELL_WARRIOR_DEMORALIZING_SHOUT                = 1160,
+    SPELL_WARRIOR_DRAGON_SCALES_BUFF                = 203581,
+    SPELL_WARRIOR_ENDLESS_RAGE_HONOR_TALENT         = 198877,
     SPELL_WARRIOR_EXECUTE                           = 163201,
     SPELL_WARRIOR_EXECUTE_FURY                      = 5308,
+    SPELL_WARRIOR_EXECUTE_FURY_PVP                  = 217956,
+    SPELL_WARRIOR_EXECUTE_OFFHAND                   = 163558,
+    SPELL_WARRIOR_EXECUTE_OFFHAND_PVP               = 217957,
     SPELL_WARRIOR_EXECUTE_PVP                       = 217955,
+    SPELL_WARRIOR_EXECUTIONERS_PRECISION_DEBUFF     = 242188,
+    SPELL_WARRIOR_EXPLOIT_THE_WEAKNESS              = 209494,
     SPELL_WARRIOR_ENRAGE                            = 184362,
     SPELL_WARRIOR_ENRAGE_PASSIVE                    = 184361,
     SPELL_WARRIOR_FERVOR_OF_BATTLE                  = 202316,
@@ -74,6 +89,8 @@ enum WarriorSpells
     SPELL_WARRIOR_GLYPH_OF_THE_BLAZING_TRAIL        = 123779,
     SPELL_WARRIOR_HAMSTRING                         = 1715,
     SPELL_WARRIOR_HEAVY_REPERCUSSIONS               = 203177,
+    SPELL_WARRIOR_HELYAS_SCORN                      = 243223,
+    SPELL_WARRIOR_HEROIC_LEAP                       = 6544,
     // Long-lived, stable id (used unchanged from Cataclysm onward per WebSearch/Wowhead patch
     // history) - corroborated by two independent reference sources' own SPELL_WARRIOR_HEROIC_LEAP_DAMAGE.
     SPELL_WARRIOR_HEROIC_LEAP_DAMAGE                = 52174,
@@ -88,13 +105,20 @@ enum WarriorSpells
     SPELL_WARRIOR_INSPIRING_PRESENCE                = 222944,
     SPELL_WARRIOR_INTERVENE_TRIGGER                 = 147833,
     SPELL_WARRIOR_LAST_STAND                        = 12975,
+    SPELL_WARRIOR_LEAVE_NO_MAN_BEHIND               = 199037,
+    SPELL_WARRIOR_LEAVE_NO_MAN_BEHIND_BUFF          = 199038,
     SPELL_WARRIOR_MASSACRE                          = 206315,
+    SPELL_WARRIOR_MIGHT_OF_THE_VRYKUL_BUFF          = 188783,
     SPELL_WARRIOR_MORTAL_STRIKE                     = 12294,
     // 115804 is the single target debuff Mortal Strike's own description points at; 213667 is the
     // area version (TARGET_UNIT_SRC_AREA_ENEMY) and would hit every enemy around the warrior
     SPELL_WARRIOR_MORTAL_WOUNDS                     = 115804,
     SPELL_WARRIOR_NEVER_SURRENDER                   = 202561,
+    SPELL_WARRIOR_OATHBLOOD                         = 238112,
+    SPELL_WARRIOR_ODYNS_CHAMPION                    = 200872,
     SPELL_WARRIOR_ODYNS_FURY                        = 214871,
+    SPELL_WARRIOR_ODYNS_GLORY                       = 243228,
+    SPELL_WARRIOR_ONE_AGAINST_MANY                  = 209462,
     SPELL_WARRIOR_OPPORTUNITY_STRIKES_DAMAGE        = 203178,
     SPELL_WARRIOR_OUTBURST                          = 206320,
     SPELL_WARRIOR_OVERPOWER                         = 7384,
@@ -106,12 +130,16 @@ enum WarriorSpells
     SPELL_WARRIOR_RAVAGER_SUMMON                    = 227876,
     SPELL_WARRIOR_RAVAGER_VISUAL                    = 153709,
     NPC_WARRIOR_RAVAGER                             = 76168,
+    SPELL_WARRIOR_REFLECTIVE_PLATING                = 188672,
     SPELL_WARRIOR_REVENGE                           = 6572,
     SPELL_WARRIOR_SAFEGUARD                         = 223657,
     SPELL_WARRIOR_SAFEGUARD_SPLIT_DAMAGE            = 223658,
     SPELL_WARRIOR_SECOND_WIND                       = 29838,
     SPELL_WARRIOR_SECOND_WIND_DAMAGED               = 202149,
     SPELL_WARRIOR_SECOND_WIND_HEAL                  = 202147,
+    SPELL_WARRIOR_SHADOW_OF_THE_COLOSSUS            = 198807,
+    SPELL_WARRIOR_SHARPEN_BLADE                     = 198817,
+    SPELL_WARRIOR_SHARPEN_BLADE_DEBUFF              = 198819,
     SPELL_WARRIOR_SHIELD_BLOCK_AURA                 = 132404,
     SPELL_WARRIOR_SHIELD_SLAM                       = 23922,
     SPELL_WARRIOR_SHIELD_SLAM_MARKER                = 224324,
@@ -120,23 +148,31 @@ enum WarriorSpells
     SPELL_WARRIOR_SHOCKWAVE                         = 46968,
     SPELL_WARRIOR_SHOCKWAVE_STUN                    = 132168,
     SPELL_WARRIOR_SLAM_ARMS                         = 1464,
+    SPELL_WARRIOR_SLAUGHTERHOUSE                    = 199204,
     SPELL_WARRIOR_STOICISM                          = 70845,
     SPELL_WARRIOR_STORM_BOLT_STUN                   = 132169,
     SPELL_WARRIOR_SUDDEN_DEATH                      = 52437,
+    SPELL_WARRIOR_TACTICAL_ADVANCE                  = 209483,
+    SPELL_WARRIOR_TACTICAL_ADVANCE_BUFF             = 209484,
     SPELL_WARRIOR_TACTICIAN_CD                      = 199854,
     SPELL_WARRIOR_TASTE_FOR_BLOOD                   = 206333,
     SPELL_WARRIOR_TAUNT                             = 355,
     SPELL_WARRIOR_THUNDER_CLAP                      = 6343,
     SPELL_WARRIOR_THUNDERSTRUCK                     = 199045,
     SPELL_WARRIOR_THUNDERSTRUCK_STUN                = 199042,
+    SPELL_WARRIOR_TOUCH_OF_ZAKAJZ_HEAL              = 209933,
     SPELL_WARRIOR_TRAUMA_EFFECT                     = 215537,
     SPELL_WARRIOR_UNRIVALED_STRENGTH_EFFECT         = 200977,
     SPELL_WARRIOR_VICTORIOUS                        = 32216,
     SPELL_WARRIOR_VICTORY_RUSH_HEAL                 = 118779,
+    SPELL_WARRIOR_VOID_CLEAVE                       = 209573,
+    SPELL_WARRIOR_VOID_CLEAVE_DAMAGE                = 209700,
     SPELL_WARRIOR_WARBREAKER                        = 209577, // real Legion Artifact ability id (262161 is a later-expansion remake id)
     SPELL_WARRIOR_WARBRINGER                        = 103828,
     SPELL_WARRIOR_WARBRINGER_DAMAGE                 = 7922,
     SPELL_WARRIOR_WARBRINGER_STUN                   = 237744,
+    SPELL_WARRIOR_WARPATH                           = 199086,
+    SPELL_WARRIOR_WARPATH_STUN                      = 199085,
     SPELL_WARRIOR_WHIRLWIND_ARMS                    = 1680,
     SPELL_WARRIOR_WHIRLWIND_CLEAVE_AURA             = 85739,
     SPELL_WARRIOR_WRECKING_BALL_EFFECT              = 215570,
@@ -181,6 +217,29 @@ static void RollShieldSlamReset(Unit* caster)
 
     caster->GetSpellHistory()->ResetCooldown(SPELL_WARRIOR_SHIELD_SLAM, true);
     caster->CastSpell(caster, SPELL_WARRIOR_SHIELD_SLAM_MARKER, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
+}
+
+// Spell scripts also run on partitioned continent maps, where another unit can be owned by a different partition
+// worker than the unit the script runs for. Casts, auras applied by casts and damage are guarded by the engine, a
+// direct change of another unit is not: the action runs now when the executing thread may touch the unit, and
+// otherwise at the map's serial barrier with the unit resolved again by GUID. The action must capture GUIDs only,
+// never pointers.
+template <typename Action>
+static void RunOnWarriorUnitWhenSafe(Unit* unit, Action&& action)
+{
+    Map* map = unit->GetMap();
+    if (!map->IsUnsafeForCurrentThreadToTouch(unit))
+    {
+        action(unit);
+        return;
+    }
+
+    map->AddFarSpellCallback([unitGuid = unit->GetGUID(), action = std::forward<Action>(action)](Map* callbackMap) mutable
+    {
+        Unit* resolved = ObjectAccessor::GetUnit(callbackMap, unitGuid);
+        if (resolved && resolved->IsInWorld())
+            action(resolved);
+    });
 }
 
 // 152278 - Anger Management
@@ -282,6 +341,92 @@ class spell_warr_avatar : public SpellScript
     }
 };
 
+// 184362 - Enrage
+// 200857 - Battle Scars (Fury artifact trait): "Increases maximum health by $s1% during Enrage." The trait is a
+// DUMMY whose amount grows with its rank; the health buff is 200954, kept exactly as long as Enrage.
+class spell_warr_battle_scars : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_BATTLE_SCARS, SPELL_WARRIOR_BATTLE_SCARS_BUFF });
+    }
+
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/) const
+    {
+        Unit* target = GetTarget();
+        AuraEffect const* battleScars = target->GetAuraEffect(SPELL_WARRIOR_BATTLE_SCARS, EFFECT_0);
+        if (!battleScars)
+            return;
+
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(battleScars->GetAmount());
+        args.AddSpellMod(SPELLVALUE_DURATION, GetDuration());
+        target->CastSpell(target, SPELL_WARRIOR_BATTLE_SCARS_BUFF, args);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_WARRIOR_BATTLE_SCARS_BUFF);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_warr_battle_scars::HandleApply, EFFECT_0, SPELL_AURA_MOD_MELEE_RANGED_HASTE_2,
+            AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_warr_battle_scars::HandleRemove, EFFECT_0, SPELL_AURA_MOD_MELEE_RANGED_HASTE_2,
+            AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 213857 - Battle Trance (honor talent)
+// "After you Raging Blow the same target twice, you go into a trance causing you to regenerate $213858m2% of your
+// health and generate ${$213858m1/10} Rage every $213858t1 sec for $213858d. Using Raging Blow on a new target will
+// cancel this effect." spell_proc restricts the proc to the Raging Blow cast itself (not its two weapon strikes).
+class spell_warr_battle_trance : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_BATTLE_TRANCE_BUFF });
+    }
+
+    bool CheckProc(ProcEventInfo const& eventInfo) const
+    {
+        return eventInfo.GetActionTarget() != nullptr;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* warrior = GetTarget();
+        ObjectGuid targetGuid = eventInfo.GetActionTarget()->GetGUID();
+        if (targetGuid != _lastTarget)
+        {
+            _lastTarget = targetGuid;
+            _hits = 1;
+            warrior->RemoveAurasDueToSpell(SPELL_WARRIOR_BATTLE_TRANCE_BUFF);
+            return;
+        }
+
+        if (++_hits < RequiredHits)
+            return;
+
+        _hits = 0;
+        warrior->CastSpell(warrior, SPELL_WARRIOR_BATTLE_TRANCE_BUFF, aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_warr_battle_trance::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_warr_battle_trance::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+
+    ObjectGuid _lastTarget;
+    uint32 _hits = 0;
+
+    static constexpr uint32 RequiredHits = 2;
+};
+
 // 18499 - Berserker Rage
 // "$?(a206320&s184361)[Also Enrages you for $184362d.][]" - Outburst (206320) is a plain cooldown
 // spellmod, the Enrage itself has to be cast from here.
@@ -308,61 +453,11 @@ class spell_warr_berserker_rage : public SpellScript
     }
 };
 
-// 227847 - Bladestorm
-// The base spell's own client-defined hit effects are superseded entirely by casting the
-// "New Bladestorm" periodic aura (222634) instead - this mirrors a mid-expansion Legion rework
-// of the ability (hence "new"). Blocks the original hit's aura/damage/heal so only the new
-// periodic version actually does anything.
-class spell_warr_bladestorm : public SpellScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_WARRIOR_BLADESTORM_NEW });
-    }
-
-    void HandleOnHit(SpellEffIndex effIndex)
-    {
-        PreventHitAura();
-        PreventHitDamage();
-        PreventHitDefaultEffect(effIndex);
-        PreventHitEffect(effIndex);
-        PreventHitHeal();
-    }
-
-    void CastNewBladestorm()
-    {
-        GetCaster()->CastSpell(GetCaster(), SPELL_WARRIOR_BLADESTORM_NEW, true);
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_warr_bladestorm::HandleOnHit, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
-        OnEffectHitTarget += SpellEffectFn(spell_warr_bladestorm::HandleOnHit, EFFECT_1, SPELL_EFFECT_APPLY_AURA);
-        OnEffectHitTarget += SpellEffectFn(spell_warr_bladestorm::HandleOnHit, EFFECT_2, SPELL_EFFECT_APPLY_AURA);
-        OnCast += SpellCastFn(spell_warr_bladestorm::CastNewBladestorm);
-    }
-};
-
-// 222634 - New Bladestorm
-// Periodic aura driving Bladestorm's actual main-hand damage tick (50622, already a known,
-// independently-verified constant in this file used elsewhere for the same purpose).
-class spell_warr_bladestorm_new : public AuraScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_WARRIOR_BLADESTORM_PERIODIC_WHIRLWIND });
-    }
-
-    void HandlePeriodicDummy(AuraEffect const* /*aurEff*/)
-    {
-        GetCaster()->CastSpell(GetCaster(), SPELL_WARRIOR_BLADESTORM_PERIODIC_WHIRLWIND, true);
-    }
-
-    void Register() override
-    {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warr_bladestorm_new::HandlePeriodicDummy, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
-    }
-};
+// 227847 - Bladestorm (Arms), 46924 - Bladestorm (Fury talent)
+// Removed spell_warr_bladestorm and spell_warr_bladestorm_new: the first blocked the three aura effects of 227847 and
+// cast 222634 in their place, whose PERIODIC_DUMMY the second turned into a cast of 50622 every second. 227847 (like
+// 46924, which was never bound) is itself a 1 sec SPELL_AURA_PERIODIC_TRIGGER_SPELL for 50622 with the same immunity
+// effects, so the engine runs it from its own data and the warrior carries the aura the client expects.
 
 // 95738 - Bladestorm Offhand
 // Only Fury Warriors dual-wield, so only Fury should deal offhand damage during Bladestorm.
@@ -437,13 +532,72 @@ class spell_warr_bloodbath : public AuraScript
     }
 };
 
+// 213871 - Bodyguard (honor talent)
+// "Protect an ally, causing $m1% of all Physical damage they take to be transfered to you. When the target takes
+// Physical damage, your Shield Slam cooldown has a $h% chance to be reset. Bodyguard is cancelled if the target is
+// further than $m2 yards from you." EFFECT_0 is the native SPLIT_DAMAGE_PCT, EFFECT_1 a 1 sec PERIODIC_DUMMY holding
+// the distance. The proc chance and the Physical school come from the spell data and spell_proc.
+class spell_warr_bodyguard : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_SHIELD_SLAM });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        Unit* caster = GetCaster();
+        if (!caster || !GetTarget()->IsWithinDist(caster, float(aurEff->GetAmount())))
+            Remove();
+    }
+
+    bool CheckProc(ProcEventInfo const& eventInfo) const
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetDamage() > 0;
+    }
+
+    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo const& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        // the aura runs on the protected ally, the cooldown belongs to the warrior
+        if (Unit* caster = GetCaster())
+            RunOnWarriorUnitWhenSafe(caster, [](Unit* warrior)
+            {
+                warrior->GetSpellHistory()->ResetCooldown(SPELL_WARRIOR_SHIELD_SLAM, true);
+            });
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warr_bodyguard::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+        DoCheckProc += AuraCheckProcFn(spell_warr_bodyguard::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_warr_bodyguard::HandleProc, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
 // 23881 - Bloodthirst
 class spell_warr_bloodthirst : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo({ SPELL_WARRIOR_BLOODTHIRST_HEAL, SPELL_WARRIOR_TASTE_FOR_BLOOD })
-            && ValidateSpellEffect({ { SPELL_WARRIOR_FRESH_MEAT_TALENT, EFFECT_1 } });
+            && ValidateSpellEffect(
+            {
+                { SPELL_WARRIOR_FRESH_MEAT_TALENT, EFFECT_1 },
+                { SPELL_WARRIOR_WHIRLWIND_CLEAVE_AURA, EFFECT_2 },
+                { SPELL_WARRIOR_SLAUGHTERHOUSE, EFFECT_2 }
+            });
+    }
+
+    // 85739 - Meat Cleaver: "Your next Bloodthirst [...] strikes up to $w1 additional targets for $w3% damage."
+    // The additional targets come from its own chain target spellmod (EFFECT_0); EFFECT_2 holds the damage
+    // percentage. The buff is spent when the cast goes off, so the value is taken before that.
+    void HandleBeforeCast()
+    {
+        if (AuraEffect const* meatCleaver = GetCaster()->GetAuraEffect(SPELL_WARRIOR_WHIRLWIND_CLEAVE_AURA, EFFECT_2))
+            _additionalTargetDamagePct = meatCleaver->GetAmount();
     }
 
     // 215568 - Fresh Meat: "Bloodthirst has a $s1% increased critical strike chance against targets above
@@ -462,11 +616,51 @@ class spell_warr_bloodthirst : public SpellScript
         if (GetHitUnit() != GetExplTargetUnit())
             return;
 
-        GetCaster()->CastSpell(GetCaster(), SPELL_WARRIOR_BLOODTHIRST_HEAL, CastSpellExtraArgsInit
+        Unit* caster = GetCaster();
+        CastSpellExtraArgs args = CastSpellExtraArgsInit
         {
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
             .TriggeringSpell = GetSpell()
-        });
+        };
+
+        // 200859 - Bloodcraze (Fury artifact trait): "While you are below 20% health, Bloodthirst restores an
+        // additional $s1% of your health." The trait is a DUMMY, the threshold is only in its description.
+        if (AuraEffect const* bloodcraze = caster->GetAuraEffect(SPELL_WARRIOR_BLOODCRAZE, EFFECT_0))
+            if (caster->HealthBelowPct(BloodcrazeHealthPct))
+                args.AddSpellBP0(sSpellMgr->AssertSpellInfo(SPELL_WARRIOR_BLOODTHIRST_HEAL, GetCastDifficulty())->GetEffect(EFFECT_0).CalcValue()
+                    + bloodcraze->GetAmount());
+
+        caster->CastSpell(caster, SPELL_WARRIOR_BLOODTHIRST_HEAL, args);
+    }
+
+    void HandleDamage()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (target != GetExplTargetUnit())
+        {
+            if (_additionalTargetDamagePct)
+                SetHitDamage(CalculatePct(GetHitDamage(), *_additionalTargetDamagePct));
+            return;
+        }
+
+        // 199204 - Slaughterhouse (honor talent): "When you use Bloodthirst, the damage is increased by $m1% and the
+        // cooldown is reduced by $m2 sec for every $m3% health the target is missing."
+        AuraEffect const* slaughterhouse = caster->GetAuraEffect(SPELL_WARRIOR_SLAUGHTERHOUSE, EFFECT_0);
+        if (!slaughterhouse)
+            return;
+
+        SpellInfo const* slaughterhouseInfo = slaughterhouse->GetSpellInfo();
+        int32 const healthStep = slaughterhouseInfo->GetEffect(EFFECT_2).CalcValue(caster);
+        if (healthStep <= 0)
+            return;
+
+        int32 const steps = int32(100.0f - target->GetHealthPct()) / healthStep;
+        if (steps <= 0)
+            return;
+
+        SetHitDamage(GetHitDamage() + CalculatePct(GetHitDamage(), steps * slaughterhouse->GetAmount()));
+        caster->GetSpellHistory()->ModifyCooldown(GetSpellInfo(), -Seconds(steps * slaughterhouseInfo->GetEffect(EFFECT_1).CalcValue(caster)));
     }
 
     // 206333 - Taste for Blood (granted by Furious Slash, see spell_warr_furious_slash) lasts
@@ -477,14 +671,41 @@ class spell_warr_bloodthirst : public SpellScript
             GetCaster()->RemoveAurasDueToSpell(SPELL_WARRIOR_TASTE_FOR_BLOOD);
     }
 
+    // 238112 - Oathblood (Fury artifact trait): "Bloodthirst has a $s1% chance to trigger a second Bloodthirst."
+    // The trait is a DUMMY without proc data. The second Bloodthirst is a triggered cast and cannot trigger a third.
+    void HandleOathblood() const
+    {
+        if (GetSpell()->IsTriggered())
+            return;
+
+        Unit* caster = GetCaster();
+        Unit* target = GetExplTargetUnit();
+        AuraEffect const* oathblood = caster->GetAuraEffect(SPELL_WARRIOR_OATHBLOOD, EFFECT_0);
+        if (!oathblood || !target || !target->IsAlive() || !roll_chance_i(oathblood->GetAmount()))
+            return;
+
+        caster->CastSpell(target, GetSpellInfo()->Id, CastSpellExtraArgsInit
+        {
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .TriggeringSpell = GetSpell()
+        });
+    }
+
     // real Bloodthirst (23881) EFFECT_0 is SPELL_EFFECT_NORMALIZED_WEAPON_DMG, not SCHOOL_DAMAGE;
     // binding to 23881 confirmed correct against the live DB.
     void Register() override
     {
+        BeforeCast += SpellCastFn(spell_warr_bloodthirst::HandleBeforeCast);
         OnCalcCritChance += SpellOnCalcCritChanceFn(spell_warr_bloodthirst::CalcCritChance);
         OnEffectHitTarget += SpellEffectFn(spell_warr_bloodthirst::CastHeal, EFFECT_0, SPELL_EFFECT_NORMALIZED_WEAPON_DMG);
+        OnHit += SpellHitFn(spell_warr_bloodthirst::HandleDamage);
         AfterHit += SpellHitFn(spell_warr_bloodthirst::HandleAfterHit);
+        AfterCast += SpellCastFn(spell_warr_bloodthirst::HandleOathblood);
     }
+
+    Optional<int32> _additionalTargetDamagePct;
+
+    static constexpr int32 BloodcrazeHealthPct = 20;
 };
 
 // Removed spell_warr_brutal_vitality: Brutal Vitality (384036) is Dragonflight 10.0.0 content
@@ -496,7 +717,7 @@ class spell_warr_charge : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARRIOR_CHARGE_EFFECT, SPELL_WARRIOR_FURIOUS_CHARGE_BUFF });
+        return ValidateSpellInfo({ SPELL_WARRIOR_CHARGE_EFFECT, SPELL_WARRIOR_FURIOUS_CHARGE_BUFF, SPELL_WARRIOR_COLOSSUS_SMASH });
     }
 
     void HandleDummy(SpellEffIndex /*effIndex*/) const
@@ -513,6 +734,11 @@ class spell_warr_charge : public SpellScript
                 .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
                 .TriggeringSpell = GetSpell()
             });
+
+        // 198807 - Shadow of the Colossus (honor talent): "Charge resets the cooldown of your Colossus Smash". The
+        // extra Rage is a native spellmod of the talent.
+        if (caster->HasAura(SPELL_WARRIOR_SHADOW_OF_THE_COLOSSUS))
+            caster->GetSpellHistory()->ResetCooldown(SPELL_WARRIOR_COLOSSUS_SMASH, true);
     }
 
     void Register() override
@@ -598,6 +824,58 @@ class spell_warr_charge_effect : public SpellScript
     }
 };
 
+// 845 - Cleave
+// 231833 - Cleave (Rank 2): "For each target Cleave hits, up to $188923u, your next Whirlwind deals $188923s1% more
+// damage." The rank 2 passive is a plain DUMMY; the buff (188923) is a stacking Whirlwind damage spellmod, spent by
+// spell_warr_whirlwind_arms.
+// 209462 - One Against Many (Arms artifact trait): "Cleave increases damage dealt by your next Whirlwind by an
+// additional $s1% for each target hit." - added to the value of each stack.
+// 209573 - Void Cleave (Arms artifact trait): "When Cleave strikes at least $s1 targets, Strom'kar releases a burst
+// of void energy, dealing $209700s1 Shadow damage to all nearby enemies."
+class spell_warr_cleave : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_CLEAVE_BUFF, SPELL_WARRIOR_VOID_CLEAVE_DAMAGE });
+    }
+
+    void HandleAfterCast() const
+    {
+        Unit* caster = GetCaster();
+        int64 const targets = GetUnitTargetCountForEffect(EFFECT_0);
+        if (targets <= 0)
+            return;
+
+        if (caster->HasAura(SPELL_WARRIOR_CLEAVE_RANK_2))
+        {
+            SpellInfo const* buffInfo = sSpellMgr->AssertSpellInfo(SPELL_WARRIOR_CLEAVE_BUFF, GetCastDifficulty());
+
+            CastSpellExtraArgs args = CastSpellExtraArgsInit
+            {
+                .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+                .TriggeringSpell = GetSpell()
+            };
+            args.AddSpellMod(SPELLVALUE_AURA_STACK, int32(std::min<int64>(targets, std::max<uint32>(buffInfo->StackAmount, 1))));
+            if (AuraEffect const* oneAgainstMany = caster->GetAuraEffect(SPELL_WARRIOR_ONE_AGAINST_MANY, EFFECT_0))
+                args.AddSpellBP0(buffInfo->GetEffect(EFFECT_0).CalcValue(caster) + oneAgainstMany->GetAmount());
+
+            caster->CastSpell(caster, SPELL_WARRIOR_CLEAVE_BUFF, args);
+        }
+
+        if (AuraEffect const* voidCleave = caster->GetAuraEffect(SPELL_WARRIOR_VOID_CLEAVE, EFFECT_0))
+            if (targets >= int64(voidCleave->GetAmount()))
+                caster->CastSpell(caster, SPELL_WARRIOR_VOID_CLEAVE_DAMAGE, CastSpellExtraArgsInit{
+                    .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+                    .TriggeringSpell = GetSpell()
+                });
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_warr_cleave::HandleAfterCast);
+    }
+};
+
 // 167105 - Colossus Smash
 // 209577 - Warbreaker
 class spell_warr_colossus_smash : public SpellScript
@@ -622,6 +900,58 @@ class spell_warr_colossus_smash : public SpellScript
 // Removed spell_warr_defensive_stance: it granted 50 * damage / max health Rage on every damaging hit
 // taken, which is exactly what Unit::RewardRage already does for a Protection warrior victim
 // (Unit::DealDamage calls it for every Rage user) - with the script bound the Rage was granted twice.
+
+// 209567 - Corrupted Blood of Zakajz (Arms artifact trait 209566)
+// "For $209567d after activating Battle Cry, Strom'kar radiates shadowy energy, causing all your attacks to deal an
+// additional $209567s1% damage as Shadow over $209569d." The trait applies this buff natively (PROC_TRIGGER_SPELL,
+// restricted to Battle Cry by spell_proc); the buff is a DUMMY that turns damage dealt into the 209569 periodic,
+// keeping what an earlier application still had to deal.
+class spell_warr_corrupted_blood_of_zakajz : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_CORRUPTED_BLOOD_OF_ZAKAJZ_DOT });
+    }
+
+    bool CheckProc(ProcEventInfo const& eventInfo) const
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || !damageInfo->GetDamage())
+            return false;
+
+        if (!eventInfo.GetActionTarget() || eventInfo.GetActionTarget() == GetTarget())
+            return false;
+
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return !spellInfo || spellInfo->Id != SPELL_WARRIOR_CORRUPTED_BLOOD_OF_ZAKAJZ_DOT;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* caster = GetTarget();
+        Unit* target = eventInfo.GetActionTarget();
+
+        uint32 const maxTicks = sSpellMgr->AssertSpellInfo(SPELL_WARRIOR_CORRUPTED_BLOOD_OF_ZAKAJZ_DOT, GetCastDifficulty())->GetMaxTicks();
+        if (!maxTicks)
+            return;
+
+        int32 damage = CalculatePct(int32(eventInfo.GetDamageInfo()->GetDamage()), aurEff->GetAmount());
+        if (AuraEffect const* oldDot = target->GetAuraEffect(SPELL_WARRIOR_CORRUPTED_BLOOD_OF_ZAKAJZ_DOT, EFFECT_0, caster->GetGUID()))
+            damage += oldDot->GetAmount() * int32(oldDot->GetRemainingTicks());
+
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(damage / int32(maxTicks));
+        caster->CastSpell(target, SPELL_WARRIOR_CORRUPTED_BLOOD_OF_ZAKAJZ_DOT, args);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_warr_corrupted_blood_of_zakajz::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_warr_corrupted_blood_of_zakajz::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
 
 // 20243 - Devastate
 class spell_warr_devastate : public SpellScript
@@ -749,23 +1079,28 @@ class spell_warr_enrage_proc : public AuraScript
 };
 
 // 163201 - Execute (Arms)
+// 217955 - Execute (Arms, Death Row honor talent: usable below 25% health)
 // "Attempts to finish off a foe, causing $sw2 Physical damage, and consuming up to $<extraCost> additional
 // Rage to deal up to ${$sw2*$m4/10} additional damage. [...] If your foe survives, $s5% of the Rage spent
-// is refunded." - EFFECT_3 (10) is both the extra Rage cap and, divided by 10, the extra damage multiplier,
-// EFFECT_4 (30) the refund percentage.
+// is refunded."
+// 163201: EFFECT_3 is the extra Rage cap (10, raised to 30 by Execute (Rank 2) 231830, a flat spellmod on that
+// effect); every 10 extra Rage add the base damage once more. EFFECT_4 (30) is the refund percentage.
+// $<extraCost> is the cap reduced by the percentage spellmods Dauntless (202297 EFFECT_1) and Battle Cry with
+// Deadly Calm (1719 EFFECT_4) put on Execute's EFFECT_2: less Rage buys the same additional damage.
+// 217955: "consuming up to $m3 additional Rage to deal up to ${$sw2*3} additional damage" - the cap is the
+// absolute value of EFFECT_2 (an ENERGIZE of -30, which must not run as an energize), the same two spellmods
+// apply to it directly, and the additional damage is the same 10 Rage for 100%.
 // The extra Rage is added to the spell's own Rage cost when it is taken (SpellScript::OnTakePower).
-// The honor talent override (217955) shares the binding but not the effect layout (its EFFECT_3 is
-// not a DUMMY and its tooltip uses different fields), so it is left to its own spell data.
 class spell_warr_execute : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellEffect({ { SPELL_WARRIOR_EXECUTE, EFFECT_4 } });
+        return ValidateSpellEffect({ { SPELL_WARRIOR_EXECUTE, EFFECT_4 }, { SPELL_WARRIOR_EXECUTE_PVP, EFFECT_4 } });
     }
 
     bool Load() override
     {
-        return GetSpellInfo()->Id == SPELL_WARRIOR_EXECUTE;
+        return GetSpellInfo()->Id == SPELL_WARRIOR_EXECUTE || GetSpellInfo()->Id == SPELL_WARRIOR_EXECUTE_PVP;
     }
 
     // The extra Rage is added to the cost the spell pays, so everything that reads the Rage a cast spent
@@ -779,9 +1114,25 @@ class spell_warr_execute : public SpellScript
 
         // Power values are stored as 10x the displayed Rage
         _baseRageCost = powerCost.Amount;
-        _maxExtraRage = GetEffectInfo(EFFECT_3).CalcValue(caster) * 10;
+        if (GetSpellInfo()->Id == SPELL_WARRIOR_EXECUTE_PVP)
+        {
+            _maxBonusDamagePct = std::abs(GetEffectInfo(EFFECT_2).CalcValue()) * 10;
+            _maxExtraRage = std::abs(GetEffectInfo(EFFECT_2).CalcValue(caster)) * 10;
+        }
+        else
+        {
+            _maxBonusDamagePct = GetEffectInfo(EFFECT_3).CalcValue(caster) * 10;
+            _maxExtraRage = int32(caster->ApplyEffectModifiers(GetSpellInfo(), EFFECT_2, double(_maxBonusDamagePct)));
+        }
+
         _extraRageSpent = std::clamp(caster->GetPower(POWER_RAGE) - _baseRageCost, 0, std::max(_maxExtraRage, 0));
         powerCost.Amount += _extraRageSpent;
+    }
+
+    void PreventEnergize(SpellEffIndex effIndex)
+    {
+        if (GetSpellInfo()->Id == SPELL_WARRIOR_EXECUTE_PVP)
+            PreventHitDefaultEffect(effIndex);
     }
 
     void HandleDamage()
@@ -789,8 +1140,7 @@ class spell_warr_execute : public SpellScript
         if (_extraRageSpent <= 0 || _maxExtraRage <= 0)
             return;
 
-        float maxBonusPct = float(GetEffectInfo(EFFECT_3).CalcValue()) * 10.0f;
-        SetHitDamage(GetHitDamage() + int32(CalculatePct(float(GetHitDamage()), maxBonusPct * float(_extraRageSpent) / float(_maxExtraRage))));
+        SetHitDamage(GetHitDamage() + int32(CalculatePct(float(GetHitDamage()), float(_maxBonusDamagePct) * float(_extraRageSpent) / float(_maxExtraRage))));
     }
 
     void HandleRefund()
@@ -807,13 +1157,52 @@ class spell_warr_execute : public SpellScript
 
     void Register() override
     {
+        OnEffectHitTarget += SpellEffectFn(spell_warr_execute::PreventEnergize, EFFECT_2, SPELL_EFFECT_ENERGIZE);
         OnHit += SpellHitFn(spell_warr_execute::HandleDamage);
         AfterHit += SpellHitFn(spell_warr_execute::HandleRefund);
     }
 
     int32 _baseRageCost = 0;
     int32 _maxExtraRage = 0;
+    int32 _maxBonusDamagePct = 0;
     int32 _extraRageSpent = 0;
+};
+
+// 5308 - Execute (Fury)
+// 217956 - Execute (Fury, Death Row honor talent: usable below 25% health)
+// "Attempt to finish off a wounded foe, causing ${$sw2+$163558sw2} Physical damage." The spell itself only strikes
+// with the main hand; the off-hand strike (163558, and 217957 for the honor talent version) is a spell of its own
+// that no effect triggers.
+class spell_warr_execute_fury : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_EXECUTE_OFFHAND, SPELL_WARRIOR_EXECUTE_OFFHAND_PVP });
+    }
+
+    bool Load() override
+    {
+        return GetSpellInfo()->Id == SPELL_WARRIOR_EXECUTE_FURY || GetSpellInfo()->Id == SPELL_WARRIOR_EXECUTE_FURY_PVP;
+    }
+
+    void HandleOffHand(SpellEffIndex /*effIndex*/) const
+    {
+        Player* caster = GetCaster()->ToPlayer();
+        if (!caster || !caster->GetWeaponForAttack(OFF_ATTACK, true))
+            return;
+
+        uint32 const offHandSpellId = GetSpellInfo()->Id == SPELL_WARRIOR_EXECUTE_FURY_PVP ? SPELL_WARRIOR_EXECUTE_OFFHAND_PVP : SPELL_WARRIOR_EXECUTE_OFFHAND;
+        caster->CastSpell(GetHitUnit(), offHandSpellId, CastSpellExtraArgsInit
+        {
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .TriggeringSpell = GetSpell()
+        });
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warr_execute_fury::HandleOffHand, EFFECT_1, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+    }
 };
 
 // 238147 - Executioner's Precision
@@ -969,6 +1358,51 @@ class spell_warr_heroic_leap : public SpellScript
     }
 };
 
+// 52174 - Heroic Leap (damage on landing)
+// 199086 - Warpath (honor talent): "When landing with Heroic Leap, all targets are stunned for $199085d."
+// 209483 - Tactical Advance (Arms artifact trait): "When Heroic Leap lands, you gain $s1% increased armor and
+// chance to parry for $209484d." Both passives are plain DUMMY auras.
+class spell_warr_heroic_leap_damage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_WARPATH_STUN }) && ValidateSpellEffect({ { SPELL_WARRIOR_TACTICAL_ADVANCE_BUFF, EFFECT_1 } });
+    }
+
+    void HandleWarpath(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_WARRIOR_WARPATH))
+            caster->CastSpell(GetHitUnit(), SPELL_WARRIOR_WARPATH_STUN, CastSpellExtraArgsInit{
+                .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+                .TriggeringSpell = GetSpell()
+            });
+    }
+
+    void HandleTacticalAdvance() const
+    {
+        Unit* caster = GetCaster();
+        AuraEffect const* tacticalAdvance = caster->GetAuraEffect(SPELL_WARRIOR_TACTICAL_ADVANCE, EFFECT_0);
+        if (!tacticalAdvance)
+            return;
+
+        CastSpellExtraArgs args = CastSpellExtraArgsInit
+        {
+            .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+            .TriggeringSpell = GetSpell()
+        };
+        args.AddSpellMod(SPELLVALUE_BASE_POINT0, tacticalAdvance->GetAmount());
+        args.AddSpellMod(SPELLVALUE_BASE_POINT1, tacticalAdvance->GetAmount());
+        caster->CastSpell(caster, SPELL_WARRIOR_TACTICAL_ADVANCE_BUFF, args);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warr_heroic_leap_damage::HandleWarpath, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        AfterCast += SpellCastFn(spell_warr_heroic_leap_damage::HandleTacticalAdvance);
+    }
+};
+
 // 202168 - Impending Victory
 class spell_warr_impending_victory : public SpellScript
 {
@@ -1020,7 +1454,8 @@ class spell_warr_intercept : public SpellScript
         {
             SPELL_WARRIOR_CHARGE_EFFECT,
             SPELL_WARRIOR_INTERVENE_TRIGGER,
-            SPELL_WARRIOR_SAFEGUARD_SPLIT_DAMAGE
+            SPELL_WARRIOR_SAFEGUARD_SPLIT_DAMAGE,
+            SPELL_WARRIOR_LEAVE_NO_MAN_BEHIND_BUFF
         });
     }
 
@@ -1060,6 +1495,11 @@ class spell_warr_intercept : public SpellScript
         // taken to transfer to you for $223658d."
         if (caster->HasAura(SPELL_WARRIOR_SAFEGUARD))
             caster->CastSpell(target, SPELL_WARRIOR_SAFEGUARD_SPLIT_DAMAGE, args);
+
+        // 199037 - Leave No Man Behind (honor talent): "Using Intercept on allies reduces all damage they receive
+        // by $199038m1% for $199038d."
+        if (caster->HasAura(SPELL_WARRIOR_LEAVE_NO_MAN_BEHIND))
+            caster->CastSpell(target, SPELL_WARRIOR_LEAVE_NO_MAN_BEHIND_BUFF, args);
     }
 
     void Register() override
@@ -1075,8 +1515,13 @@ class spell_warr_intercept : public SpellScript
 // needed. The removed class modeled a rage-per-target-hit mechanic that doesn't exist for this
 // id in Legion (SPELL_WARRIOR_WHIRLWIND_ENERGIZE, 280715, is confirmed absent from this build).
 
-// 222944 - Inspiring Presence
-// Self-heal proc based on a percentage of damage taken.
+// 205484 - Inspiring Presence
+// "You inspire your party or raid members within $a1 yards, causing them to be healed for $s1% of all damage they
+// deal." EFFECT_0 is an area aura (APPLY_AREA_AURA_RAID, DUMMY) on every member in range and carries the proc
+// flags, so the proc runs for the member that dealt the damage. EFFECT_1 pulses 222944 from the warrior every
+// second: a heal without a value on every ally in range, which presumably hands out what each of them earned
+// since the last pulse. That bookkeeping would be shared between members that can be updated by different
+// partition workers, so each member is healed at once for its own damage instead and the empty pulse is dropped.
 class spell_warr_inspiring_presence : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1084,23 +1529,53 @@ class spell_warr_inspiring_presence : public AuraScript
         return ValidateSpellInfo({ SPELL_WARRIOR_INSPIRING_PRESENCE });
     }
 
-    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    bool CheckProc(ProcEventInfo const& eventInfo) const
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetDamage() > 0;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
     {
         PreventDefaultAction();
 
-        Unit* caster = GetCaster();
-        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
-        if (!caster || !damageInfo || !damageInfo->GetDamage())
+        int32 const heal = CalculatePct(int32(eventInfo.GetDamageInfo()->GetDamage()), aurEff->GetAmount());
+        if (heal <= 0)
             return;
 
-        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
-        args.AddSpellBP0(CalculatePct(damageInfo->GetDamage(), aurEff->GetAmount()));
-        caster->CastSpell(caster, SPELL_WARRIOR_INSPIRING_PRESENCE, args);
+        // the member that dealt the damage; spell_warr_inspiring_presence_heal keeps the heal on it
+        Unit* member = GetTarget();
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(heal);
+        member->CastSpell(member, SPELL_WARRIOR_INSPIRING_PRESENCE, args);
+    }
+
+    void PreventPulse(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
     }
 
     void Register() override
     {
+        DoCheckProc += AuraCheckProcFn(spell_warr_inspiring_presence::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_warr_inspiring_presence::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warr_inspiring_presence::PreventPulse, EFFECT_1, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 222944 - Inspiring Presence (heal)
+// Targets every ally around the caster; cast by spell_warr_inspiring_presence for one member's own damage.
+class spell_warr_inspiring_presence_heal : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets) const
+    {
+        WorldObject const* caster = GetCaster();
+        targets.remove_if([caster](WorldObject const* target) { return target != caster; });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warr_inspiring_presence_heal::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
     }
 };
 
@@ -1176,17 +1651,134 @@ class spell_warr_massacre : public AuraScript
     }
 };
 
+// 188778 - Might of the Vrykul (Protection artifact trait)
+// "Shield Slam and Thunder Clap generate $188783s1% increased Rage during Demoralizing Shout." The trait is a DUMMY
+// (spell_proc restricts it to Demoralizing Shout); the Rage bonus is the 188783 buff.
+class spell_warr_might_of_the_vrykul : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_MIGHT_OF_THE_VRYKUL_BUFF });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_WARRIOR_MIGHT_OF_THE_VRYKUL_BUFF, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_warr_might_of_the_vrykul::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
 // 12294 - Mortal Strike
 class spell_warr_mortal_strike : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARRIOR_MORTAL_WOUNDS });
+        return ValidateSpellInfo({ SPELL_WARRIOR_MORTAL_WOUNDS, SPELL_WARRIOR_SHARPEN_BLADE_DEBUFF });
+    }
+
+    // 198817 - Sharpen Blade (honor talent): "your next Mortal Strike will deal $m1% increased damage and reduce
+    // healing taken by $198819m1% for $198819d." The damage half is the buff's own single charge spellmod, which is
+    // spent by this cast, so its presence is noted before that.
+    void HandleBeforeCast()
+    {
+        _sharpenBlade = GetCaster()->HasAura(SPELL_WARRIOR_SHARPEN_BLADE);
     }
 
     void HandleMortalWounds(SpellEffIndex /*effIndex*/) const
     {
-        GetCaster()->CastSpell(GetHitUnit(), SPELL_WARRIOR_MORTAL_WOUNDS, CastSpellExtraArgsInit{
+        Unit* caster = GetCaster();
+        CastSpellExtraArgs const args = CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+            .TriggeringSpell = GetSpell()
+        };
+
+        caster->CastSpell(GetHitUnit(), SPELL_WARRIOR_MORTAL_WOUNDS, args);
+        if (_sharpenBlade)
+            caster->CastSpell(GetHitUnit(), SPELL_WARRIOR_SHARPEN_BLADE_DEBUFF, args);
+    }
+
+    // 242188 - Executioner's Precision: "Damage from the Warrior's next Mortal Strike increased by $w1%." The debuff
+    // has no charges and its own proc data would let anybody's melee ability spend it.
+    void HandleAfterHit() const
+    {
+        if (Unit* target = GetHitUnit())
+            target->RemoveAurasDueToSpell(SPELL_WARRIOR_EXECUTIONERS_PRECISION_DEBUFF, GetCaster()->GetGUID());
+    }
+
+    void Register() override
+    {
+        BeforeCast += SpellCastFn(spell_warr_mortal_strike::HandleBeforeCast);
+        OnEffectHitTarget += SpellEffectFn(spell_warr_mortal_strike::HandleMortalWounds, EFFECT_0, SPELL_EFFECT_DUMMY);
+        AfterHit += SpellHitFn(spell_warr_mortal_strike::HandleAfterHit);
+    }
+
+    bool _sharpenBlade = false;
+};
+
+// 200986 - Odyn's Champion (Fury artifact trait 200872)
+// "When you use Rampage, Odyn has a chance to declare you the Champion of the Valarjar for $200986d, causing all
+// your offensive abilities to reduce the cooldown of all your abilities by $s1 sec." The trait applies this buff
+// natively (PROC_TRIGGER_SPELL, restricted to Rampage by spell_proc); the buff is a DUMMY that procs once per
+// ability cast. Abilities that recover through charges (Charge, Heroic Leap) have that recovery shortened.
+class spell_warr_odyns_champion : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_ODYNS_CHAMPION, SPELL_WARRIOR_CHARGE_ABILITY, SPELL_WARRIOR_HEROIC_LEAP });
+    }
+
+    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo const& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        Unit* warrior = GetTarget();
+        AuraEffect const* odynsChampion = warrior->GetAuraEffect(SPELL_WARRIOR_ODYNS_CHAMPION, EFFECT_0);
+        if (!odynsChampion || odynsChampion->GetAmount() <= 0)
+            return;
+
+        Seconds const reduction(odynsChampion->GetAmount());
+        Difficulty const difficulty = GetCastDifficulty();
+        warrior->GetSpellHistory()->ModifyCoooldowns([difficulty](SpellHistory::CooldownEntry const& cooldown)
+        {
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(cooldown.SpellId, difficulty);
+            return spellInfo && spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR;
+        }, -reduction);
+
+        for (uint32 spellId : { SPELL_WARRIOR_CHARGE_ABILITY, SPELL_WARRIOR_HEROIC_LEAP })
+            if (uint32 chargeCategoryId = sSpellMgr->AssertSpellInfo(spellId, DIFFICULTY_NONE)->ChargeCategoryId)
+                warrior->GetSpellHistory()->ModifyChargeRecoveryTime(chargeCategoryId, -reduction);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_warr_odyns_champion::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 205545 - Odyn's Fury
+// 238148 - Death and Glory (Fury artifact trait): "Odyn's Fury is empowered by either Odyn or Helya. Odyn empowers
+// Odyn's Fury with $243228s1 Fire damage and generates ${$243228s2/10} Rage. Helya empowers Odyn's Fury with
+// $243223s1 Shadow damage which heals you for ${$243223e1*100}% of the damage it deals." The trait is a DUMMY without
+// proc data; both empowerments are complete spells of their own.
+class spell_warr_odyns_fury_cast : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_ODYNS_GLORY, SPELL_WARRIOR_HELYAS_SCORN });
+    }
+
+    void HandleAfterCast() const
+    {
+        Unit* caster = GetCaster();
+        if (!caster->HasAura(SPELL_WARRIOR_DEATH_AND_GLORY))
+            return;
+
+        caster->CastSpell(caster, roll_chance_i(50) ? SPELL_WARRIOR_ODYNS_GLORY : SPELL_WARRIOR_HELYAS_SCORN, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
             .TriggeringSpell = GetSpell()
         });
@@ -1194,7 +1786,7 @@ class spell_warr_mortal_strike : public SpellScript
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_warr_mortal_strike::HandleMortalWounds, EFFECT_0, SPELL_EFFECT_DUMMY);
+        AfterCast += SpellCastFn(spell_warr_odyns_fury_cast::HandleAfterCast);
     }
 };
 
@@ -1257,6 +1849,23 @@ class spell_warr_overpower : public SpellScript
     }
 };
 
+// 119938 - Overpower (hidden driver taught with the talent)
+// "Your other melee abilities have a chance to activate Overpower." - a 5 PPM PROC_TRIGGER_SPELL for 60503 without a
+// class mask, so Overpower itself has to be excluded here.
+class spell_warr_overpower_driver : public AuraScript
+{
+    bool CheckProc(ProcEventInfo const& eventInfo) const
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return !spellInfo || spellInfo->Id != SPELL_WARRIOR_OVERPOWER;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_warr_overpower_driver::CheckProc);
+    }
+};
+
 // 60503 - Overpower!
 // The buff that makes Overpower castable (7384 requires it as caster aura). It is applied natively: the
 // talent teaches the hidden driver 119938 (SpellLearnSpell.db2), a 5 PPM PROC_TRIGGER_SPELL for 60503.
@@ -1306,6 +1915,25 @@ class spell_warr_precise_strikes : public AuraScript
     {
         DoCheckProc += AuraCheckProcFn(spell_warr_precise_strikes::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_warr_precise_strikes::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 238076 - Pulse of Battle (Fury artifact trait)
+// "Raging Blow critical strikes generate an additional ${$s1/10} Rage." The trait is a DUMMY; spell_proc restricts
+// it to critical hits of Raging Blow's two weapon strikes.
+class spell_warr_pulse_of_battle : public AuraScript
+{
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        Unit* warrior = GetTarget();
+        warrior->EnergizeBySpell(warrior, GetSpellInfo(), aurEff->GetAmount(), POWER_RAGE);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_warr_pulse_of_battle::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
@@ -1511,6 +2139,37 @@ struct npc_warr_ravager : public ScriptedAI
     }
 };
 
+// 85288 - Raging Blow
+// 198877 - Endless Rage (honor talent): "...and your Raging Blow refreshes the duration of your Enrage." The talent
+// is a DUMMY; its longer Enrage is a native spellmod.
+class spell_warr_raging_blow : public SpellScript
+{
+    void HandleAfterCast() const
+    {
+        Unit* caster = GetCaster();
+        if (!caster->HasAura(SPELL_WARRIOR_ENDLESS_RAGE_HONOR_TALENT))
+            return;
+
+        Aura* enrage = caster->GetAura(SPELL_WARRIOR_ENRAGE);
+        if (!enrage)
+            return;
+
+        enrage->RefreshDuration(true);
+
+        // Battle Scars lasts as long as Enrage does (see spell_warr_battle_scars)
+        if (Aura* battleScars = caster->GetAura(SPELL_WARRIOR_BATTLE_SCARS_BUFF))
+        {
+            battleScars->SetMaxDuration(enrage->GetDuration());
+            battleScars->SetDuration(enrage->GetDuration());
+        }
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_warr_raging_blow::HandleAfterCast);
+    }
+};
+
 // 184367 - Rampage
 // Consumes the Whirlwind Cleave Aura (85739, natively granted by Whirlwind Rank 2's own
 // proc-trigger effect) so Rampage also hits nearby enemies alongside its primary target;
@@ -1713,6 +2372,30 @@ class spell_warr_shattering_throw : public SpellScript
     }
 };
 
+// 198912 - Shield Bash (honor talent)
+// "...If the target is casting, the cooldown is instantly reset."
+class spell_warr_shield_bash : public SpellScript
+{
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        _targetWasCasting = GetHitUnit()->IsNonMeleeSpellCast(false);
+    }
+
+    void HandleAfterCast() const
+    {
+        if (_targetWasCasting)
+            GetCaster()->GetSpellHistory()->ResetCooldown(GetSpellInfo()->Id, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warr_shield_bash::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        AfterCast += SpellCastFn(spell_warr_shield_bash::HandleAfterCast);
+    }
+
+    bool _targetWasCasting = false;
+};
+
 // 2565 - Shield Block
 class spell_warr_shield_block : public SpellScript
 {
@@ -1826,6 +2509,25 @@ class spell_warr_soul_of_the_slaughter : public AuraScript
     }
 };
 
+// 23920 - Spell Reflection
+// 188672 - Reflective Plating (Protection artifact trait): "Spell Reflection now reflects an unlimited number of
+// spells during its duration." The trait is a plain DUMMY; without it the aura's single charge is spent by the first
+// reflected spell.
+class spell_warr_spell_reflection : public AuraScript
+{
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
+    {
+        if (GetTarget()->HasAura(SPELL_WARRIOR_REFLECTIVE_PLATING))
+            GetAura()->SetCharges(0);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_warr_spell_reflection::HandleApply, EFFECT_0, SPELL_AURA_REFLECT_SPELLS,
+            AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+    }
+};
+
 // 107570 - Storm Bolt
 class spell_warr_storm_bolt : public SpellScript
 {
@@ -1881,6 +2583,43 @@ class spell_warr_sudden_death : public AuraScript
 // SpellModOp::ChainTargets - a passive aura that adds +2 additional targets directly to Mortal
 // Strike/Execute via the engine's own spell-mod system (EffectSpellClassMask_0 matches those two
 // abilities). No script needed at all; unbound the three old ids via SQL migration.
+
+// 209541 - Touch of Zakajz (Arms artifact trait)
+// "Strom'kar heals you for $s1% of the damage you deal with Mortal Strike." The trait is a DUMMY (spell_proc
+// restricts it to Mortal Strike), the heal is 209933.
+class spell_warr_touch_of_zakajz : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_TOUCH_OF_ZAKAJZ_HEAL });
+    }
+
+    bool CheckProc(ProcEventInfo const& eventInfo) const
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetDamage() > 0;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
+    {
+        PreventDefaultAction();
+
+        int32 const heal = CalculatePct(int32(eventInfo.GetDamageInfo()->GetDamage()), aurEff->GetAmount());
+        if (heal <= 0)
+            return;
+
+        Unit* warrior = GetTarget();
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(heal);
+        warrior->CastSpell(warrior, SPELL_WARRIOR_TOUCH_OF_ZAKAJZ_HEAL, args);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_warr_touch_of_zakajz::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_warr_touch_of_zakajz::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
 
 // 215538 - Trauma
 // "Slam, Whirlwind, and Execute now cause the target to bleed for $s1% additional damage over $215537d.
@@ -1970,7 +2709,13 @@ class spell_warr_tactician : public AuraScript
         if (rageSpent <= 0)
             return;
 
-        if (roll_chance_f(float(rageSpent) / 10.f * float(aurEff->GetAmount()) / 100.f))
+        // 209494 - Exploit the Weakness (Arms artifact trait): "Tactician's chance to trigger is increased as if you
+        // spent $s1% more Rage."
+        float rage = float(rageSpent) / 10.f;
+        if (AuraEffect const* exploitTheWeakness = caster->GetAuraEffect(SPELL_WARRIOR_EXPLOIT_THE_WEAKNESS, EFFECT_0))
+            AddPct(rage, exploitTheWeakness->GetAmount());
+
+        if (roll_chance_f(rage * float(aurEff->GetAmount()) / 100.f))
         {
             caster->GetSpellHistory()->ResetCooldown(SPELL_WARRIOR_COLOSSUS_SMASH, true);
             // Mortal Strike recovers through a charge category (971) in this build, not a plain cooldown
@@ -2100,6 +2845,27 @@ class spell_warr_victory_rush : public SpellScript
     }
 };
 
+// 1680 - Whirlwind (Arms)
+// 188923 - Cleave: "Increases the damage done by your next Whirlwind by $w1%." The buff is a stacking spellmod
+// without charges or proc data, so nothing spent it. Whirlwind's damage casts are spread over 400 ms
+// (EffectMiscValue delays of 0/200/400), so the buff is left just long enough for all three.
+class spell_warr_whirlwind_arms : public SpellScript
+{
+    void HandleAfterCast() const
+    {
+        if (Aura* cleave = GetCaster()->GetAura(SPELL_WARRIOR_CLEAVE_BUFF))
+            if (cleave->GetDuration() > CleaveLinger)
+                cleave->SetDuration(CleaveLinger);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_warr_whirlwind_arms::HandleAfterCast);
+    }
+
+    static constexpr int32 CleaveLinger = 600;
+};
+
 // 199658, 199850 - Whirlwind (Arms damage)
 // 202316 - Fervor of Battle: "Whirlwind deals $s1% increased damage to your primary target."
 class spell_warr_whirlwind_damage_arms : public SpellScript
@@ -2202,7 +2968,14 @@ class spell_warr_ignore_pain : public SpellScript
         if (AuraEffect const* neverSurrender = caster->GetAuraEffect(SPELL_WARRIOR_NEVER_SURRENDER, EFFECT_0))
             AddPct(amount, float(neverSurrender->GetAmount()) * (100.0f - caster->GetHealthPct()) / 100.0f);
 
+        // The amount is built here from the attack power coefficient, so the spellmods on this effect have to be
+        // applied here as well: Indomitable (202095), Dragon Skin (203225), Dragon Scales (203581)
+        amount = float(caster->ApplyEffectModifiers(GetSpellInfo(), EFFECT_0, double(amount)));
+
         absorb->ChangeAmount(int32(amount));
+
+        // 203581 - Dragon Scales: "Your next Ignore Pain will ignore $s1% more damage." - no charges, no proc data
+        caster->RemoveAurasDueToSpell(SPELL_WARRIOR_DRAGON_SCALES_BUFF);
     }
 
     void Register() override
@@ -2235,56 +3008,71 @@ void AddSC_warrior_spell_scripts()
 {
     RegisterSpellScript(spell_warr_anger_management_proc);
     RegisterSpellScript(spell_warr_avatar);
+    RegisterSpellScript(spell_warr_battle_scars);
+    RegisterSpellScript(spell_warr_battle_trance);
     RegisterSpellScript(spell_warr_berserker_rage);
-    RegisterSpellScript(spell_warr_bladestorm);
-    RegisterSpellScript(spell_warr_bladestorm_new);
     RegisterSpellScript(spell_warr_bladestorm_offhand);
     RegisterSpellScript(spell_warr_bloodbath);
+    RegisterSpellScript(spell_warr_bodyguard);
     RegisterSpellScript(spell_warr_bloodthirst);
     RegisterSpellScript(spell_warr_charge);
     RegisterSpellScript(spell_warr_charge_drop_fire_periodic);
     RegisterSpellScript(spell_warr_charge_effect);
+    RegisterSpellScript(spell_warr_cleave);
     RegisterSpellScript(spell_warr_colossus_smash);
+    RegisterSpellScript(spell_warr_corrupted_blood_of_zakajz);
     RegisterSpellScript(spell_warr_devastate);
     RegisterSpellScript(spell_warr_devastator);
     RegisterSpellScript(spell_warr_odyns_fury);
     RegisterSpellScript(spell_warr_enrage_proc);
     RegisterSpellScript(spell_warr_execute);
+    RegisterSpellScript(spell_warr_execute_fury);
     RegisterSpellScript(spell_warr_executioners_precision);
     RegisterSpellScript(spell_warr_focused_rage_arms);
     RegisterSpellScript(spell_warr_frenzy);
     RegisterSpellScript(spell_warr_furious_slash);
     RegisterSpellScript(spell_warr_heroic_leap);
+    RegisterSpellScript(spell_warr_heroic_leap_damage);
     RegisterSpellAndAuraScriptPair(spell_warr_ignore_pain, spell_warr_ignore_pain_aura);
     RegisterSpellScript(spell_warr_impending_victory);
     RegisterSpellScript(spell_warr_in_for_the_kill);
     RegisterSpellScript(spell_warr_inspiring_presence);
+    RegisterSpellScript(spell_warr_inspiring_presence_heal);
     RegisterSpellScript(spell_warr_intercept);
     RegisterSpellScript(spell_warr_intimidating_shout);
     RegisterSpellScript(spell_warr_item_t10_prot_4p_bonus);
     RegisterSpellScript(spell_warr_massacre);
+    RegisterSpellScript(spell_warr_might_of_the_vrykul);
     RegisterSpellScript(spell_warr_mortal_strike);
+    RegisterSpellScript(spell_warr_odyns_champion);
+    RegisterSpellScript(spell_warr_odyns_fury_cast);
     RegisterSpellScript(spell_warr_opportunity_strikes);
     RegisterSpellScript(spell_warr_overpower);
+    RegisterSpellScript(spell_warr_overpower_driver);
     RegisterSpellScript(spell_warr_overpower_proc);
     RegisterSpellScript(spell_warr_precise_strikes);
+    RegisterSpellScript(spell_warr_pulse_of_battle);
     RegisterSpellScript(spell_warr_rallying_cry);
     RegisterSpellAndAuraScriptPair(spell_warr_ravager_fury_prot, spell_warr_ravager_fury_prot_aura);
     RegisterSpellScript(spell_warr_ravager_damage);
     RegisterCreatureAI(npc_warr_ravager);
     RegisterSpellScript(spell_warr_war_machine);
+    RegisterSpellScript(spell_warr_raging_blow);
     RegisterSpellScript(spell_warr_rampage);
     RegisterSpellScript(spell_warr_revenge);
     RegisterSpellScript(spell_warr_revenge_trigger);
     RegisterSpellScript(spell_warr_second_wind);
     RegisterSpellScript(spell_warr_second_wind_damaged);
     RegisterSpellScript(spell_warr_shattering_throw);
+    RegisterSpellScript(spell_warr_shield_bash);
     RegisterSpellScript(spell_warr_shield_block);
     RegisterSpellScript(spell_warr_shield_slam);
     RegisterSpellScript(spell_warr_shockwave);
     RegisterSpellScript(spell_warr_soul_of_the_slaughter);
+    RegisterSpellScript(spell_warr_spell_reflection);
     RegisterSpellScript(spell_warr_storm_bolt);
     RegisterSpellScript(spell_warr_sudden_death);
+    RegisterSpellScript(spell_warr_touch_of_zakajz);
     RegisterSpellScript(spell_warr_trauma);
     RegisterSpellScript(spell_warr_t3_prot_8p_bonus);
     RegisterSpellScript(spell_warr_tactician);
@@ -2292,6 +3080,7 @@ void AddSC_warrior_spell_scripts()
     RegisterSpellScript(spell_warr_unrivaled_strength);
     RegisterSpellScript(spell_warr_victorious_state);
     RegisterSpellScript(spell_warr_victory_rush);
+    RegisterSpellScript(spell_warr_whirlwind_arms);
     RegisterSpellScript(spell_warr_whirlwind_damage_arms);
     RegisterSpellScript(spell_warr_whirlwind_fury);
 }
