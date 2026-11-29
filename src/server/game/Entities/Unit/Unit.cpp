@@ -1814,13 +1814,6 @@ void Unit::HandleEmoteCommand(Emote emoteId, Player* target /*=nullptr*/)
             if (Player* modOwner = attacker->GetSpellModOwner())
                 modOwner->ApplySpellMod(spellInfo, SpellModOp::TargetResistance, armor);
 
-        AuraEffectList const& resIgnoreAuras = attacker->GetAuraEffectsByType(SPELL_AURA_MOD_IGNORE_TARGET_RESIST);
-        for (AuraEffect const* aurEff : resIgnoreAuras)
-        {
-            if (aurEff->GetMiscValue() & SPELL_SCHOOL_MASK_NORMAL && aurEff->IsAffectingSpell(spellInfo))
-                armor = std::floor(AddPct(armor, -aurEff->GetAmount()));
-        }
-
         // Apply Player CR_ARMOR_PENETRATION rating and buffs from stances\specializations etc.
         if (attacker->GetTypeId() == TYPEID_PLAYER)
         {
@@ -1900,14 +1893,6 @@ void Unit::HandleEmoteCommand(Emote emoteId, Player* target /*=nullptr*/)
     float damageResisted = damage * resistance / 10.f;
     if (damageResisted > 0.0f) // if any damage was resisted
     {
-        int32 ignoredResistance = 0;
-
-        if (attacker)
-            ignoredResistance += attacker->GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_IGNORE_TARGET_RESIST, schoolMask);
-
-        ignoredResistance = std::min<int32>(ignoredResistance, 100);
-        ApplyPct(damageResisted, 100 - ignoredResistance);
-
         // Spells with melee and magic school mask, decide whether resistance or armor absorb is higher
         if (spellInfo && spellInfo->HasAttribute(SPELL_ATTR0_CU_SCHOOLMASK_NORMAL_WITH_MAGIC))
         {
@@ -8048,23 +8033,13 @@ int32 Unit::SpellDamageBonusTaken(Unit* caster, SpellInfo const* spellProto, int
             {
                 return aurEff->GetCasterGUID() == caster->GetGUID() && aurEff->IsAffectingSpell(spellProto);
             });
+
+            // debuffs on the caster that change the damage it deals to the unit that applied them (Fiery Brand, Eye of Tyr)
+            TakenTotalMod *= caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_DONE_TO_CASTER, [this, spellProto](AuraEffect const* aurEff) -> bool
+            {
+                return aurEff->GetCasterGUID() == GetGUID() && (aurEff->GetMiscValue() & spellProto->GetSchoolMask());
+            });
         }
-    }
-
-    // Sanctified Wrath (bypass damage reduction)
-    if (caster && TakenTotalMod < 1.0f)
-    {
-        float damageReduction = 1.0f - TakenTotalMod;
-        Unit::AuraEffectList const& casterIgnoreResist = caster->GetAuraEffectsByType(SPELL_AURA_MOD_IGNORE_TARGET_RESIST);
-        for (AuraEffect const* aurEff : casterIgnoreResist)
-        {
-            if (!(aurEff->GetMiscValue() & spellProto->GetSchoolMask()))
-                continue;
-
-            AddPct(damageReduction, -aurEff->GetAmount());
-        }
-
-        TakenTotalMod = 1.0f - damageReduction;
     }
 
     float tmpDamage = pdamage * TakenTotalMod;
@@ -9041,23 +9016,12 @@ int32 Unit::MeleeDamageBonusTaken(Unit* attacker, int32 pdamage, WeaponAttackTyp
         AddPct(TakenTotalMod, -(modOwner->GetRatingBonusValue(CR_VERSATILITY_DAMAGE_TAKEN) + versaBonus));
     }
 
-    // Sanctified Wrath (bypass damage reduction)
-    if (TakenTotalMod < 1.0f)
+    // debuffs on the attacker that change the damage it deals to the unit that applied them (Fiery Brand, Eye of Tyr)
+    SpellSchoolMask const attackSchoolMask = spellProto ? spellProto->GetSchoolMask() : damageSchoolMask;
+    TakenTotalMod *= attacker->GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_DONE_TO_CASTER, [this, attackSchoolMask](AuraEffect const* aurEff) -> bool
     {
-        SpellSchoolMask const attackSchoolMask = spellProto ? spellProto->GetSchoolMask() : damageSchoolMask;
-
-        float damageReduction = 1.0f - TakenTotalMod;
-        Unit::AuraEffectList const& casterIgnoreResist = attacker->GetAuraEffectsByType(SPELL_AURA_MOD_IGNORE_TARGET_RESIST);
-        for (AuraEffect const* aurEff : casterIgnoreResist)
-        {
-            if (!(aurEff->GetMiscValue() & attackSchoolMask))
-                continue;
-
-            AddPct(damageReduction, -aurEff->GetAmount());
-        }
-
-        TakenTotalMod = 1.0f - damageReduction;
-    }
+        return aurEff->GetCasterGUID() == GetGUID() && (aurEff->GetMiscValue() & attackSchoolMask);
+    });
 
     float tmpDamage = float(pdamage + TakenFlatBenefit) * TakenTotalMod;
     return int32(std::max(tmpDamage, 0.0f));
