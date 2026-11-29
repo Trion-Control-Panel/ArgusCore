@@ -24,6 +24,12 @@ void AddSC_boss_wise_mari();
 void AddSC_boss_lorewalker_stonestep();
 void AddSC_boss_liu_flameheart();
 void AddSC_boss_sha_of_doubt();
+// Stormstout Brewery
+void AddSC_instance_stormstout_brewery();
+void AddSC_boss_ook_ook();
+void AddSC_boss_hoptallus();
+void AddSC_boss_yan_zhu();
+void AddSC_stormstout_brewery();
 
 // The name of this function should match:
 // void Add${NameOfDirectory}Scripts()
@@ -37,4 +43,10 @@ void AddPandariaScripts()
     AddSC_boss_lorewalker_stonestep();
     AddSC_boss_liu_flameheart();
     AddSC_boss_sha_of_doubt();
+    // Stormstout Brewery
+    AddSC_instance_stormstout_brewery();
+    AddSC_boss_ook_ook();
+    AddSC_boss_hoptallus();
+    AddSC_boss_yan_zhu();
+    AddSC_stormstout_brewery();
 }
