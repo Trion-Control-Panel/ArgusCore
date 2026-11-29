@@ -29,6 +29,7 @@
 #include "Creature.h"
 #include "GameObject.h"
 #include "GridNotifiersImpl.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
@@ -167,6 +168,80 @@ enum WarlockSpells
     SPELL_WARLOCK_UNSTABLE_AFFLICTION_DAMAGE        = 196364,
     SPELL_WARLOCK_UNSTABLE_AFFLICTION_ENERGIZE      = 31117,
     SPELL_WARLOCK_UNSTABLE_AFFLICTION_RANK_2        = 231791,
+
+    // talents and passives
+    SPELL_WARLOCK_CONTAGION                         = 196105,
+    SPELL_WARLOCK_DEMONIC_POWER                     = 196099,
+    SPELL_WARLOCK_FIREBOLT_RANK_2                   = 231795,
+    SPELL_WARLOCK_GRIMOIRE_IMP                      = 111859,
+    SPELL_WARLOCK_GRIMOIRE_VOIDWALKER               = 111895,
+    SPELL_WARLOCK_GRIMOIRE_SUCCUBUS                 = 111896,
+    SPELL_WARLOCK_GRIMOIRE_FELHUNTER                = 111897,
+    SPELL_WARLOCK_GRIMOIRE_FELGUARD                 = 111898,
+    SPELL_WARLOCK_GRIMOIRE_OF_SERVICE_BUFF          = 216187,
+    SPELL_WARLOCK_SHADOW_BITE_RANK_2                = 231799,
+    // Soul Link: 108415 is the Demonology passive (a plain dummy effect), 108446 the aura the demon carries
+    // (SPELL_EFFECT_APPLY_AREA_AURA_OWNER: damage split and two dummies with the heal percentages), 108447 the heal
+    SPELL_WARLOCK_SOUL_LINK                         = 108415,
+    SPELL_WARLOCK_SOUL_LINK_AURA                    = 108446,
+    SPELL_WARLOCK_SOUL_LINK_HEAL                    = 108447,
+    SPELL_WARLOCK_SOW_THE_SEEDS                     = 196226,
+
+    // honor talents
+    SPELL_WARLOCK_CREMATION                         = 212282,
+    SPELL_WARLOCK_CONFLAGRATE                       = 17962,
+    SPELL_WARLOCK_CURSE_OF_SHADOWS_DAMAGE           = 236615,
+    SPELL_WARLOCK_ESSENCE_DRAIN                     = 221711,
+    SPELL_WARLOCK_ESSENCE_DRAIN_DEBUFF              = 221715,
+    SPELL_WARLOCK_FOCUSED_CHAOS                     = 233577,
+    SPELL_WARLOCK_GATEWAY_MASTERY                   = 248855,
+    SPELL_WARLOCK_ROT_AND_DECAY                     = 212371,
+    SPELL_WARLOCK_SHADOWBURN                        = 17877,
+    SPELL_WARLOCK_SINGE_MAGIC_PET                   = 212620,
+    SPELL_WARLOCK_SOULSHATTER_ENERGIZE              = 212921,
+    SPELL_WARLOCK_SOULSHATTER_HASTE                 = 236471,
+
+    // artifact traits
+    SPELL_WARLOCK_CHAOS_BARRAGE_DAMAGE              = 187394,
+    SPELL_WARLOCK_CHAOS_BARRAGE_PERIODIC            = 187385,
+    SPELL_WARLOCK_CHAOS_BOLT                        = 116858,
+    SPELL_WARLOCK_CHAOS_TEAR_CHAOS_BOLT             = 215279,
+    SPELL_WARLOCK_CHAOS_TEAR_SUMMON                 = 215276,
+    SPELL_WARLOCK_CHAOS_TEAR_VISUAL                 = 219117,
+    SPELL_WARLOCK_COMPOUNDING_HORROR                = 199281,
+    SPELL_WARLOCK_COMPOUNDING_HORROR_DAMAGE         = 231489,
+    SPELL_WARLOCK_CRY_HAVOC                         = 238110,
+    SPELL_WARLOCK_CRY_HAVOC_DAMAGE                  = 243011,
+    SPELL_WARLOCK_DEADWIND_HARVESTER                = 216708,
+    SPELL_WARLOCK_DEVOURER_OF_LIFE                  = 196301,
+    SPELL_WARLOCK_DEVOURER_OF_LIFE_BUFF             = 215165,
+    SPELL_WARLOCK_DIMENSIONAL_RIFT                  = 196586,
+    SPELL_WARLOCK_DIMENSION_RIPPER                  = 219415,
+    SPELL_WARLOCK_FATAL_ECHOES                      = 199257,
+    SPELL_WARLOCK_HAVOC                             = 80240,
+    SPELL_WARLOCK_REAP_SOULS                        = 216698,
+    SPELL_WARLOCK_SHADOW_BARRAGE_PERIODIC           = 196659,
+    SPELL_WARLOCK_SHADOWY_TEAR_SHADOW_BOLT          = 196657,
+    SPELL_WARLOCK_SHADOWY_TEAR_SUMMON               = 196639,
+    SPELL_WARLOCK_SHADOWY_TEAR_VISUAL               = 219107,
+    SPELL_WARLOCK_SOUL_FLAME                        = 199471,
+    SPELL_WARLOCK_SOUL_FLAME_DAMAGE                 = 199581,
+    SPELL_WARLOCK_SOULSNATCHER                      = 196236,
+    SPELL_WARLOCK_SOULSNATCHER_ENERGIZE             = 196234,
+    SPELL_WARLOCK_THALKIELS_ASCENDANCE              = 238145,
+    SPELL_WARLOCK_THALKIELS_ASCENDANCE_DAMAGE       = 242832,
+    SPELL_WARLOCK_THALKIELS_CONSUMPTION_DAMAGE      = 211715,
+    SPELL_WARLOCK_TORMENTED_SOULS                   = 216695,
+    SPELL_WARLOCK_UNSTABLE_TEAR_SUMMON              = 187370,
+    SPELL_WARLOCK_UNSTABLE_TEAR_VISUAL              = 219290,
+    SPELL_WARLOCK_WRATH_OF_CONSUMPTION              = 199472,
+    SPELL_WARLOCK_WRATH_OF_CONSUMPTION_BUFF         = 199646,
+
+    NPC_WARLOCK_IMP                                 = 416,
+    NPC_WARLOCK_FELHUNTER                           = 417,
+    NPC_WARLOCK_SHADOWY_TEAR                        = 99887,
+    NPC_WARLOCK_CHAOS_TEAR                          = 108493,
+    NPC_WARLOCK_UNSTABLE_TEAR                       = 94584
 };
 
 // The five auras Unstable Affliction (30108) can put on one target at the same time.
@@ -186,6 +261,46 @@ inline void ForEachActiveDemon(Unit const* owner, Predicate&& predicate)
     for (Unit* controlled : owner->m_Controlled)
         if (controlled->IsAlive() && controlled->GetCreatureType() == CREATURE_TYPE_DEMON)
             predicate(controlled);
+}
+
+// The warlock's damage over time effects on a unit: his own non-channeled Warlock-family auras that deal periodic damage.
+inline bool IsDamageOverTimeEffectOf(Aura const* aura, ObjectGuid warlockGuid)
+{
+    SpellInfo const* spellInfo = aura->GetSpellInfo();
+    if (aura->GetCasterGUID() != warlockGuid || spellInfo->SpellFamilyName != SPELLFAMILY_WARLOCK || spellInfo->IsChanneled())
+        return false;
+
+    return aura->HasEffectType(SPELL_AURA_PERIODIC_DAMAGE) || aura->HasEffectType(SPELL_AURA_PERIODIC_LEECH);
+}
+
+inline bool HasUnstableAfflictionOf(Unit const* victim, ObjectGuid warlockGuid)
+{
+    return std::any_of(UnstableAfflictionDots.begin(), UnstableAfflictionDots.end(), [victim, warlockGuid](uint32 spellId)
+    {
+        return victim->HasAura(spellId, warlockGuid);
+    });
+}
+
+// Spell scripts also run on partitioned continent maps, where a demon can be owned by a different partition worker than
+// its master. Casts, auras and damage are guarded by the engine; a direct poke into the demon's AI is not: the action runs
+// now when the executing thread may touch the unit, and otherwise at the map's serial barrier with the unit resolved again
+// by GUID. The action must capture GUIDs only, never pointers.
+template <typename Action>
+inline void RunOnUnitWhenSafe(Unit* unit, Action&& action)
+{
+    Map* map = unit->GetMap();
+    if (!map->IsUnsafeForCurrentThreadToTouch(unit))
+    {
+        action(unit);
+        return;
+    }
+
+    map->AddFarSpellCallback([unitGuid = unit->GetGUID(), action = std::forward<Action>(action)](Map* callbackMap) mutable
+    {
+        Unit* resolved = ObjectAccessor::GetUnit(callbackMap, unitGuid);
+        if (resolved && resolved->IsInWorld())
+            action(resolved);
+    });
 }
 
 enum MiscSpells
@@ -281,13 +396,18 @@ class spell_warl_backdraft : public SpellScript
         return GetCaster()->HasAura(SPELL_WARLOCK_BACKDRAFT);
     }
 
+    // "reduces the cast time of your next two Incinerates or Chaos Bolts": one stack per affected cast (the buff
+    // stacks up to its CumulativeAura of 4 and spell_proc drops a stack, not the aura, when a cast uses it)
     void HandleAfterCast() const
     {
         Unit* caster = GetCaster();
-        caster->CastSpell(caster, SPELL_WARLOCK_BACKDRAFT_PROC, CastSpellExtraArgsInit{
-            .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
-            .TriggeringSpell = GetSpell()
-        });
+        for (int32 i = 0; i < 2; ++i)
+        {
+            caster->CastSpell(caster, SPELL_WARLOCK_BACKDRAFT_PROC, CastSpellExtraArgsInit{
+                .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+                .TriggeringSpell = GetSpell()
+            });
+        }
     }
 
     void Register() override
@@ -469,8 +589,13 @@ class spell_warl_demonic_empowerment : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_SHADOWY_INSPIRATION, SPELL_WARLOCK_SHADOWY_INSPIRATION_EFFECT, SPELL_WARLOCK_POWER_TRIP_ENERGIZE })
-            && ValidateSpellEffect({ { SPELL_WARLOCK_POWER_TRIP, EFFECT_0 } });
+        return ValidateSpellInfo(
+        {
+            SPELL_WARLOCK_SHADOWY_INSPIRATION,
+            SPELL_WARLOCK_SHADOWY_INSPIRATION_EFFECT,
+            SPELL_WARLOCK_POWER_TRIP_ENERGIZE,
+            SPELL_WARLOCK_THALKIELS_ASCENDANCE_DAMAGE
+        }) && ValidateSpellEffect({ { SPELL_WARLOCK_POWER_TRIP, EFFECT_0 } });
     }
 
     void FilterTargets(std::list<WorldObject*>& targets) const
@@ -491,6 +616,20 @@ class spell_warl_demonic_empowerment : public SpellScript
         if (AuraEffect const* powerTrip = caster->GetAuraEffect(SPELL_WARLOCK_POWER_TRIP, EFFECT_0))
             if (caster->IsInCombat() && roll_chance_i(powerTrip->GetAmount()))
                 caster->CastSpell(caster, SPELL_WARLOCK_POWER_TRIP_ENERGIZE, true);
+
+        // Thal'kiel's Ascendance (artifact trait): "Demonic Empowerment has a $s1% chance to enrage Thal'kiel, causing
+        // each of your pets to deal $242832s1 Shadow damage to its current target."
+        if (AuraEffect const* ascendance = caster->GetAuraEffect(SPELL_WARLOCK_THALKIELS_ASCENDANCE, EFFECT_0))
+        {
+            if (roll_chance_i(ascendance->GetAmount()))
+            {
+                ForEachActiveDemon(caster, [](Unit* demon)
+                {
+                    if (Unit* victim = demon->GetVictim())
+                        demon->CastSpell(victim, SPELL_WARLOCK_THALKIELS_ASCENDANCE_DAMAGE, true);
+                });
+            }
+        }
     }
 
     void Register() override
@@ -674,6 +813,12 @@ class spell_warl_demonic_gateway_interact : public SpellScript
         Creature* targetGate = candidates.front();
 
         player->CastSpell(player, SPELL_WARLOCK_GATEWAY_COOLDOWN_MARKER, true);
+
+        // Gateway Mastery (honor talent of the gateway's owner): "Reduces the time between how often players can take
+        // your Demonic Gateway by $s3 sec" - EFFECT_2 holds the negative number of seconds
+        if (AuraEffect const* gatewayMastery = owner->GetAuraEffect(SPELL_WARLOCK_GATEWAY_MASTERY, EFFECT_2))
+            if (Aura* marker = player->GetAura(SPELL_WARLOCK_GATEWAY_COOLDOWN_MARKER))
+                marker->SetDuration(std::max(marker->GetDuration() + gatewayMastery->GetAmount() * IN_MILLISECONDS, 0));
         player->CastSpell(player, clickedGreen ? SPELL_WARLOCK_GATEWAY_TELEPORT_VISUAL_GREEN : SPELL_WARLOCK_GATEWAY_TELEPORT_VISUAL_PURPLE, true);
 
         float speedZ = 5.0f;
@@ -760,16 +905,17 @@ class spell_warl_channel_demonfire : public AuraScript
 };
 
 // 116858 - Chaos Bolt
+// 215279 - Chaos Bolt (cast by the Chaos Tear of Dimensional Rift; the tear is owned by the warlock)
 class spell_warl_chaos_bolt : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_ERADICATION_DEBUFF });
+        return ValidateSpellInfo({ SPELL_WARLOCK_ERADICATION_DEBUFF, SPELL_WARLOCK_SOULSNATCHER_ENERGIZE, SPELL_WARLOCK_CRY_HAVOC_DAMAGE });
     }
 
     bool Load() override
     {
-        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+        return GetCaster()->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
     }
 
     // 196412/196414 - Eradication (Destruction talent): Chaos Bolt applies a damage-taken
@@ -779,12 +925,19 @@ class spell_warl_chaos_bolt : public SpellScript
     // Chaos Bolt's own hit handler in both references, matched here.
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
-        SetHitDamage(GetHitDamage() + CalculatePct(GetHitDamage(), GetCaster()->ToPlayer()->GetFloatValue(PLAYER_SPELL_CRIT_PERCENTAGE1)));
+        Player* warlock = GetCaster()->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (!warlock)
+            return;
 
-        if (Unit* caster = GetCaster())
-            if (Unit* target = GetHitUnit())
-                if (caster->HasAura(SPELL_WARLOCK_ERADICATION))
-                    caster->CastSpell(target, SPELL_WARLOCK_ERADICATION_DEBUFF, true);
+        SetHitDamage(GetHitDamage() + CalculatePct(GetHitDamage(), warlock->GetFloatValue(PLAYER_SPELL_CRIT_PERCENTAGE1)));
+
+        Unit* target = GetHitUnit();
+        if (warlock->HasAura(SPELL_WARLOCK_ERADICATION))
+            warlock->CastSpell(target, SPELL_WARLOCK_ERADICATION_DEBUFF, true);
+
+        // Cry Havoc (artifact trait): "When Chaos Bolt damages a target afflicted by Havoc, it explodes"
+        if (warlock->HasAura(SPELL_WARLOCK_CRY_HAVOC) && target->HasAura(SPELL_WARLOCK_HAVOC, warlock->GetGUID()))
+            warlock->CastSpell(target, SPELL_WARLOCK_CRY_HAVOC_DAMAGE, true);
     }
 
     void CalcCritChance(Unit const* /*victim*/, float& critChance)
@@ -792,10 +945,23 @@ class spell_warl_chaos_bolt : public SpellScript
         critChance = 100.0f;
     }
 
+    // Soulsnatcher (artifact trait): "Chaos Bolt has a $m1% chance to refund 1 Soul Shard" - the warlock's own cast only
+    void HandleAfterCast() const
+    {
+        Unit* caster = GetCaster();
+        if (GetSpellInfo()->Id != SPELL_WARLOCK_CHAOS_BOLT)
+            return;
+
+        if (AuraEffect const* soulsnatcher = caster->GetAuraEffect(SPELL_WARLOCK_SOULSNATCHER, EFFECT_0))
+            if (roll_chance_i(soulsnatcher->GetAmount()))
+                caster->CastSpell(caster, SPELL_WARLOCK_SOULSNATCHER_ENERGIZE, true);
+    }
+
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_warl_chaos_bolt::HandleDummy, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
         OnCalcCritChance += SpellOnCalcCritChanceFn(spell_warl_chaos_bolt::CalcCritChance);
+        AfterCast += SpellCastFn(spell_warl_chaos_bolt::HandleAfterCast);
     }
 };
 
@@ -1136,10 +1302,41 @@ class spell_warl_drain_soul : public AuraScript
             AddPct(pctMod, GetEffectInfo(EFFECT_1).CalcValue(GetCaster()));
     }
 
+    // Rot and Decay (honor talent): "Each time your Drain Soul deals damage, it increases the duration of your Unstable
+    // Affliction, Corruption and Agony on the target by ${$s1/1000} sec."
+    void HandlePeriodic(AuraEffect const* /*aurEff*/) const
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        AuraEffect const* rotAndDecay = caster->GetAuraEffect(SPELL_WARLOCK_ROT_AND_DECAY, EFFECT_0);
+        if (!rotAndDecay)
+            return;
+
+        auto extend = [this, caster, rotAndDecay](uint32 spellId)
+        {
+            Aura* dot = GetTarget()->GetAura(spellId, caster->GetGUID());
+            if (!dot || dot->IsPermanent())
+                return;
+
+            int32 duration = dot->GetDuration() + rotAndDecay->GetAmount();
+            if (duration > dot->GetMaxDuration())
+                dot->SetMaxDuration(duration);
+            dot->SetDuration(duration);
+        };
+
+        for (uint32 spellId : UnstableAfflictionDots)
+            extend(spellId);
+        extend(SPELL_WARLOCK_CORRUPTION_DAMAGE);
+        extend(SPELL_WARLOCK_AGONY);
+    }
+
     void Register() override
     {
         AfterEffectRemove += AuraEffectApplyFn(spell_warl_drain_soul::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_LEECH, AURA_EFFECT_HANDLE_REAL);
         DoEffectCalcDamageAndHealing += AuraEffectCalcDamageFn(spell_warl_drain_soul::CalculateDamage, EFFECT_0, SPELL_AURA_PERIODIC_LEECH);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warl_drain_soul::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_LEECH);
     }
 };
 
@@ -1378,11 +1575,21 @@ class spell_warl_havoc : public AuraScript
         if (!damageInfo || !damageInfo->GetDamage())
             return;
 
+        bool isChaosBolt = damageInfo->GetSpellInfo() && damageInfo->GetSpellInfo()->Id == SPELL_WARLOCK_CHAOS_BOLT;
+
+        // Focused Chaos (honor talent): Chaos Bolt "no longer strikes additional targets afflicted by Havoc"
+        if (isChaosBolt && caster->HasAura(SPELL_WARLOCK_FOCUSED_CHAOS))
+            return;
+
         SpellNonMeleeDamage copy(caster, target, aurEff->GetSpellInfo(), aurEff->GetBase()->GetSpellVisual(), aurEff->GetSpellInfo()->SchoolMask);
         copy.damage = damageInfo->GetDamage();
         copy.cleanDamage = copy.damage;
         caster->DealSpellDamage(&copy, false);
         caster->SendSpellNonMeleeDamageLog(&copy);
+
+        // Cry Havoc (artifact trait): "When Chaos Bolt damages a target afflicted by Havoc, it explodes"
+        if (isChaosBolt && caster->HasAura(SPELL_WARLOCK_CRY_HAVOC))
+            caster->CastSpell(target, SPELL_WARLOCK_CRY_HAVOC_DAMAGE, true);
     }
 
     void Register() override
@@ -1553,17 +1760,27 @@ class spell_warl_incinerate : public SpellScript
 
     void HandleHit(SpellEffIndex /*effIndex*/) const
     {
-        if (!IsHitCrit())
-            return;
-
         Unit* caster = GetCaster();
-        caster->CastSpell(caster, SPELL_WARLOCK_INCINERATE_ENERGIZE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(1));
+
+        // Cremation (honor talent): "Your Incinerate automatically applies Immolate"
+        if (caster->HasAura(SPELL_WARLOCK_CREMATION))
+            caster->CastSpell(GetHitUnit(), SPELL_WARLOCK_IMMOLATE_PERIODIC, true);
+
+        if (IsHitCrit())
+            caster->CastSpell(caster, SPELL_WARLOCK_INCINERATE_ENERGIZE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(1));
     }
 
     void HandleAfterCast() const
     {
         Unit* caster = GetCaster();
         caster->CastSpell(caster, SPELL_WARLOCK_INCINERATE_ENERGIZE, true);
+
+        // Dimension Ripper (artifact trait): "Incinerate has a $h% chance to grant a charge of Dimensional Rift"
+        if (Aura const* dimensionRipper = caster->GetAura(SPELL_WARLOCK_DIMENSION_RIPPER))
+            if (roll_chance_i(dimensionRipper->GetSpellInfo()->ProcChance))
+                if (SpellInfo const* dimensionalRift = sSpellMgr->GetSpellInfo(SPELL_WARLOCK_DIMENSIONAL_RIFT, DIFFICULTY_NONE))
+                    if (dimensionalRift->ChargeCategoryId)
+                        caster->GetSpellHistory()->RestoreCharge(dimensionalRift->ChargeCategoryId);
     }
 
     void Register() override
@@ -1684,26 +1901,36 @@ class spell_warl_seed_of_corruption_dummy : public SpellScript
         target = nullptr;
     }
 
+    // Sow the Seeds: "Seed of Corruption will now embed a demon seed in $s1 additional nearby enemies."
     void SelectTarget(std::list<WorldObject*>& targets) const
     {
-        if (targets.size() < 2)
+        Unit* explicitTarget = GetExplTargetUnit();
+        if (targets.size() < 2 || !explicitTarget)
             return;
 
-        if (!GetExplTargetUnit()->HasAura(GetSpellInfo()->Id, GetCaster()->GetGUID()))
+        ObjectGuid casterGuid = GetCaster()->GetGUID();
+        int32 additionalTargets = 0;
+        if (AuraEffect const* sowTheSeeds = GetCaster()->GetAuraEffect(SPELL_WARLOCK_SOW_THE_SEEDS, EFFECT_0))
+            additionalTargets = std::max(sowTheSeeds->GetAmount(), 0);
+
+        // the other enemies in range that do not carry a seed yet
+        targets.remove(explicitTarget);
+        targets.remove_if(Trinity::UnitAuraCheck(true, GetSpellInfo()->Id, casterGuid));
+
+        // primary target doesn't have seed: keep it. Otherwise select a random other target with no seed
+        WorldObject* primaryTarget = explicitTarget;
+        if (explicitTarget->HasAura(GetSpellInfo()->Id, casterGuid) && !targets.empty())
         {
-            // primary target doesn't have seed, keep it
-            targets.clear();
-            targets.push_back(GetExplTargetUnit());
+            primaryTarget = Trinity::Containers::SelectRandomContainerElement(targets);
+            targets.remove(primaryTarget);
         }
+
+        if (additionalTargets > 0)
+            Trinity::Containers::RandomResize(targets, uint32(additionalTargets));
         else
-        {
-            // primary target has seed, select random other target with no seed
-            targets.remove_if(Trinity::UnitAuraCheck(true, GetSpellInfo()->Id, GetCaster()->GetGUID()));
-            if (!targets.empty())
-                Trinity::Containers::RandomResize(targets, 1);
-            else
-                targets.push_back(GetExplTargetUnit());
-        }
+            targets.clear();
+
+        targets.push_front(primaryTarget);
     }
 
     void Register() override
@@ -2168,6 +2395,9 @@ class spell_warl_soul_swap_exhale : public SpellScript
 
     void OnEffectHit(SpellEffIndex /*effIndex*/)
     {
+        // "deal $m1% of the target's total health in Shadow damage"
+        SetHitDamage(int32(GetHitUnit()->CountPctFromMaxHealth(GetEffectValue())));
+
         Unit* caster = GetCaster();
         Aura const* swapOverride = caster->GetAura(SPELL_WARLOCK_SOUL_SWAP_OVERRIDE);
         if (!swapOverride)
@@ -2207,47 +2437,100 @@ class spell_warl_soul_swap_exhale : public SpellScript
     }
 };
 
-// 228974 - Soul Leech (baseline passive, all specs): dealing damage grants an absorb shield
-// scaled by the damage dealt, "up to $?s219272[$219272s2][$s2]% of maximum health": 15%, or
-// Demon Skin's own 20% when that talent is known. The reference's separate "Soul Leach appliers"
-// system (137046/137044/137043, cast on pet summon) is unrelated pre-Legion drift under a similar
-// name and was not ported.
+// 108370 - Soul Leech (class passive)
+// 228974 - Soul Leech (the same two dummies as a plain aura)
+// "All single-target damage done by you and your minions grants you and your pet shadowy shields that absorb $s1% of the
+// damage dealt, up to $?s219272[$219272s2][$s2]% of maximum health": 15%, or Demon Skin's own 20% when that talent is
+// known. 108370 is what a warlock learns: its effects are SPELL_EFFECT_APPLY_AREA_AURA_SUMMONS, so the aura also sits on
+// every one of his summons and procs from their damage, with the warlock as its caster.
+// Soul Link (Demonology): the same area aura is what tells this script that a demon pet is out, so it also keeps the
+// pet's Soul Link aura (108446) in step with the warlock knowing Soul Link, and pays out its heal ("Soul Leech also heals
+// you for $108446s2% and your pet for $108446s3% of the absorption it grants").
+// The reference's separate "Soul Leach appliers" system (137046/137044/137043, cast on pet summon) is unrelated
+// pre-Legion drift under a similar name and was not ported.
 class spell_warl_soul_leech : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_SOUL_LEECH_ABSORB })
-            && ValidateSpellEffect({ { SPELL_WARLOCK_DEMONSKIN, EFFECT_1 } });
+        return ValidateSpellInfo({ SPELL_WARLOCK_SOUL_LEECH_ABSORB, SPELL_WARLOCK_SOUL_LINK_AURA })
+            && ValidateSpellEffect({ { SPELL_WARLOCK_DEMONSKIN, EFFECT_1 }, { SPELL_WARLOCK_SOUL_LINK_HEAL, EFFECT_1 } });
+    }
+
+    // Raises the shield on target by amount, up to capPct% of its maximum health. Returns the absorption actually granted.
+    static int32 GrantShield(Unit* caster, Unit* target, int32 amount, int32 capPct)
+    {
+        int32 current = 0;
+        if (AuraEffect const* existing = target->GetAuraEffect(SPELL_WARLOCK_SOUL_LEECH_ABSORB, EFFECT_0))
+            current = existing->GetAmount();
+
+        int32 total = std::min(current + amount, int32(target->CountPctFromMaxHealth(capPct)));
+        caster->CastSpell(target, SPELL_WARLOCK_SOUL_LEECH_ABSORB, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, total));
+        return std::max(total - current, 0);
     }
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return GetCaster() && damageInfo && damageInfo->GetDamage();
+    }
+
+    void HandleProc(ProcEventInfo& eventInfo)
+    {
         Unit* caster = GetCaster();
         if (!caster)
-            return false;
+            return;
 
-        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
-        int32 absorb = damageInfo ? CalculatePct(int32(damageInfo->GetDamage()), GetEffectInfo(EFFECT_0).CalcValue(caster)) : 0;
+        int32 absorb = CalculatePct(int32(eventInfo.GetDamageInfo()->GetDamage()), GetEffectInfo(EFFECT_0).CalcValue(caster));
 
-        // Add the remaining amount if the shield is already up
-        if (Aura const* existing = caster->GetAura(SPELL_WARLOCK_SOUL_LEECH_ABSORB))
-            if (AuraEffect const* existingEffect = existing->GetEffect(EFFECT_0))
-                absorb += existingEffect->GetAmount();
-
-        int32 thresholdPct = GetEffectInfo(EFFECT_1).CalcValue(caster);
+        int32 capPct = GetEffectInfo(EFFECT_1).CalcValue(caster);
         if (AuraEffect const* demonSkin = caster->GetAuraEffect(SPELL_WARLOCK_DEMONSKIN, EFFECT_1))
-            thresholdPct = demonSkin->GetAmount();
+            capPct = demonSkin->GetAmount();
 
-        int32 threshold = int32(caster->CountPctFromMaxHealth(thresholdPct));
-        absorb = std::min(absorb, threshold);
+        int32 granted = GrantShield(caster, caster, absorb, capPct);
 
-        caster->CastSpell(caster, SPELL_WARLOCK_SOUL_LEECH_ABSORB, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, absorb));
-        return true;
+        Guardian* pet = caster->GetGuardianPet();
+        if (pet && pet->IsAlive())
+            GrantShield(caster, pet, absorb, capPct);
+
+        if (granted <= 0)
+            return;
+
+        // the Soul Link aura reaches the warlock from his pet; its two dummies hold the heal percentages
+        AuraEffect const* selfHeal = caster->GetAuraEffect(SPELL_WARLOCK_SOUL_LINK_AURA, EFFECT_1);
+        AuraEffect const* petHeal = caster->GetAuraEffect(SPELL_WARLOCK_SOUL_LINK_AURA, EFFECT_2);
+        if (!selfHeal || !petHeal)
+            return;
+
+        caster->CastSpell(caster, SPELL_WARLOCK_SOUL_LINK_HEAL, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+            .AddSpellMod(SPELLVALUE_BASE_POINT0, CalculatePct(granted, selfHeal->GetAmount()))
+            .AddSpellMod(SPELLVALUE_BASE_POINT1, CalculatePct(granted, petHeal->GetAmount())));
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        Player* warlock = Object::ToPlayer(GetCaster());
+        if (!warlock || target == warlock || !target->IsPet())
+            return;
+
+        if (!warlock->HasSpell(SPELL_WARLOCK_SOUL_LINK))
+            target->RemoveAurasDueToSpell(SPELL_WARLOCK_SOUL_LINK_AURA);
+        else if (!target->HasAura(SPELL_WARLOCK_SOUL_LINK_AURA))
+            target->CastSpell(target, SPELL_WARLOCK_SOUL_LINK_AURA, true);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTarget()->GetGUID() != GetCasterGUID())
+            GetTarget()->RemoveAurasDueToSpell(SPELL_WARLOCK_SOUL_LINK_AURA);
     }
 
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_warl_soul_leech::CheckProc);
+        OnProc += AuraProcFn(spell_warl_soul_leech::HandleProc);
+        AfterEffectApply += AuraEffectApplyFn(spell_warl_soul_leech::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_warl_soul_leech::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -2657,6 +2940,7 @@ class spell_warl_unstable_affliction : public SpellScript
     bool Validate(SpellInfo const* spellInfo) override
     {
         return ValidateSpellInfo(UnstableAfflictionDots)
+            && ValidateSpellInfo({ SPELL_WARLOCK_COMPOUNDING_HORROR_DAMAGE })
             && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
     }
 
@@ -2686,6 +2970,15 @@ class spell_warl_unstable_affliction : public SpellScript
 
         if (spellId)
             caster->CastSpell(target, spellId, GetSpell());
+
+        // Compounding Horror (artifact trait): "your next Unstable Affliction [will] instantly deal $231489s1 Shadow
+        // damage, stacking up to $199281u times" - the stack count is handed to spell_warl_compounding_horror_damage
+        if (Aura* compoundingHorror = caster->GetAura(SPELL_WARLOCK_COMPOUNDING_HORROR))
+        {
+            int32 stacks = compoundingHorror->GetStackAmount();
+            compoundingHorror->Remove();
+            caster->CastSpell(target, SPELL_WARLOCK_COMPOUNDING_HORROR_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetCustomArg(stacks));
+        }
     }
 
     void Register() override
@@ -2730,6 +3023,27 @@ class spell_warl_unstable_affliction_aura : public AuraScript
 
     void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/) const
     {
+        // Fatal Echoes (artifact trait): "When Unstable Affliction expires, it has a $s1% chance to reapply itself."
+        // Recast once this aura is gone for good, not from inside its own removal.
+        if (GetTargetApplication()->GetRemoveMode() == AURA_REMOVE_BY_EXPIRE)
+        {
+            Unit* warlock = GetCaster();
+            AuraEffect const* fatalEchoes = warlock ? warlock->GetAuraEffect(SPELL_WARLOCK_FATAL_ECHOES, EFFECT_0) : nullptr;
+            if (fatalEchoes && roll_chance_i(fatalEchoes->GetAmount()))
+            {
+                RunOnUnitWhenSafe(warlock, [targetGuid = GetTarget()->GetGUID(), spellId = GetId()](Unit* owner)
+                {
+                    owner->m_Events.AddEventAtOffset([owner, targetGuid, spellId]()
+                    {
+                        if (Unit* target = ObjectAccessor::GetUnit(*owner, targetGuid))
+                            if (target->IsAlive())
+                                owner->CastSpell(target, spellId, true);
+                    }, 0ms);
+                });
+            }
+            return;
+        }
+
         if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH)
             return;
 
@@ -2749,6 +3063,706 @@ class spell_warl_unstable_affliction_aura : public AuraScript
     {
         AfterDispel += AuraDispelFn(spell_warl_unstable_affliction_aura::HandleDispel);
         OnEffectRemove += AuraEffectRemoveFn(spell_warl_unstable_affliction_aura::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 196105 - Contagion
+// "You deal $s1% increased damage to targets affected by your Unstable Affliction."
+// Called by the Affliction warlock's direct damage spells: 232670 - Shadow Bolt, 27285 - Seed of Corruption,
+// 48181 - Haunt, 205246 - Phantom Singularity
+class spell_warl_contagion : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_WARLOCK_CONTAGION, EFFECT_0 } });
+    }
+
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        Unit* caster = GetCaster();
+        if (AuraEffect const* contagion = caster->GetAuraEffect(SPELL_WARLOCK_CONTAGION, EFFECT_0))
+            if (HasUnstableAfflictionOf(victim, caster->GetGUID()))
+                AddPct(pctMod, contagion->GetAmount());
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_warl_contagion::CalculateDamage);
+    }
+};
+
+// 196105 - Contagion, the periodic half
+// spell_warl_contagion_dots: 980 - Agony, 146739 - Corruption, 233490, 233496, 233497, 233498, 233499 - Unstable Affliction
+// spell_warl_contagion_leech: 63106 - Siphon Life, 198590 - Drain Soul, 234153 - Drain Life
+template <AuraType PeriodicAuraType>
+class spell_warl_contagion_periodic : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_WARLOCK_CONTAGION, EFFECT_0 } });
+    }
+
+    void CalculateDamage(AuraEffect const* /*aurEff*/, Unit const* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        Unit const* caster = GetCaster();
+        if (!caster)
+            return;
+
+        if (AuraEffect const* contagion = caster->GetAuraEffect(SPELL_WARLOCK_CONTAGION, EFFECT_0))
+            if (HasUnstableAfflictionOf(victim, caster->GetGUID()))
+                AddPct(pctMod, contagion->GetAmount());
+    }
+
+    void Register() override
+    {
+        DoEffectCalcDamageAndHealing += AuraEffectCalcDamageFn(spell_warl_contagion_periodic::CalculateDamage, EFFECT_ALL, PeriodicAuraType);
+    }
+};
+
+// 212327 - Cremation (honor talent): "an additional $m1% of the target's maximum health in Fire damage"
+// 212620 - Singe Magic (honor talent, cast by the Imp): "deals $m2% of the target's health in Fire damage"
+// 212356 - Soulshatter (honor talent): "dealing $s2% of their total health in Shadow damage"
+// The damage effect's value is a percentage of the victim's maximum health.
+class spell_warl_max_health_damage : public SpellScript
+{
+public:
+    explicit spell_warl_max_health_damage(SpellEffIndex effIndex) : _effIndex(effIndex) { }
+
+private:
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, _effIndex } });
+    }
+
+    void HandleDamage(SpellEffIndex /*effIndex*/)
+    {
+        SetHitDamage(int32(GetHitUnit()->CountPctFromMaxHealth(GetEffectValue())));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warl_max_health_damage::HandleDamage, _effIndex, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+
+    SpellEffIndex _effIndex;
+};
+
+// 212282 - Cremation (honor talent)
+// "$?s17877[Shadowburn][Conflagrate] deals an additional $m1% of the target's maximum health in Fire damage if the target
+// is affected by your Immolate": the aura's own proc (trigger spell 212327, which requires Immolate on its target) carries
+// no spell class mask, so it is narrowed down here. The Incinerate half is in spell_warl_incinerate.
+class spell_warl_cremation : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && (spellInfo->Id == SPELL_WARLOCK_CONFLAGRATE || spellInfo->Id == SPELL_WARLOCK_SHADOWBURN);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_warl_cremation::CheckProc);
+    }
+};
+
+// 231489 - Compounding Horror (artifact trait, damage)
+// One application's worth of damage per stack the buff (199281) had; the count comes from spell_warl_unstable_affliction.
+class spell_warl_compounding_horror_damage : public SpellScript
+{
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        if (int32 const* stacks = std::any_cast<int32>(&GetSpell()->m_customArg))
+            SetHitDamage(GetHitDamage() * *stacks);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warl_compounding_horror_damage::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 234877 - Curse of Shadows (honor talent)
+// "Magical damage over time effects will strike the target an additional time for $s1% of their damage as Shadow."
+// The extra strike (236615) is dealt by whoever owns the damage over time effect.
+class spell_warl_curse_of_shadows : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_CURSE_OF_SHADOWS_DAMAGE });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || !damageInfo->GetDamage() || !damageInfo->GetAttacker() || !damageInfo->GetSpellInfo())
+            return false;
+
+        return damageInfo->GetSpellInfo()->Id != SPELL_WARLOCK_CURSE_OF_SHADOWS_DAMAGE && !(damageInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_NORMAL);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        int32 damage = CalculatePct(int32(damageInfo->GetDamage()), aurEff->GetAmount());
+        if (damage <= 0)
+            return;
+
+        damageInfo->GetAttacker()->CastSpell(GetTarget(), SPELL_WARLOCK_CURSE_OF_SHADOWS_DAMAGE,
+            CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, damage));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_warl_curse_of_shadows::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_warl_curse_of_shadows::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 196586 - Dimensional Rift (artifact ability)
+// "Rips a hole in time and space, opening a portal that damages your target": one of three tears, each summoned by its
+// own spell. What the tear does is npc_warl_dimensional_rift. The fourth one, Flame Rift (trait 238146, summon 242983), is
+// not opened: its Searing Bolts channel (243046) has no period in the client data.
+class spell_warl_dimensional_rift : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_SHADOWY_TEAR_SUMMON, SPELL_WARLOCK_CHAOS_TEAR_SUMMON, SPELL_WARLOCK_UNSTABLE_TEAR_SUMMON });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/) const
+    {
+        constexpr std::array<uint32, 3> tears =
+        {
+            uint32(SPELL_WARLOCK_SHADOWY_TEAR_SUMMON),
+            uint32(SPELL_WARLOCK_CHAOS_TEAR_SUMMON),
+            uint32(SPELL_WARLOCK_UNSTABLE_TEAR_SUMMON)
+        };
+
+        Unit* caster = GetCaster();
+        caster->CastSpell(caster, Trinity::Containers::SelectRandomContainerElement(tears), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warl_dimensional_rift::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 99887 - Shadowy Tear, 108493 - Chaos Tear, 94584 - Unstable Tear (Dimensional Rift)
+// A tear attacks what its warlock was targeting when he opened it:
+//   Shadowy Tear:  channels Shadow Barrage (196659, 14 sec, a Shadow Bolt 196657 every 2 sec)
+//   Unstable Tear: channels Chaos Barrage (187385, 5.5 sec, a Chaos Barrage 187394 every 0.25 sec)
+//   Chaos Tear:    casts one Chaos Bolt (215279)
+// The damage spells are cast with the warlock as original caster, so they use his spell power and credit him.
+struct npc_warl_dimensional_rift : public ScriptedAI
+{
+    npc_warl_dimensional_rift(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(WorldObject* summonerObject) override
+    {
+        me->SetReactState(REACT_PASSIVE);
+
+        Unit* summoner = summonerObject->ToUnit();
+        if (!summoner)
+            return;
+
+        Unit* target = ObjectAccessor::GetUnit(*me, summoner->GetTarget());
+        if (!target || !summoner->IsValidAttackTarget(target))
+            target = summoner->GetVictim();
+        if (!target)
+            return;
+
+        _targetGuid = target->GetGUID();
+
+        switch (me->GetEntry())
+        {
+            case NPC_WARLOCK_SHADOWY_TEAR:
+                me->CastSpell(me, SPELL_WARLOCK_SHADOWY_TEAR_VISUAL, true);
+                me->CastSpell(me, SPELL_WARLOCK_SHADOW_BARRAGE_PERIODIC, true);
+                break;
+            case NPC_WARLOCK_UNSTABLE_TEAR:
+                me->CastSpell(me, SPELL_WARLOCK_UNSTABLE_TEAR_VISUAL, true);
+                me->CastSpell(me, SPELL_WARLOCK_CHAOS_BARRAGE_PERIODIC, true);
+                break;
+            case NPC_WARLOCK_CHAOS_TEAR:
+                me->CastSpell(me, SPELL_WARLOCK_CHAOS_TEAR_VISUAL, true);
+                me->CastSpell(target, SPELL_WARLOCK_CHAOS_TEAR_CHAOS_BOLT, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(summoner->GetGUID()));
+                break;
+            default:
+                break;
+        }
+    }
+
+    ObjectGuid GetGUID(int32 /*id*/) const override
+    {
+        return _targetGuid;
+    }
+
+    void UpdateAI(uint32 /*diff*/) override { }
+
+private:
+    ObjectGuid _targetGuid;
+};
+
+// 196659 - Shadow Barrage (Shadowy Tear)
+// 187385 - Chaos Barrage (Unstable Tear)
+// The periodic dummy of the tear's channel fires one bolt at the tear's target per tick.
+template <uint32 BoltSpellId>
+class spell_warl_dimensional_rift_barrage : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ BoltSpellId });
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/) const
+    {
+        Creature* tear = GetTarget()->ToCreature();
+        if (!tear || !tear->IsAIEnabled())
+            return;
+
+        Unit* target = ObjectAccessor::GetUnit(*tear, tear->AI()->GetGUID(0));
+        if (!target || !target->IsAlive())
+            return;
+
+        tear->CastSpell(target, BoltSpellId, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(tear->GetOwnerGUID()));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warl_dimensional_rift_barrage::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 234153 - Drain Life
+// Devourer of Life (artifact trait): "Drain Life has a $s1% chance to increase its damage and healing by $215165s1%".
+class spell_warl_drain_life : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_DEVOURER_OF_LIFE_BUFF });
+    }
+
+    void HandleAfterCast() const
+    {
+        Unit* caster = GetCaster();
+        if (AuraEffect const* devourerOfLife = caster->GetAuraEffect(SPELL_WARLOCK_DEVOURER_OF_LIFE, EFFECT_0))
+            if (roll_chance_i(devourerOfLife->GetAmount()))
+                caster->CastSpell(caster, SPELL_WARLOCK_DEVOURER_OF_LIFE_BUFF, true);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_warl_drain_life::HandleAfterCast);
+    }
+};
+
+// 221711 - Essence Drain (honor talent)
+// Called by 198590 - Drain Soul and 234153 - Drain Life
+// "Whenever you heal yourself with Drain Soul / Drain Life, the enemy target deals $221715m1% reduced damage to you for
+// $221715d. Stacks up to $221715u times": one application per tick of the drain.
+class spell_warl_essence_drain : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_ESSENCE_DRAIN, SPELL_WARLOCK_ESSENCE_DRAIN_DEBUFF });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff) const
+    {
+        Unit* caster = GetCaster();
+        if (caster && caster->HasAura(SPELL_WARLOCK_ESSENCE_DRAIN))
+            caster->CastSpell(GetTarget(), SPELL_WARLOCK_ESSENCE_DRAIN_DEBUFF, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warl_essence_drain::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_LEECH);
+    }
+};
+
+// 3110 - Firebolt (Imp)
+// Firebolt Rank 2 (231795): "Your Imp's Firebolt deals $s1% increased damage to targets affected by your Immolate."
+class spell_warl_firebolt : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_IMMOLATE_PERIODIC }) && ValidateSpellEffect({ { SPELL_WARLOCK_FIREBOLT_RANK_2, EFFECT_0 } });
+    }
+
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        Unit* owner = GetCaster()->GetOwner();
+        if (!owner)
+            return;
+
+        if (AuraEffect const* rank2 = owner->GetAuraEffect(SPELL_WARLOCK_FIREBOLT_RANK_2, EFFECT_0))
+            if (victim->HasAura(SPELL_WARLOCK_IMMOLATE_PERIODIC, owner->GetGUID()))
+                AddPct(pctMod, rank2->GetAmount());
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_warl_firebolt::CalculateDamage);
+    }
+};
+
+// 111859 - Grimoire: Imp, 111895 - Grimoire: Voidwalker, 111896 - Grimoire: Succubus, 111897 - Grimoire: Felhunter,
+// 111898 - Grimoire: Felguard (Grimoire of Service)
+// "Summons a second demon which fights for you for $s1 sec and deals $216187s1% increased damage. The demon will
+// immediately use one of its special abilities when summoned: Imp: Cleanses 1 harmful Magic effect from you. Voidwalker:
+// Taunts its target. Succubus: Seduces its target. Felhunter: Interrupts its target. Felguard: Stuns its target."
+// The summon effect creates a guardian of the ordinary demon entry; this finds it once the cast is done.
+class spell_warl_grimoire_of_service : public SpellScript
+{
+    enum ServiceAbilities
+    {
+        SPELL_IMP_SINGE_MAGIC           = 89808,
+        SPELL_SUCCUBUS_SEDUCTION        = 6358,
+        SPELL_FELGUARD_AXE_TOSS         = 89766
+    };
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo(
+        {
+            SPELL_WARLOCK_GRIMOIRE_OF_SERVICE_BUFF,
+            SPELL_IMP_SINGE_MAGIC,
+            SPELL_VOIDWALKER_SUFFERING,
+            SPELL_SUCCUBUS_SEDUCTION,
+            SPELL_FELHUNTER_SPELL_LOCK,
+            SPELL_FELGUARD_AXE_TOSS
+        }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
+    void HandleAfterCast() const
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetExplTargetUnit();
+        uint32 entry = uint32(GetEffectInfo(EFFECT_1).MiscValue);
+
+        for (Unit* controlled : caster->m_Controlled)
+        {
+            Creature* demon = controlled->ToCreature();
+            if (!demon || demon->IsPet() || demon->GetEntry() != entry || demon->GetUInt32Value(UNIT_CREATED_BY_SPELL) != GetSpellInfo()->Id)
+                continue;
+
+            // an earlier summon of the same Grimoire that is still around
+            if (demon->HasAura(SPELL_WARLOCK_GRIMOIRE_OF_SERVICE_BUFF))
+                continue;
+
+            demon->CastSpell(demon, SPELL_WARLOCK_GRIMOIRE_OF_SERVICE_BUFF, true);
+
+            if (GetSpellInfo()->Id == SPELL_WARLOCK_GRIMOIRE_IMP)
+                demon->CastSpell(caster, SPELL_IMP_SINGE_MAGIC, true);
+
+            if (!target)
+                continue;
+
+            switch (GetSpellInfo()->Id)
+            {
+                case SPELL_WARLOCK_GRIMOIRE_VOIDWALKER:
+                    demon->CastSpell(target, SPELL_VOIDWALKER_SUFFERING, true);
+                    break;
+                case SPELL_WARLOCK_GRIMOIRE_SUCCUBUS:
+                    demon->CastSpell(target, SPELL_SUCCUBUS_SEDUCTION, true);
+                    break;
+                case SPELL_WARLOCK_GRIMOIRE_FELHUNTER:
+                    demon->CastSpell(target, SPELL_FELHUNTER_SPELL_LOCK, true);
+                    break;
+                case SPELL_WARLOCK_GRIMOIRE_FELGUARD:
+                    demon->CastSpell(target, SPELL_FELGUARD_AXE_TOSS, true);
+                    break;
+                default:
+                    break;
+            }
+
+            // "who attacks the target"
+            RunOnUnitWhenSafe(demon, [targetGuid = target->GetGUID()](Unit* summoned)
+            {
+                Creature* creature = summoned->ToCreature();
+                Unit* victim = ObjectAccessor::GetUnit(*summoned, targetGuid);
+                if (creature && victim && creature->IsAIEnabled() && creature->IsValidAttackTarget(victim))
+                    creature->AI()->AttackStart(victim);
+            });
+        }
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_warl_grimoire_of_service::HandleAfterCast);
+    }
+};
+
+// 216698 - Reap Souls (artifact ability)
+// "Consume all Tormented Souls collected by Ulthalesh, increasing your damage by $216708s1% and doubling the effect of
+// all of Ulthalesh's other traits for $216708d per soul consumed."
+class spell_warl_reap_souls : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_TORMENTED_SOULS, SPELL_WARLOCK_DEADWIND_HARVESTER });
+    }
+
+    SpellCastResult CheckCast() const
+    {
+        return GetCaster()->HasAura(SPELL_WARLOCK_TORMENTED_SOULS) ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* caster = GetCaster();
+        Aura const* souls = caster->GetAura(SPELL_WARLOCK_TORMENTED_SOULS);
+        if (!souls)
+            return;
+
+        int32 soulCount = souls->GetStackAmount();
+        caster->RemoveAurasDueToSpell(SPELL_WARLOCK_TORMENTED_SOULS);
+
+        caster->CastSpell(caster, SPELL_WARLOCK_DEADWIND_HARVESTER, true);
+        if (Aura* harvester = caster->GetAura(SPELL_WARLOCK_DEADWIND_HARVESTER))
+        {
+            int32 duration = harvester->GetSpellInfo()->GetDuration() * soulCount;
+            harvester->SetMaxDuration(duration);
+            harvester->SetDuration(duration);
+        }
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_warl_reap_souls::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_warl_reap_souls::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 54049 - Shadow Bite (Felhunter)
+// Shadow Bite Rank 2 (231799): "Your Felhunter's Shadow Bite deals $s1% increased damage for each of your Affliction damage
+// over time effects on the target."
+class spell_warl_shadow_bite : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_WARLOCK_SHADOW_BITE_RANK_2, EFFECT_0 } });
+    }
+
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        Unit* owner = GetCaster()->GetOwner();
+        if (!owner)
+            return;
+
+        AuraEffect const* rank2 = owner->GetAuraEffect(SPELL_WARLOCK_SHADOW_BITE_RANK_2, EFFECT_0);
+        if (!rank2)
+            return;
+
+        int32 dots = 0;
+        for (auto const& [spellId, aurApp] : victim->GetAppliedAuras())
+            if (IsDamageOverTimeEffectOf(aurApp->GetBase(), owner->GetGUID()))
+                ++dots;
+
+        AddPct(pctMod, rank2->GetAmount() * dots);
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_warl_shadow_bite::CalculateDamage);
+    }
+};
+
+// 212619 - Call Felhunter (honor talent)
+// "Call Felhunter cannot be used if your current pet is a Felhunter." The interrupt itself is the spell's own effect.
+class spell_warl_call_felhunter : public SpellScript
+{
+    SpellCastResult CheckCast() const
+    {
+        Guardian const* pet = GetCaster()->GetGuardianPet();
+        if (pet && pet->GetEntry() == NPC_WARLOCK_FELHUNTER)
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_warl_call_felhunter::CheckCast);
+    }
+};
+
+// 212623 - Singe Magic (honor talent)
+// "Command your summoned Imp to remove all harmful magical effects from the target, but deals $s1% of their total health
+// in Fire damage. Your Imp must be your current active Pet to use Singe Magic."
+class spell_warl_singe_magic : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_SINGE_MAGIC_PET });
+    }
+
+    SpellCastResult CheckCast() const
+    {
+        Guardian const* pet = GetCaster()->GetGuardianPet();
+        if (!pet || !pet->IsAlive() || pet->GetEntry() != NPC_WARLOCK_IMP)
+            return SPELL_FAILED_NO_PET;
+
+        return SPELL_CAST_OK;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/) const
+    {
+        if (Guardian* pet = GetCaster()->GetGuardianPet())
+            pet->CastSpell(GetHitUnit(), SPELL_WARLOCK_SINGE_MAGIC_PET, true);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_warl_singe_magic::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_warl_singe_magic::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 212356 - Soulshatter (honor talent)
+// "Consumes all of your damage over time effects on the 5 nearest enemies within $A2 yards, dealing $s2% of their total
+// health in Shadow damage. For each enemy hit by Soulshatter, you gain 1 Soul Shard and $236471s1% Haste for 8 sec."
+// The damage itself is spell_warl_max_health_damage.
+class spell_warl_soulshatter_honor : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_SOULSHATTER_ENERGIZE, SPELL_WARLOCK_SOULSHATTER_HASTE });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets) const
+    {
+        std::size_t maxTargets = GetSpellInfo()->MaxAffectedTargets;
+        if (!maxTargets || targets.size() <= maxTargets)
+            return;
+
+        Unit const* caster = GetCaster();
+        targets.sort([caster](WorldObject const* left, WorldObject const* right)
+        {
+            return caster->GetExactDistSq(left) < caster->GetExactDistSq(right);
+        });
+        targets.resize(maxTargets);
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/) const
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+
+        std::vector<uint32> dots;
+        for (auto const& [spellId, aurApp] : target->GetAppliedAuras())
+            if (IsDamageOverTimeEffectOf(aurApp->GetBase(), caster->GetGUID()))
+                dots.push_back(spellId);
+
+        for (uint32 spellId : dots)
+            target->RemoveAurasDueToSpell(spellId, caster->GetGUID());
+
+        caster->CastSpell(caster, SPELL_WARLOCK_SOULSHATTER_ENERGIZE, true);
+        caster->CastSpell(caster, SPELL_WARLOCK_SOULSHATTER_HASTE, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warl_soulshatter_honor::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warl_soulshatter_honor::FilterTargets, EFFECT_1, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_warl_soulshatter_honor::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 688 - Summon Imp, 697 - Summon Voidwalker, 712 - Summon Succubus, 691 - Summon Felhunter, 30146 - Summon Felguard,
+// 157757 - Summon Doomguard, 157898 - Summon Infernal
+// Grimoire of Sacrifice: Demonic Power (196099) "Lasts $196099d or until you summon a demon."
+class spell_warl_summon_demon : public SpellScript
+{
+    void HandleAfterCast() const
+    {
+        GetCaster()->RemoveAurasDueToSpell(SPELL_WARLOCK_DEMONIC_POWER);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_warl_summon_demon::HandleAfterCast);
+    }
+};
+
+// 211714 - Thal'kiel's Consumption (artifact ability)
+// "Thal'kiel drains $s2% of the life from your demon servants and unleashes a blast of Shadow damage at your current
+// target equal to the life he stole." EFFECT_1 (SPELL_EFFECT_DAMAGE_FROM_MAX_HEALTH_PCT) selects the caster and all of
+// his summons: only his demons may be drained, and what they lose is what the blast (211715) deals.
+class spell_warl_thalkiels_consumption : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_THALKIELS_CONSUMPTION_DAMAGE });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target)
+        {
+            Creature const* creature = target->ToCreature();
+            return !creature || creature->GetCreatureType() != CREATURE_TYPE_DEMON;
+        });
+
+        int32 drainPct = GetEffectInfo(EFFECT_1).CalcValue(GetCaster());
+        for (WorldObject const* target : targets)
+            _stolenLife += int32(target->ToUnit()->CountPctFromMaxHealth(drainPct));
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/) const
+    {
+        if (_stolenLife > 0)
+            GetCaster()->CastSpell(GetHitUnit(), SPELL_WARLOCK_THALKIELS_CONSUMPTION_DAMAGE,
+                CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, _stolenLife));
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warl_thalkiels_consumption::FilterTargets, EFFECT_1, TARGET_UNIT_CASTER_AND_SUMMONS);
+        OnEffectHitTarget += SpellEffectFn(spell_warl_thalkiels_consumption::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+
+    int32 _stolenLife = 0;
+};
+
+// Ulthalesh, the Deadwind Harvester (Affliction artifact): what happens when the warlock kills something.
+//   216698 Reap Souls:           "Ulthalesh collects Tormented Souls from each target you kill" (216695, one stack per kill)
+//   199472 Wrath of Consumption: "After you kill a target, your damage over time effects deal $m1% increased damage" (199646)
+//   199471 Soul Flame:           "When you kill a target, its soul bursts into flames, dealing $199581s1 Shadowflame damage
+//                                 to all nearby enemies" (199581, at the corpse)
+// None of the three passives has a proc of its own in the client data. Only kills that yield experience or honor count.
+class playerScript_warl_ulthalesh : public PlayerScript
+{
+public:
+    playerScript_warl_ulthalesh() : PlayerScript("playerScript_warl_ulthalesh") { }
+
+    void OnCreatureKill(Player* killer, Creature* killed) override
+    {
+        HandleKill(killer, killed);
+    }
+
+    void OnPVPKill(Player* killer, Player* killed) override
+    {
+        HandleKill(killer, killed);
+    }
+
+private:
+    static void HandleKill(Player* killer, Unit* killed)
+    {
+        if (killer->GetClass() != CLASS_WARLOCK || killer == killed || !killer->isHonorOrXPTarget(killed))
+            return;
+
+        if (killer->HasSpell(SPELL_WARLOCK_REAP_SOULS))
+            killer->CastSpell(killer, SPELL_WARLOCK_TORMENTED_SOULS, true);
+
+        if (killer->HasAura(SPELL_WARLOCK_WRATH_OF_CONSUMPTION))
+            killer->CastSpell(killer, SPELL_WARLOCK_WRATH_OF_CONSUMPTION_BUFF, true);
+
+        if (killer->HasAura(SPELL_WARLOCK_SOUL_FLAME))
+            killer->CastSpell(killed->GetPosition(), SPELL_WARLOCK_SOUL_FLAME_DAMAGE, true);
     }
 };
 
@@ -2824,4 +3838,29 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScriptWithArgs(spell_warl_t4_2p_bonus<SPELL_WARLOCK_SHADOWFLAME>, "spell_warl_t4_2p_bonus_fire");
     RegisterSpellScript(spell_warl_unstable_affliction);
     RegisterSpellScript(spell_warl_unstable_affliction_aura);
+    RegisterSpellScript(spell_warl_contagion);
+    RegisterSpellScriptWithArgs(spell_warl_contagion_periodic<SPELL_AURA_PERIODIC_DAMAGE>, "spell_warl_contagion_dots");
+    RegisterSpellScriptWithArgs(spell_warl_contagion_periodic<SPELL_AURA_PERIODIC_LEECH>, "spell_warl_contagion_leech");
+    RegisterSpellScriptWithArgs(spell_warl_max_health_damage, "spell_warl_cremation_damage", EFFECT_0);
+    RegisterSpellScriptWithArgs(spell_warl_max_health_damage, "spell_warl_singe_magic_damage", EFFECT_1);
+    RegisterSpellScriptWithArgs(spell_warl_max_health_damage, "spell_warl_soulshatter_honor_damage", EFFECT_1);
+    RegisterSpellScript(spell_warl_cremation);
+    RegisterSpellScript(spell_warl_compounding_horror_damage);
+    RegisterSpellScript(spell_warl_curse_of_shadows);
+    RegisterSpellScript(spell_warl_dimensional_rift);
+    RegisterCreatureAI(npc_warl_dimensional_rift);
+    RegisterSpellScriptWithArgs(spell_warl_dimensional_rift_barrage<SPELL_WARLOCK_SHADOWY_TEAR_SHADOW_BOLT>, "spell_warl_shadowy_tear_shadow_barrage");
+    RegisterSpellScriptWithArgs(spell_warl_dimensional_rift_barrage<SPELL_WARLOCK_CHAOS_BARRAGE_DAMAGE>, "spell_warl_unstable_tear_chaos_barrage");
+    RegisterSpellScript(spell_warl_drain_life);
+    RegisterSpellScript(spell_warl_essence_drain);
+    RegisterSpellScript(spell_warl_firebolt);
+    RegisterSpellScript(spell_warl_grimoire_of_service);
+    RegisterSpellScript(spell_warl_reap_souls);
+    RegisterSpellScript(spell_warl_shadow_bite);
+    RegisterSpellScript(spell_warl_call_felhunter);
+    RegisterSpellScript(spell_warl_singe_magic);
+    RegisterSpellScript(spell_warl_soulshatter_honor);
+    RegisterSpellScript(spell_warl_summon_demon);
+    RegisterSpellScript(spell_warl_thalkiels_consumption);
+    new playerScript_warl_ulthalesh();
 }
