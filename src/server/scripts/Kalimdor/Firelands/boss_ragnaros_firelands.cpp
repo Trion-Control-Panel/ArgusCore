@@ -17,8 +17,10 @@
 
 #include "ScriptMgr.h"
 #include "firelands.h"
+#include "DynamicObject.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
+#include "Containers.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -37,7 +39,24 @@ enum Texts
     SAY_INTERMISSION_1      = 2,
     SAY_INTERMISSION_2      = 3,
     SAY_DEFEAT              = 4,
-    SAY_SULFURAS_SMASH      = 5
+    SAY_SULFURAS_SMASH      = 5,
+    SAY_SUBMERGE_HEROIC     = 6,
+    SAY_EMERGE_HEROIC       = 7,
+    SAY_BREAK_FREE          = 8,
+    EMOTE_EMPOWER_SULFURAS  = 9,
+    EMOTE_DREADFLAME        = 10,
+    SAY_DEATH_HEROIC        = 11,
+
+    // Cenarius
+    SAY_CENARIUS_DRAW_OUT   = 0,
+
+    // Malfurion Stormrage
+    SAY_MALFURION_BOUND     = 0,
+
+    // Archdruids, after the heroic kill
+    SAY_OUTRO_1             = 1,
+    SAY_OUTRO_2             = 2,
+    SAY_OUTRO_3             = 3
 };
 
 enum Spells
@@ -99,7 +118,34 @@ enum Spells
     SPELL_COMBUSTIBLE               = 99296,
     SPELL_LIVING_METEOR_SPEED       = 100278,
     SPELL_LIVING_METEOR_SPEED_BUFF  = 100277,
-    SPELL_FLAMING_FIXATE            = 99849
+    SPELL_FLAMING_FIXATE            = 99849,
+
+    // Heroic: Ragnaros leaves the lava
+    SPELL_LEGS_HEAL                 = 100346,
+    SPELL_TRANSFORM                 = 100420,
+    SPELL_SUPERHEATED               = 100593,
+    SPELL_SUPERHEATED_DAMAGE        = 100594,
+    SPELL_EMPOWER_SULFURAS          = 100604,
+    SPELL_DREADFLAME_SUMMON_CONTROL = 100679,
+    SPELL_DREADFLAME_MISSILE        = 100675,
+
+    // Archdruids
+    SPELL_DRAW_OUT_FIRELORD_MALFURION = 100342,
+    SPELL_DRAW_OUT_FIRELORD_HAMUUL  = 100344,
+    SPELL_DRAW_OUT_FIRELORD_CENARIUS = 100345,
+    SPELL_TRANSFORM_MALFURION       = 100310,
+    SPELL_TRANSFORM_HAMUUL          = 100311,
+    SPELL_CLOUDBURST_MISSILE        = 100714,
+    SPELL_ENTRAPPING_ROOTS_MISSILE  = 100646,
+    SPELL_BREADTH_OF_FROST_MISSILE  = 100479,
+    SPELL_BREADTH_OF_FROST_AURA     = 100503,
+
+    // Dreadflame and Cloudburst
+    SPELL_DREADFLAME_AREA           = 100692,
+    SPELL_DREADFLAME_DAMAGE         = 100941,
+    SPELL_DELUGE                    = 100713,
+    SPELL_DELUGE_EXTINGUISH         = 100757,
+    SPELL_CLOUDBURST_VISUAL         = 100758
 };
 
 enum Events
@@ -120,6 +166,18 @@ enum Events
     EVENT_LIVING_METEOR,
     EVENT_BERSERK,
     EVENT_DEFEATED,
+    EVENT_HEROIC_SUBMERGE,
+    EVENT_LEGS_HEAL,
+    EVENT_FACE_HOME,
+    EVENT_EMERGE_HEROIC,
+    EVENT_TALK_EMERGE_HEROIC,
+    EVENT_BREAK_FREE,
+    EVENT_ENGAGE_HEROIC,
+    EVENT_SUPERHEATED,
+    EVENT_ENTRAPPING_ROOTS,
+    EVENT_EMPOWER_SULFURAS,
+    EVENT_DREADFLAME,
+    EVENT_BREADTH_OF_FROST,
 
     // Adds
     EVENT_DESPAWN,
@@ -132,13 +190,39 @@ enum Events
     EVENT_BLAZING_HEAT,
     EVENT_NEW_TARGET,
     EVENT_COMBUSTIBLE,
-    EVENT_CHECK_IMPACT
+    EVENT_CHECK_IMPACT,
+
+    // Archdruids
+    EVENT_TRANSFORM,
+    EVENT_TALK_DRAW_OUT,
+    EVENT_DRAW_OUT_FIRELORD,
+    EVENT_SAY_BOUND,
+    EVENT_CLOUDBURST,
+    EVENT_OUTRO_1,
+    EVENT_OUTRO_2,
+    EVENT_OUTRO_3,
+
+    // Dreadflame
+    EVENT_DREADFLAME_SPREAD,
+    EVENT_DREADFLAME_CHECK
+};
+
+enum Actions
+{
+    ACTION_ARCHDRUIDS_ARRIVED   = 1,
+    ACTION_RAGNAROS_KILLED      = 2,
+
+    DATA_DREADFLAME_SPAWN       = 1
 };
 
 enum Creatures
 {
     NPC_SULFURAS_SMASH_TRIGGER  = 53266,
-    NPC_BLAZING_HEAT            = 53473
+    NPC_BLAZING_HEAT            = 53473,
+
+    // Heroic phase 4 (the archdruids that bind Ragnaros)
+    NPC_HEROIC_MALFURION        = 53875,
+    NPC_HEROIC_HAMUUL           = 53876
 };
 
 enum Phases
@@ -148,7 +232,9 @@ enum Phases
     PHASE_TWO,
     PHASE_INTERMISSION_2,
     PHASE_THREE,
-    PHASE_DEFEATED
+    PHASE_DEFEATED,
+    PHASE_HEROIC_INTRO,
+    PHASE_FOUR
 };
 
 uint8 constexpr EngulfingFlamesMaxCount = 18;
@@ -216,6 +302,41 @@ Position const LavaScionPos[2] =
 
 Position const CacheOfTheFirelordPos = { 1016.043f, -57.436f, 55.333f, 3.151f };
 
+// Heroic: Malfurion, Cenarius and Hamuul arrive at the entrance side of the platform
+Position const ArchdruidPos[3] =
+{
+    { 985.100f, -59.000f, 55.800f, 6.20f }, // Malfurion Stormrage
+    { 990.000f, -78.000f, 55.800f, 0.15f }, // Cenarius
+    { 975.000f, -40.000f, 55.800f, 5.40f }  // Archdruid Hamuul Runetotem
+};
+
+uint32 const ArchdruidEntries[3] = { NPC_HEROIC_MALFURION, NPC_CENARIUS, NPC_HEROIC_HAMUUL };
+
+float constexpr PlatformZ = 55.8f;
+uint32 constexpr ItemEmpoweredSulfuras = 71036;
+float constexpr DreadflameSpacing = 5.0f;
+std::size_t constexpr DreadflameMaxCount = 400;
+
+// The Engulfing Flames rows cover the whole platform, so they double as the reference points for "on the platform"
+bool IsOnPlatform(Position const& pos)
+{
+    for (uint8 row = 0; row < 3; ++row)
+        for (uint8 i = 0; i < EngulfingFlamesCount[row]; ++i)
+            if (EngulfingFlamesPos[row][i].GetExactDist2d(pos) < 15.0f)
+                return true;
+    return false;
+}
+
+Position GetRandomPlatformPosition()
+{
+    uint8 row = urand(0, 2);
+    Position pos = EngulfingFlamesPos[row][urand(0, EngulfingFlamesCount[row] - 1)];
+    float angle = frand(0.0f, 2.0f * float(M_PI));
+    float dist = frand(0.0f, 4.0f);
+    pos.Relocate(pos.GetPositionX() + dist * std::cos(angle), pos.GetPositionY() + dist * std::sin(angle), PlatformZ);
+    return pos;
+}
+
 // 52409 - Ragnaros
 struct boss_ragnaros_firelands : public firelands_bossAI
 {
@@ -231,6 +352,11 @@ struct boss_ragnaros_firelands : public firelands_bossAI
         _phase = 0;
         _sonsLeft = 0;
         _questHolderPresent = false;
+        _dreadflameTick = 0;
+        DespawnArchdruids();
+        SetCombatMovement(false);
+        if (GameObject* platform = instance->GetGameObject(DATA_RAGNAROS_PLATFORM))
+            platform->SetDestructibleState(GO_DESTRUCTIBLE_INTACT, nullptr, true);
         me->SetReactState(REACT_AGGRESSIVE);
         me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
         me->RemoveAurasDueToSpell(SPELL_SUBMERGE);
@@ -283,6 +409,20 @@ struct boss_ragnaros_firelands : public firelands_bossAI
             return;
         }
 
+        // Heroic: at 10 percent the archdruids drag him out of the lava, and he can only die in phase four
+        if (IsHeroic())
+        {
+            if (_phase == PHASE_FOUR)
+                return;
+
+            if (damage >= me->GetHealth())
+                damage = me->GetHealth() > 1 ? me->GetHealth() - 1 : 0;
+
+            if (_phase == PHASE_THREE && me->HealthBelowPctDamaged(10, damage))
+                StartHeroicPhase();
+            return;
+        }
+
         if (me->HealthBelowPctDamaged(10, damage))
         {
             damage = std::min<uint32>(damage, me->GetHealth() > 1 ? me->GetHealth() - 1 : 0);
@@ -292,10 +432,39 @@ struct boss_ragnaros_firelands : public firelands_bossAI
 
     void JustSummoned(Creature* summon) override
     {
+        switch (summon->GetEntry())
+        {
+            // The archdruids stay for the outro, so the boss kill must not despawn them with the other summons
+            case NPC_HEROIC_MALFURION:
+            case NPC_CENARIUS:
+            case NPC_HEROIC_HAMUUL:
+                _archdruidGUIDs.push_back(summon->GetGUID());
+                return;
+            default:
+                break;
+        }
+
         summons.Summon(summon);
 
         switch (summon->GetEntry())
         {
+            case NPC_DREADFLAME:
+                _dreadflameControllerGUID = summon->GetGUID();
+                break;
+            case NPC_DREADFLAME_SPAWN:
+                // Each Dreadflame missile leaves a spawn; the controller turns it into a fire patch
+                if (Creature* controller = ObjectAccessor::GetCreature(*me, _dreadflameControllerGUID))
+                    if (controller->IsAIEnabled())
+                        controller->AI()->SetGUID(summon->GetGUID(), DATA_DREADFLAME_SPAWN);
+                break;
+            case NPC_ENTRAPPING_ROOTS:
+                if (Creature* hamuul = GetArchdruid(NPC_HEROIC_HAMUUL))
+                    hamuul->CastSpell(summon, SPELL_ENTRAPPING_ROOTS_MISSILE, false);
+                break;
+            case NPC_BREATH_OF_FROST:
+                if (Creature* cenarius = GetArchdruid(NPC_CENARIUS))
+                    cenarius->CastSpell(summon, SPELL_BREADTH_OF_FROST_MISSILE, false);
+                break;
             case NPC_SON_OF_FLAME:
             case NPC_LAVA_SCION:
             case NPC_MOLTEN_ELEMENTAL:
@@ -318,9 +487,44 @@ struct boss_ragnaros_firelands : public firelands_bossAI
                 events.RescheduleEvent(EVENT_END_INTERMISSION, 2s);
     }
 
+    void JustDied(Unit* killer) override
+    {
+        firelands_bossAI::JustDied(killer);
+
+        // Only the heroic kill reaches this point alive; the normal kill was already handled by Defeated()
+        if (_phase != PHASE_FOUR)
+            return;
+
+        Talk(SAY_DEATH_HEROIC);
+        me->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+        CleanupHeroicPhase();
+        me->SummonGameObject(GO_CACHE_OF_THE_FIRELORD_H, CacheOfTheFirelordPos,
+            QuaternionData::fromEulerAnglesZYX(CacheOfTheFirelordPos.GetOrientation(), 0.0f, 0.0f), 7_days, GO_SUMMON_TIMED_DESPAWN);
+        if (_questHolderPresent)
+            me->SummonCreature(NPC_HEART_OF_RAGNAROS, me->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 150s);
+
+        for (ObjectGuid const& guid : _archdruidGUIDs)
+            if (Creature* archdruid = ObjectAccessor::GetCreature(*me, guid))
+                if (archdruid->IsAIEnabled())
+                    archdruid->AI()->DoAction(ACTION_RAGNAROS_KILLED);
+        _archdruidGUIDs.clear();
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        if (_phase == PHASE_HEROIC_INTRO || _phase == PHASE_FOUR)
+        {
+            CleanupHeroicPhase();
+            DespawnArchdruids();
+        }
+
+        firelands_bossAI::EnterEvadeMode(why);
+    }
+
     void UpdateAI(uint32 diff) override
     {
-        if (!UpdateVictim() && _phase != PHASE_INTERMISSION_1 && _phase != PHASE_INTERMISSION_2 && _phase != PHASE_DEFEATED)
+        if (!UpdateVictim() && _phase != PHASE_INTERMISSION_1 && _phase != PHASE_INTERMISSION_2 && _phase != PHASE_DEFEATED
+            && _phase != PHASE_HEROIC_INTRO)
             return;
 
         if (_phase == PHASE_ONE && me->HealthBelowPct(70))
@@ -446,6 +650,99 @@ struct boss_ragnaros_firelands : public firelands_bossAI
                     me->KillSelf();
                     me->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
                     break;
+                case EVENT_HEROIC_SUBMERGE:
+                    Talk(SAY_SUBMERGE_HEROIC);
+                    DoCastSelf(SPELL_SUBMERGE_SELF, true);
+                    for (ObjectGuid const& guid : _archdruidGUIDs)
+                        if (Creature* archdruid = ObjectAccessor::GetCreature(*me, guid))
+                            if (archdruid->IsAIEnabled())
+                                archdruid->AI()->DoAction(ACTION_ARCHDRUIDS_ARRIVED);
+                    events.ScheduleEvent(EVENT_LEGS_HEAL, 5500ms);
+                    break;
+                case EVENT_LEGS_HEAL:
+                {
+                    // He rises on his legs: healed, new model, standing on the platform
+                    DoCastSelf(SPELL_LEGS_HEAL, true);
+                    DoCastSelf(SPELL_TRANSFORM, true);
+                    Position dest = me->GetPosition();
+                    dest.m_positionZ = 56.0f;
+                    me->NearTeleportTo(dest);
+                    events.ScheduleEvent(EVENT_FACE_HOME, 8s);
+                    break;
+                }
+                case EVENT_FACE_HOME:
+                    me->SetFacingTo(me->GetHomePosition().GetOrientation());
+                    events.ScheduleEvent(EVENT_EMERGE_HEROIC, 500ms);
+                    break;
+                case EVENT_EMERGE_HEROIC:
+                    if (GameObject* platform = instance->GetGameObject(DATA_RAGNAROS_PLATFORM))
+                        platform->SetDestructibleState(GO_DESTRUCTIBLE_DAMAGED);
+                    me->RemoveAurasDueToSpell(SPELL_SUBMERGE_SELF);
+                    events.ScheduleEvent(EVENT_TALK_EMERGE_HEROIC, 3s);
+                    break;
+                case EVENT_TALK_EMERGE_HEROIC:
+                    Talk(SAY_EMERGE_HEROIC);
+                    for (uint32 spellId : { SPELL_DRAW_OUT_FIRELORD_MALFURION, SPELL_DRAW_OUT_FIRELORD_HAMUUL, SPELL_DRAW_OUT_FIRELORD_CENARIUS })
+                        me->RemoveAurasDueToSpell(spellId);
+                    events.ScheduleEvent(EVENT_BREAK_FREE, 10s);
+                    break;
+                case EVENT_BREAK_FREE:
+                    if (GameObject* platform = instance->GetGameObject(DATA_RAGNAROS_PLATFORM))
+                    {
+                        platform->SetDestructibleState(GO_DESTRUCTIBLE_DESTROYED);
+                        platform->EnableCollision(true); // players keep standing on it
+                    }
+                    Talk(SAY_BREAK_FREE);
+                    DoCastSelf(SPELL_DREADFLAME_SUMMON_CONTROL, true);
+                    me->SetDisableGravity(false);
+                    _phase = PHASE_FOUR;
+                    _dreadflameTick = 1;
+                    events.ScheduleEvent(EVENT_ENGAGE_HEROIC, 5s);
+                    events.ScheduleEvent(EVENT_SUPERHEATED, 5s);
+                    events.ScheduleEvent(EVENT_BREADTH_OF_FROST, 6s);
+                    events.ScheduleEvent(EVENT_DREADFLAME, 21s);
+                    events.ScheduleEvent(EVENT_ENTRAPPING_ROOTS, 41s);
+                    break;
+                case EVENT_ENGAGE_HEROIC:
+                    me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+                    me->SetReactState(REACT_AGGRESSIVE);
+                    SetCombatMovement(true);
+                    if (Unit* target = SelectTarget(SelectTargetMethod::MaxThreat, 0, 0.0f, true))
+                        AttackStart(target);
+                    break;
+                case EVENT_SUPERHEATED:
+                    DoCastSelf(SPELL_SUPERHEATED, true);
+                    break;
+                case EVENT_BREADTH_OF_FROST:
+                    // Cenarius freezes a spot: standing in it clears Superheated, Living Meteors are frozen in it
+                    me->SummonCreature(NPC_BREATH_OF_FROST, GetRandomPlatformPosition(), TEMPSUMMON_MANUAL_DESPAWN);
+                    events.Repeat(46s);
+                    break;
+                case EVENT_ENTRAPPING_ROOTS:
+                    // Hamuul plants roots: Ragnaros is stunned when he walks into them
+                    me->SummonCreature(NPC_ENTRAPPING_ROOTS, GetRandomPlatformPosition(), TEMPSUMMON_MANUAL_DESPAWN);
+                    events.ScheduleEvent(EVENT_EMPOWER_SULFURAS, 15s);
+                    events.Repeat(55s);
+                    break;
+                case EVENT_EMPOWER_SULFURAS:
+                    if (!me->HasUnitState(UNIT_STATE_STUNNED))
+                    {
+                        Talk(EMOTE_EMPOWER_SULFURAS);
+                        DoCastSelf(SPELL_EMPOWER_SULFURAS);
+                    }
+                    break;
+                case EVENT_DREADFLAME:
+                {
+                    // The casts come faster and faster: every 45 seconds at first, every 5 seconds in the end
+                    uint8 count = Is25ManRaid() ? 5 : 2;
+                    for (uint8 i = 0; i < count; ++i)
+                        me->CastSpell(GetRandomPlatformPosition(), SPELL_DREADFLAME_MISSILE, true);
+                    Talk(EMOTE_DREADFLAME);
+                    uint32 nextTicks = 9 - std::min<uint32>(_dreadflameTick / 2, 8);
+                    _dreadflameTick += nextTicks;
+                    events.Repeat(Milliseconds(nextTicks * 5000));
+                    break;
+                }
                 default:
                     break;
             }
@@ -525,6 +822,57 @@ private:
         }
     }
 
+    void StartHeroicPhase()
+    {
+        _phase = PHASE_HEROIC_INTRO;
+        Milliseconds berserk = events.GetTimeUntilEvent(EVENT_BERSERK);
+        events.Reset();
+        if (berserk > 0ms && berserk != Milliseconds::max())
+            events.ScheduleEvent(EVENT_BERSERK, berserk);
+
+        me->CastStop();
+        me->AttackStop();
+        me->SetReactState(REACT_PASSIVE);
+        me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+
+        for (uint8 i = 0; i < 3; ++i)
+            me->SummonCreature(ArchdruidEntries[i], ArchdruidPos[i], TEMPSUMMON_MANUAL_DESPAWN);
+
+        events.ScheduleEvent(EVENT_HEROIC_SUBMERGE, 3s);
+    }
+
+    void CleanupHeroicPhase()
+    {
+        // Cloudbursts belong to Malfurion, the rest are Ragnaros' own summons
+        std::list<Creature*> clouds;
+        me->GetCreatureListWithEntryInGrid(clouds, NPC_CLOUDBURST, 250.0f);
+        for (Creature* cloud : clouds)
+            cloud->DespawnOrUnsummon();
+
+        for (uint32 entry : { NPC_DREADFLAME, NPC_DREADFLAME_SPAWN, NPC_BREATH_OF_FROST, NPC_ENTRAPPING_ROOTS })
+            summons.DespawnEntry(entry);
+
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DELUGE);
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_SUPERHEATED_DAMAGE);
+    }
+
+    void DespawnArchdruids()
+    {
+        for (ObjectGuid const& guid : _archdruidGUIDs)
+            if (Creature* archdruid = ObjectAccessor::GetCreature(*me, guid))
+                archdruid->DespawnOrUnsummon();
+        _archdruidGUIDs.clear();
+    }
+
+    Creature* GetArchdruid(uint32 entry) const
+    {
+        for (ObjectGuid const& guid : _archdruidGUIDs)
+            if (Creature* archdruid = ObjectAccessor::GetCreature(*me, guid))
+                if (archdruid->GetEntry() == entry)
+                    return archdruid;
+        return nullptr;
+    }
+
     void Defeated()
     {
         _phase = PHASE_DEFEATED;
@@ -547,6 +895,9 @@ private:
     }
 
     ObjectGuid _smashGUID;
+    ObjectGuid _dreadflameControllerGUID;
+    GuidVector _archdruidGUIDs;
+    uint32 _dreadflameTick = 0;
     uint8 _phase = 0;
     uint8 _sonsLeft = 0;
     bool _introDone = false;
@@ -985,6 +1336,369 @@ struct npc_ragnaros_heart_of_ragnaros : public npc_ragnaros_passive_helperAI
     }
 };
 
+// 53875 - Malfurion Stormrage, 53872 - Cenarius, 53876 - Archdruid Hamuul Runetotem (heroic phase four)
+struct npc_ragnaros_archdruid : public ScriptedAI
+{
+    npc_ragnaros_archdruid(Creature* creature) : ScriptedAI(creature)
+    {
+        SetCombatMovement(false);
+        me->SetReactState(REACT_PASSIVE);
+        me->setActive(true);
+    }
+
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        // Malfurion and Hamuul arrive in their travel form
+        if (me->GetEntry() != NPC_CENARIUS)
+            _events.ScheduleEvent(EVENT_TRANSFORM, 1s);
+    }
+
+    void DoAction(int32 action) override
+    {
+        switch (action)
+        {
+            case ACTION_ARCHDRUIDS_ARRIVED:
+                if (me->GetEntry() == NPC_CENARIUS)
+                    _events.ScheduleEvent(EVENT_TALK_DRAW_OUT, 3600ms);
+                _events.ScheduleEvent(EVENT_DRAW_OUT_FIRELORD, me->GetEntry() == NPC_HEROIC_HAMUUL ? 7s : (me->GetEntry() == NPC_HEROIC_MALFURION ? 8s : 9s));
+                break;
+            case ACTION_RAGNAROS_KILLED:
+                _events.Reset();
+                me->InterruptNonMeleeSpells(false);
+                switch (me->GetEntry())
+                {
+                    case NPC_HEROIC_MALFURION:
+                        _events.ScheduleEvent(EVENT_OUTRO_1, 5500ms);
+                        _events.ScheduleEvent(EVENT_OUTRO_2, 12500ms);
+                        break;
+                    case NPC_HEROIC_HAMUUL:
+                        _events.ScheduleEvent(EVENT_OUTRO_1, 32s);
+                        break;
+                    case NPC_CENARIUS:
+                        _events.ScheduleEvent(EVENT_OUTRO_1, 9s);
+                        _events.ScheduleEvent(EVENT_OUTRO_2, 18500ms);
+                        _events.ScheduleEvent(EVENT_OUTRO_3, 45500ms);
+                        break;
+                    default:
+                        break;
+                }
+                me->DespawnOrUnsummon(2min);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_TRANSFORM:
+                    DoCastSelf(me->GetEntry() == NPC_HEROIC_HAMUUL ? SPELL_TRANSFORM_HAMUUL : SPELL_TRANSFORM_MALFURION, true);
+                    break;
+                case EVENT_TALK_DRAW_OUT:
+                    Talk(SAY_CENARIUS_DRAW_OUT);
+                    break;
+                case EVENT_DRAW_OUT_FIRELORD:
+                    // The channel lands on Ragnaros through its spell conditions
+                    if (me->GetEntry() == NPC_HEROIC_MALFURION)
+                    {
+                        DoCastAOE(SPELL_DRAW_OUT_FIRELORD_MALFURION);
+                        _events.ScheduleEvent(EVENT_SAY_BOUND, 14s);
+                        _events.ScheduleEvent(EVENT_CLOUDBURST, 27s);
+                    }
+                    else
+                        DoCastAOE(me->GetEntry() == NPC_HEROIC_HAMUUL ? SPELL_DRAW_OUT_FIRELORD_HAMUUL : SPELL_DRAW_OUT_FIRELORD_CENARIUS);
+                    break;
+                case EVENT_SAY_BOUND:
+                    Talk(SAY_MALFURION_BOUND);
+                    break;
+                case EVENT_CLOUDBURST:
+                    // Clicking the cloud grants Deluge, which puts out Dreadflame
+                    me->CastSpell(GetRandomPlatformPosition(), SPELL_CLOUDBURST_MISSILE, false);
+                    break;
+                case EVENT_OUTRO_1:
+                    Talk(SAY_OUTRO_1);
+                    break;
+                case EVENT_OUTRO_2:
+                    Talk(SAY_OUTRO_2);
+                    break;
+                case EVENT_OUTRO_3:
+                    Talk(SAY_OUTRO_3);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    EventMap _events;
+};
+
+// 54127 - Dreadflame: owns every Dreadflame fire patch, spreads them, burns the players standing in them
+struct npc_ragnaros_dreadflame : public npc_ragnaros_passive_helperAI
+{
+    npc_ragnaros_dreadflame(Creature* creature) : npc_ragnaros_passive_helperAI(creature) { }
+
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        // Periods of the controller auras 100695 (spread) and 100696 (damage)
+        _events.ScheduleEvent(EVENT_DREADFLAME_SPREAD, 3500ms);
+        _events.ScheduleEvent(EVENT_DREADFLAME_CHECK, 250ms);
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        if (id != DATA_DREADFLAME_SPAWN)
+            return;
+
+        if (Creature* spawn = ObjectAccessor::GetCreature(*me, guid))
+        {
+            Position pos = spawn->GetPosition();
+            pos.m_positionZ = PlatformZ;
+            AddFlame(pos);
+            spawn->DespawnOrUnsummon();
+        }
+    }
+
+    void ExecuteEvent(uint32 eventId) override
+    {
+        switch (eventId)
+        {
+            case EVENT_DREADFLAME_SPREAD:
+                Spread();
+                _events.Repeat(3500ms);
+                break;
+            case EVENT_DREADFLAME_CHECK:
+                CheckPlayers();
+                _events.Repeat(250ms);
+                break;
+            default:
+                break;
+        }
+    }
+
+private:
+    bool IsOccupied(Position const& pos) const
+    {
+        for (DynamicObject* flame : me->GetDynObjects(SPELL_DREADFLAME_AREA))
+            if (flame->GetExactDist2d(pos) < DreadflameSpacing - 1.0f)
+                return true;
+        return false;
+    }
+
+    void AddFlame(Position const& pos)
+    {
+        if (me->GetDynObjects(SPELL_DREADFLAME_AREA).size() >= DreadflameMaxCount || IsOccupied(pos))
+            return;
+
+        me->CastSpell(pos, SPELL_DREADFLAME_AREA, true);
+    }
+
+    void Spread()
+    {
+        std::vector<DynamicObject*> flames = me->GetDynObjects(SPELL_DREADFLAME_AREA);
+        if (flames.empty())
+            return;
+
+        // Every patch may grow one step along the grid, half as many new patches as there are now
+        std::vector<Position> candidates;
+        for (DynamicObject const* flame : flames)
+        {
+            for (std::pair<float, float> offset : { std::make_pair(DreadflameSpacing, 0.0f), std::make_pair(-DreadflameSpacing, 0.0f),
+                std::make_pair(0.0f, DreadflameSpacing), std::make_pair(0.0f, -DreadflameSpacing) })
+            {
+                Position pos(flame->GetPositionX() + offset.first, flame->GetPositionY() + offset.second, PlatformZ);
+                if (IsOnPlatform(pos) && !IsOccupied(pos))
+                    candidates.push_back(pos);
+            }
+        }
+
+        Trinity::Containers::RandomShuffle(candidates);
+        std::size_t count = (flames.size() + 1) / 2;
+        for (Position const& pos : candidates)
+        {
+            if (!count)
+                break;
+
+            if (IsOccupied(pos))
+                continue;
+
+            AddFlame(pos);
+            --count;
+        }
+    }
+
+    void CheckPlayers()
+    {
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+        {
+            Player* player = ref.GetSource();
+            if (!player->IsAlive() || !player->HasAura(SPELL_DREADFLAME_AREA, me->GetGUID()))
+                continue;
+
+            if (!player->HasAura(SPELL_DELUGE))
+            {
+                me->CastSpell(player, SPELL_DREADFLAME_DAMAGE, true);
+                continue;
+            }
+
+            // Deluge puts out the patches the player walks through
+            for (DynamicObject* flame : me->GetDynObjects(SPELL_DREADFLAME_AREA))
+            {
+                if (flame->GetExactDist2d(player) > DreadflameSpacing / 2.0f)
+                    continue;
+
+                me->CastSpell(flame->GetPosition(), SPELL_DELUGE_EXTINGUISH, true);
+                flame->Remove();
+            }
+        }
+    }
+};
+
+// 53953 - Breadth of Frost
+struct npc_ragnaros_breadth_of_frost : public ScriptedAI
+{
+    npc_ragnaros_breadth_of_frost(Creature* creature) : ScriptedAI(creature)
+    {
+        SetCombatMovement(false);
+        me->SetReactState(REACT_PASSIVE);
+        // The protection aura 100503 goes to the caster's allies; the template faction is hostile to players
+        me->SetFaction(FACTION_FRIENDLY);
+    }
+
+    void UpdateAI(uint32 /*diff*/) override { }
+};
+
+// 54074 - Entrapping Roots
+struct npc_ragnaros_entrapping_roots : public ScriptedAI
+{
+    npc_ragnaros_entrapping_roots(Creature* creature) : ScriptedAI(creature)
+    {
+        SetCombatMovement(false);
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void UpdateAI(uint32 /*diff*/) override { }
+};
+
+// 54147 - Cloudburst
+struct npc_ragnaros_cloudburst : public ScriptedAI
+{
+    npc_ragnaros_cloudburst(Creature* creature) : ScriptedAI(creature)
+    {
+        SetCombatMovement(false);
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        // No npc_spellclick_spells row: the number of clicks is limited here
+        _clicksLeft = Is25ManRaid() ? 3 : 1;
+        me->SetUninteractible(false);
+        me->SetNpcFlag(UNIT_NPC_FLAG_SPELLCLICK);
+        DoCastSelf(SPELL_CLOUDBURST_VISUAL, true);
+    }
+
+    void OnSpellClick(Unit* clicker, bool /*spellClickHandled*/) override
+    {
+        if (!_clicksLeft || !clicker->IsPlayer() || clicker->HasAura(SPELL_DELUGE) || !me->IsWithinDistInMap(clicker, 10.0f))
+            return;
+
+        clicker->CastSpell(clicker, SPELL_DELUGE, true);
+        if (!--_clicksLeft)
+            me->DespawnOrUnsummon();
+    }
+
+    void UpdateAI(uint32 /*diff*/) override { }
+
+private:
+    uint8 _clicksLeft = 0;
+};
+
+// 100594 - Superheated: Breadth of Frost protects from it
+class spell_ragnaros_superheated : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target)
+        {
+            Unit const* unit = target->ToUnit();
+            return !unit || unit->HasAura(SPELL_BREADTH_OF_FROST_AURA);
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_ragnaros_superheated::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_ragnaros_superheated::FilterTargets, EFFECT_1, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
+
+// 100503 - Breadth of Frost: clears the Superheated stacks
+class spell_ragnaros_breadth_of_frost : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SUPERHEATED_DAMAGE });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->RemoveAurasDueToSpell(SPELL_SUPERHEATED_DAMAGE);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_ragnaros_breadth_of_frost::HandleScript, EFFECT_1, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 100653 - Entrapping Roots: the roots are used up once they hold Ragnaros
+class spell_ragnaros_entrapping_roots : public SpellScript
+{
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        if (Creature* roots = Object::ToCreature(GetCaster()))
+        {
+            roots->RemoveAllAuras();
+            roots->DespawnOrUnsummon(2500ms);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_ragnaros_entrapping_roots::HandleHit, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
+    }
+};
+
+// 100628 - Empowered Sulfuras: Ragnaros wields the burning Sulfuras while it lasts
+class spell_ragnaros_empowered_sulfuras : public AuraScript
+{
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->SetVirtualItem(0, ItemEmpoweredSulfuras);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Creature* target = GetTarget()->ToCreature())
+            target->LoadEquipment(1, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_ragnaros_empowered_sulfuras::HandleApply, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_ragnaros_empowered_sulfuras::HandleRemove,
+            EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 // 99125 - Blazing Heat: every tick leaves a patch of Blazing Heat under the player
 class spell_ragnaros_blazing_heat : public SpellScript
 {
@@ -1041,4 +1755,13 @@ void AddSC_boss_ragnaros_firelands()
     RegisterFirelandsAI(npc_ragnaros_heart_of_ragnaros);
     RegisterSpellScript(spell_ragnaros_blazing_heat);
     RegisterSpellScript(spell_ragnaros_molten_inferno);
+    RegisterFirelandsAI(npc_ragnaros_archdruid);
+    RegisterFirelandsAI(npc_ragnaros_dreadflame);
+    RegisterFirelandsAI(npc_ragnaros_breadth_of_frost);
+    RegisterFirelandsAI(npc_ragnaros_entrapping_roots);
+    RegisterFirelandsAI(npc_ragnaros_cloudburst);
+    RegisterSpellScript(spell_ragnaros_superheated);
+    RegisterSpellScript(spell_ragnaros_breadth_of_frost);
+    RegisterSpellScript(spell_ragnaros_entrapping_roots);
+    RegisterSpellScript(spell_ragnaros_empowered_sulfuras);
 }
