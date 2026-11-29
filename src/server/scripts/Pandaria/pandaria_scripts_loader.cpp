@@ -54,6 +54,15 @@ void AddSC_boss_master_snowdrift();
 void AddSC_boss_sha_of_violence();
 void AddSC_boss_taran_zhu();
 void AddSC_shadopan_monastery();
+// Mogu'shan Vaults
+void AddSC_instance_mogu_shan_vault();
+void AddSC_boss_stone_guard();
+void AddSC_boss_feng();
+void AddSC_boss_garajal();
+void AddSC_boss_spirit_kings();
+void AddSC_boss_elegon();
+void AddSC_boss_will_of_emperor();
+void AddSC_mogu_shan_vault();
 
 // The name of this function should match:
 // void Add${NameOfDirectory}Scripts()
@@ -97,4 +106,13 @@ void AddPandariaScripts()
     AddSC_boss_sha_of_violence();
     AddSC_boss_taran_zhu();
     AddSC_shadopan_monastery();
+    // Mogu'shan Vaults
+    AddSC_instance_mogu_shan_vault();
+    AddSC_boss_stone_guard();
+    AddSC_boss_feng();
+    AddSC_boss_garajal();
+    AddSC_boss_spirit_kings();
+    AddSC_boss_elegon();
+    AddSC_boss_will_of_emperor();
+    AddSC_mogu_shan_vault();
 }
