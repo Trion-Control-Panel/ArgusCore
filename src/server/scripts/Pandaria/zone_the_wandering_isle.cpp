@@ -17,8 +17,10 @@
 
 #include "CellImpl.h"
 #include "Containers.h"
+#include "CrossPartitionGuard.h"
 #include "CreatureAI.h"
 #include "CreatureAIImpl.h" // for RAND()
+#include "DB2Stores.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GridNotifiersImpl.h"
@@ -28,9 +30,21 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "TaskScheduler.h"
 #include "TemporarySummon.h"
+#include "ThreatManager.h"
+#include "Vehicle.h"
+#include <array>
+
+// Runs `action` now, or at the map's serial barrier when `a` and `b` belong to different partitions
+template <typename Action>
+static void WanderingIsleDoWithPair(WorldObject* a, WorldObject* b, Action action)
+{
+    if (!Trinity::MapPartitioning::GuardAndDeferCrossPartitionPair(a->GetMap(), a, b, false, action))
+        action(a, b);
+}
 
 enum TraineeMisc
 {
@@ -1231,6 +1245,1147 @@ class spell_flame_spout : public AuraScript
     }
 };
 
+// 29414 - The Way of the Tushui: abandoning the quest drops the meditation bar and the quest phases
+class quest_the_way_of_the_tushui : public QuestScript
+{
+public:
+    quest_the_way_of_the_tushui() : QuestScript("quest_the_way_of_the_tushui") { }
+
+    void OnQuestStatusChange(Player* player, Quest const* /*quest*/, QuestStatus /*oldStatus*/, QuestStatus newStatus) override
+    {
+        if (newStatus != QUEST_STATUS_NONE)
+            return;
+
+        player->RemoveAurasDueToSpell(SPELL_MEDITATION_TIMER_BAR);
+        PhasingHandler::OnConditionChange(player);
+    }
+};
+
+// 29421 - Only the Worthy Shall Pass: abandoning the quest leaves the Li Fei fight phase
+class quest_only_the_worthy_shall_pass : public QuestScript
+{
+public:
+    quest_only_the_worthy_shall_pass() : QuestScript("quest_only_the_worthy_shall_pass") { }
+
+    static constexpr uint32 SPELL_CANCEL_FIRE_CRASH_PHASE = 108153;
+
+    void OnQuestStatusChange(Player* player, Quest const* /*quest*/, QuestStatus /*oldStatus*/, QuestStatus newStatus) override
+    {
+        if (newStatus != QUEST_STATUS_NONE)
+            return;
+
+        player->CastSpell(player, SPELL_CANCEL_FIRE_CRASH_PHASE, true);
+        PhasingHandler::OnConditionChange(player);
+    }
+};
+
+// 29423 - The Passion of Shen-zin Su: abandoning the quest dismisses the spirit of fire Huo
+class quest_the_passion_of_shen_zin_su : public QuestScript
+{
+public:
+    quest_the_passion_of_shen_zin_su() : QuestScript("quest_the_passion_of_shen_zin_su") { }
+
+    static constexpr uint32 SPELL_DESPAWN_FIRE_SPIRIT = 109178;
+    static constexpr uint32 SPELL_SUMMON_FIRE_SPIRIT = 128700;
+    static constexpr uint32 SPELL_SUMMON_FIRE_SPIRIT_AFTER_RELOG = 102632;
+
+    void OnQuestStatusChange(Player* player, Quest const* /*quest*/, QuestStatus /*oldStatus*/, QuestStatus newStatus) override
+    {
+        if (newStatus != QUEST_STATUS_NONE)
+            return;
+
+        player->CastSpell(player, SPELL_DESPAWN_FIRE_SPIRIT, true);
+        player->RemoveAurasDueToSpell(SPELL_SUMMON_FIRE_SPIRIT);
+        player->RemoveAurasDueToSpell(SPELL_SUMMON_FIRE_SPIRIT_AFTER_RELOG);
+        PhasingHandler::OnConditionChange(player);
+    }
+};
+
+// The Singing Pools: every pool curses whoever wades into it
+enum SingingPoolsMisc
+{
+    SPELL_CURSE_OF_THE_FROG             = 102938,
+    SPELL_CURSE_OF_THE_SKUNK            = 102939,
+    SPELL_CURSE_OF_THE_TURTLE           = 102940,
+    SPELL_CURSE_OF_THE_CRANE            = 102941,
+    SPELL_CURSE_OF_THE_CROCODILE        = 102942,
+    SPELL_RIDE_VEHICLE_POLE             = 102717,
+    SPELL_TRAINING_BELL_RIDE_VEHICLE    = 107049,
+    SPELL_TRAINING_BELL_FORCECAST_RIDE  = 107050,
+    SPELL_TRAINING_BELL_EXCLUSION_AURA  = 133381,
+
+    AT_POOL_FROG_1                      = 6986,
+    AT_POOL_FROG_2                      = 6987,
+    AT_POOL_SKUNK_1                     = 6988,
+    AT_POOL_SKUNK_2                     = 6989,
+    AT_POOL_CROCODILE                   = 6990,
+    AT_POOL_CRANE_1                     = 6991,
+    AT_POOL_CRANE_2                     = 6992,
+    AT_POOL_TURTLE_1                    = 7011,
+    AT_POOL_TURTLE_2                    = 7012
+};
+
+struct SingingPool
+{
+    uint32 FirstTrigger;
+    uint32 SecondTrigger;
+    uint32 CurseSpell;
+};
+
+SingingPool const SingingPools[] =
+{
+    { AT_POOL_FROG_1,    AT_POOL_FROG_2,    SPELL_CURSE_OF_THE_FROG },
+    { AT_POOL_SKUNK_1,   AT_POOL_SKUNK_2,   SPELL_CURSE_OF_THE_SKUNK },
+    { AT_POOL_CROCODILE, AT_POOL_CROCODILE, SPELL_CURSE_OF_THE_CROCODILE },
+    { AT_POOL_CRANE_1,   AT_POOL_CRANE_2,   SPELL_CURSE_OF_THE_CRANE },
+    { AT_POOL_TURTLE_1,  AT_POOL_TURTLE_2,  SPELL_CURSE_OF_THE_TURTLE }
+};
+
+// 6986, 6987, 6988, 6989, 6990, 6991, 6992, 7011, 7012 - Areatrigger
+class at_singing_pools_transform : public AreaTriggerScript
+{
+public:
+    at_singing_pools_transform() : AreaTriggerScript("at_singing_pools_transform") { }
+
+    static SingingPool const* FindPool(uint32 triggerId)
+    {
+        for (SingingPool const& pool : SingingPools)
+            if (pool.FirstTrigger == triggerId || pool.SecondTrigger == triggerId)
+                return &pool;
+        return nullptr;
+    }
+
+    bool OnTrigger(Player* player, AreaTriggerEntry const* areaTrigger) override
+    {
+        if (!player->IsAlive() || player->HasAura(SPELL_RIDE_VEHICLE_POLE))
+            return false;
+
+        SingingPool const* pool = FindPool(areaTrigger->ID);
+        if (!pool)
+            return false;
+
+        if (!player->HasAura(pool->CurseSpell))
+            player->CastSpell(player, pool->CurseSpell, TRIGGERED_FULL_MASK);
+
+        // falling off the poles into the frog pool ends the pole exclusion
+        if (pool->CurseSpell == SPELL_CURSE_OF_THE_FROG)
+            player->RemoveAurasDueToSpell(SPELL_TRAINING_BELL_EXCLUSION_AURA);
+        return true;
+    }
+
+    bool OnExit(Player* player, AreaTriggerEntry const* areaTrigger) override
+    {
+        SingingPool const* pool = FindPool(areaTrigger->ID);
+        if (!pool)
+            return false;
+
+        // two overlapping boxes form one pool: only lift the curse when the player left both
+        uint32 otherTrigger = pool->FirstTrigger == areaTrigger->ID ? pool->SecondTrigger : pool->FirstTrigger;
+        if (otherTrigger != areaTrigger->ID)
+            if (AreaTriggerEntry const* other = sAreaTriggerStore.LookupEntry(otherTrigger))
+                if (player->IsInAreaTrigger(other))
+                    return true;
+
+        player->RemoveAurasDueToSpell(pool->CurseSpell);
+        return true;
+    }
+};
+
+// 8628 - Areatrigger (Training Bell pole)
+class at_singing_pools_training_bell : public AreaTriggerScript
+{
+public:
+    at_singing_pools_training_bell() : AreaTriggerScript("at_singing_pools_training_bell") { }
+
+    bool OnTrigger(Player* player, AreaTriggerEntry const* /*areaTrigger*/) override
+    {
+        if (!player->IsAlive())
+            return false;
+
+        player->CastSpell(player, SPELL_TRAINING_BELL_EXCLUSION_AURA, TRIGGERED_FULL_MASK);
+        return true;
+    }
+
+    bool OnExit(Player* player, AreaTriggerEntry const* /*areaTrigger*/) override
+    {
+        player->RemoveAurasDueToSpell(SPELL_TRAINING_BELL_EXCLUSION_AURA);
+        return true;
+    }
+};
+
+enum BalancePoleMisc
+{
+    NPC_BALANCE_POLE_1              = 54993,
+    NPC_BALANCE_POLE_2              = 57431,
+    NPC_TRAINING_BELL_BALANCE_POLE  = 55083,
+    NPC_CURSED_POOL_CONTROLLER      = 55123,
+
+    SPELL_MONK_RIDE_POLE            = 103030,
+    SPELL_FORCECAST_RIDE_POLE       = 103031,
+    SPELL_THROW_ROCK                = 109308,
+
+    EVENT_POLE_CURSE_PASSENGER      = 1,
+
+    EVENT_MONK_THROW_ROCK           = 1,
+    EVENT_MONK_SWITCH_POLE          = 2,
+    EVENT_MONK_LEAVE                = 3,
+
+    POINT_MONK_LEAVE                = 1
+};
+
+// 54993, 57431 - Balance Pole
+// 55083 - Balance Pole (Training Bell)
+struct npc_balance_pole : public ScriptedAI
+{
+    npc_balance_pole(Creature* creature) : ScriptedAI(creature) { }
+
+    void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
+    {
+        if (!passenger->IsPlayer())
+            return;
+
+        if (apply)
+        {
+            if (me->GetEntry() == NPC_TRAINING_BELL_BALANCE_POLE)
+                DoCast(passenger, SPELL_TRAINING_BELL_FORCECAST_RIDE, true);
+            return;
+        }
+
+        _passengerGUID = passenger->GetGUID();
+        _events.ScheduleEvent(EVENT_POLE_CURSE_PASSENGER, 1s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            if (eventId != EVENT_POLE_CURSE_PASSENGER)
+                continue;
+
+            // the frog curse only applies when the passenger dropped into the frog pool below the poles
+            Player* passenger = ObjectAccessor::GetPlayer(*me, _passengerGUID);
+            if (!passenger || passenger->GetPositionZ() <= 116.0f)
+                continue;
+
+            WanderingIsleDoWithPair(me, passenger, [](WorldObject* /*pole*/, WorldObject* target)
+            {
+                Player* player = target->ToPlayer();
+                if (player->HasAura(SPELL_TRAINING_BELL_RIDE_VEHICLE) || player->HasAura(SPELL_RIDE_VEHICLE_POLE))
+                    return;
+
+                player->CastSpell(player, SPELL_CURSE_OF_THE_FROG, TRIGGERED_FULL_MASK);
+                player->RemoveAurasDueToSpell(SPELL_TRAINING_BELL_EXCLUSION_AURA);
+            });
+        }
+    }
+
+private:
+    EventMap _events;
+    ObjectGuid _passengerGUID;
+};
+
+// 55019, 65468 - Tushui Monk (on a balance pole)
+struct npc_tushui_monk_on_pole : public ScriptedAI
+{
+    npc_tushui_monk_on_pole(Creature* creature) : ScriptedAI(creature), _defeated(false) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _defeated = false;
+        me->RestoreFaction();
+        me->SetImmuneToPC(false);
+        me->SetReactState(REACT_DEFENSIVE);
+        _events.ScheduleEvent(EVENT_MONK_SWITCH_POLE, 1s);
+    }
+
+    void SpellHit(WorldObject* caster, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id == SPELL_FORCECAST_RIDE_POLE)
+            if (Unit* pole = caster->ToUnit())
+                DoCast(pole, SPELL_MONK_RIDE_POLE, true);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.CancelEvent(EVENT_MONK_SWITCH_POLE);
+        _events.ScheduleEvent(EVENT_MONK_THROW_ROCK, 1s);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
+    {
+        if (damage < me->GetHealth())
+            return;
+
+        damage = me->GetHealth() - 1;
+        if (_defeated)
+            return;
+
+        _defeated = true;
+        _events.Reset();
+        me->RemoveAllAuras();
+        me->SetFaction(FACTION_FRIENDLY);
+        me->SetImmuneToPC(true);
+        me->CombatStop(true);
+        me->ExitVehicle();
+
+        if (Player* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr)
+            WanderingIsleDoWithPair(me, player, [](WorldObject* /*monk*/, WorldObject* target)
+            {
+                target->ToPlayer()->KilledMonsterCredit(NPC_MONK_ON_POLE);
+            });
+
+        _events.ScheduleEvent(EVENT_MONK_LEAVE, 1s);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == POINT_MOTION_TYPE && id == POINT_MONK_LEAVE)
+            me->DespawnOrUnsummon(1s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_MONK_THROW_ROCK:
+                    if (Unit* victim = me->GetVictim())
+                        if (!me->IsWithinMeleeRange(victim))
+                            DoCast(victim, SPELL_THROW_ROCK);
+                    _events.Repeat(2500ms);
+                    break;
+                case EVENT_MONK_SWITCH_POLE:
+                    if (!me->IsInCombat())
+                        SwitchPole();
+                    _events.Repeat(15s, 30s);
+                    break;
+                case EVENT_MONK_LEAVE:
+                {
+                    // only the frog pool curses the loser
+                    if (me->FindNearestCreature(NPC_CURSED_POOL_CONTROLLER, 71.0f, true))
+                        DoCastSelf(SPELL_CURSE_OF_THE_FROG, true);
+
+                    float x = me->GetPositionX() + 10.0f * std::cos(me->GetOrientation());
+                    float y = me->GetPositionY() + 10.0f * std::sin(me->GetOrientation());
+                    float z = me->GetPositionZ();
+                    me->UpdateGroundPositionZ(x, y, z);
+                    me->SetWalk(true);
+                    me->GetMotionMaster()->MovePoint(POINT_MONK_LEAVE, x, y, z);
+                    me->DespawnOrUnsummon(4s);
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+
+        if (!UpdateVictim())
+            return;
+    }
+
+private:
+    static constexpr uint32 NPC_MONK_ON_POLE = 55019;
+
+    // jump to a free pole next to the current one
+    void SwitchPole()
+    {
+        std::list<Creature*> poles;
+        me->GetCreatureListWithEntryInGrid(poles, NPC_BALANCE_POLE_1, 7.5f);
+        me->GetCreatureListWithEntryInGrid(poles, NPC_BALANCE_POLE_2, 7.5f);
+
+        std::vector<Creature*> freePoles;
+        for (Creature* pole : poles)
+            if (!pole->HasAura(SPELL_MONK_RIDE_POLE) && !pole->HasAura(SPELL_RIDE_VEHICLE_POLE)
+                && pole->GetVehicleKit() && pole->GetVehicleKit()->HasEmptySeat(0))
+                freePoles.push_back(pole);
+
+        if (freePoles.empty())
+            return;
+
+        Creature* pole = Trinity::Containers::SelectRandomContainerElement(freePoles);
+        WanderingIsleDoWithPair(me, pole, [](WorldObject* monk, WorldObject* target)
+        {
+            target->ToCreature()->CastSpell(monk->ToUnit(), SPELL_FORCECAST_RIDE_POLE, true);
+        });
+    }
+
+    EventMap _events;
+    bool _defeated;
+};
+
+// 103069 - Rock Jump A
+class spell_rock_jump_a : public SpellScript
+{
+    void HandleJumpDest(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+
+        Unit* caster = GetCaster();
+        float speedXY = float(GetEffectInfo().MiscValue);
+        if (caster->GetPositionZ() > 92.0f)
+        {
+            caster->GetMotionMaster()->MoveJump({ 1077.019f, 2844.103f, 95.27103f }, speedXY, 10.0f);
+            return;
+        }
+
+        if (GameObject* stone = caster->FindNearestGameObject(GO_STEPPING_STONE, 8.0f))
+            caster->GetMotionMaster()->MoveJump(stone->GetPosition(), speedXY, 10.0f);
+    }
+
+    void Register() override
+    {
+        // the engine performs jumps at launch, so the default jump must be replaced there too
+        OnEffectLaunch += SpellEffectFn(spell_rock_jump_a::HandleJumpDest, EFFECT_0, SPELL_EFFECT_JUMP_DEST);
+    }
+
+    static constexpr uint32 GO_STEPPING_STONE = 209576;
+};
+
+// Quest 29679 - A New Friend
+enum ShuPlayingMisc
+{
+    SPELL_JUMP_FRONT_RIGHT          = 117033,
+    SPELL_JUMP_FRONT_LEFT           = 117034,
+    SPELL_JUMP_BACK_RIGHT           = 117035,
+    SPELL_JUMP_BACK_LEFT            = 117036,
+    SPELL_WATER_SPOUT               = 117063,
+    NPC_WATER_SPOUT_BUNNY           = 60488,
+
+    SPELL_WATER_SPOUT_WARNING       = 116695,
+    SPELL_WATER_SPOUT_GEYSER        = 117057,
+    SPELL_WATER_SPOUT_BURST         = 116696,
+
+    SPELL_AYSA_CONGRATS_TIMER       = 128589,
+    SPELL_SUMMON_SPIRIT_OF_WATER    = 103538,
+
+    QUEST_A_NEW_FRIEND              = 29679,
+    NPC_AYSA_CLOUDSINGER_POOL       = 54975,
+
+    SAY_AYSA_LOOKED_FUN             = 0,
+    SAY_AYSA_NEW_FRIEND             = 1,
+
+    EVENT_SHU_JUMP                  = 1,
+    EVENT_SHU_FACE                  = 2,
+    EVENT_SHU_SPOUT                 = 3
+};
+
+uint32 const ShuJumpSpells[4] = { SPELL_JUMP_FRONT_RIGHT, SPELL_JUMP_FRONT_LEFT, SPELL_JUMP_BACK_RIGHT, SPELL_JUMP_BACK_LEFT };
+float const ShuJumpFacing[4] = { 1.32645f, 5.654867f, 2.338741f, 4.34587f };
+
+// spout spots around each of the four stones Shu jumps to
+Position const WaterSpoutPositions[4][7] =
+{
+    {
+        { 1117.516f, 2848.437f, 92.14017f }, { 1105.92f, 2853.432f, 92.14017f }, { 1105.231f, 2847.766f, 92.14017f },
+        { 1114.819f, 2844.094f, 92.14017f }, { 1110.618f, 2856.7f, 92.14017f }, { 1109.559f, 2843.255f, 92.14017f },
+        { 1116.04f, 2854.104f, 92.14017f }
+    },
+    {
+        { 1106.743f, 2879.544f, 92.14017f }, { 1105.793f, 2885.37f, 92.14017f }, { 1098.16f, 2874.628f, 92.14017f },
+        { 1104.28f, 2875.759f, 92.14017f }, { 1095.38f, 2885.097f, 92.14017f }, { 1100.078f, 2888.365f, 92.14017f },
+        { 1094.693f, 2879.431f, 92.14017f }
+    },
+    {
+        { 1132.911f, 2864.381f, 92.14017f }, { 1125.672f, 2851.84f, 92.14017f }, { 1121.057f, 2856.08f, 92.14017f },
+        { 1134.373f, 2858.654f, 92.14017f }, { 1126.556f, 2867.097f, 92.14017f }, { 1120.064f, 2863.003f, 92.14017f },
+        { 1131.856f, 2852.781f, 92.14017f }
+    },
+    {
+        { 1118.22f, 2875.427f, 92.14017f }, { 1113.274f, 2879.232f, 92.14017f }, { 1125.439f, 2887.632f, 92.14017f },
+        { 1118.766f, 2890.419f, 92.14017f }, { 1113.783f, 2886.404f, 92.14017f }, { 1123.7f, 2876.575f, 92.14017f },
+        { 1126.358f, 2881.005f, 92.14017f }
+    }
+};
+
+// 65493 - Shu (playing in the Pool of Reflection)
+struct npc_shu_playing : public ScriptedAI
+{
+    npc_shu_playing(Creature* creature) : ScriptedAI(creature), _stone(1) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _events.ScheduleEvent(EVENT_SHU_JUMP, 1s);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == EFFECT_MOTION_TYPE && id == EVENT_JUMP)
+            _events.ScheduleEvent(EVENT_SHU_FACE, 500ms);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_SHU_JUMP:
+                {
+                    uint8 stone = urand(0, 3);
+                    if (stone == _stone)
+                    {
+                        _events.ScheduleEvent(EVENT_SHU_SPOUT, 1500ms);
+                        break;
+                    }
+                    _stone = stone;
+                    DoCastSelf(ShuJumpSpells[_stone]);
+                    break;
+                }
+                case EVENT_SHU_FACE:
+                    me->SetFacingTo(ShuJumpFacing[_stone]);
+                    _events.ScheduleEvent(EVENT_SHU_SPOUT, 1500ms);
+                    break;
+                case EVENT_SHU_SPOUT:
+                    // 116810 Summon Water Spout targets spell_target_position rows that do not exist: summon directly instead
+                    me->SummonCreature(NPC_WATER_SPOUT_BUNNY, WaterSpoutPositions[_stone][urand(0, 6)], TEMPSUMMON_TIMED_DESPAWN, 10s);
+                    DoCastSelf(SPELL_WATER_SPOUT);
+                    _events.ScheduleEvent(EVENT_SHU_JUMP, 6s);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    EventMap _events;
+    uint8 _stone;
+};
+
+// 117033, 117034, 117035, 117036 - Trigger Jump to (Front/Back) (Right/Left)
+class spell_shu_jump_to_rock : public SpellScript
+{
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Position jumpPos;
+        switch (GetSpellInfo()->Id)
+        {
+            case SPELL_JUMP_FRONT_RIGHT: jumpPos = { 1111.13f, 2850.21f, 94.6873f }; break;
+            case SPELL_JUMP_FRONT_LEFT:  jumpPos = { 1100.83f, 2881.36f, 94.0386f }; break;
+            case SPELL_JUMP_BACK_RIGHT:  jumpPos = { 1127.26f, 2859.8f, 97.2817f };  break;
+            case SPELL_JUMP_BACK_LEFT:   jumpPos = { 1120.16f, 2882.66f, 96.345f };  break;
+            default:
+                return;
+        }
+
+        GetCaster()->GetMotionMaster()->MoveJump(jumpPos, 12.0f, 15.0f);
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_shu_jump_to_rock::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 60488 - Water Spout Bunny
+struct npc_water_spout_bunny : public ScriptedAI
+{
+    npc_water_spout_bunny(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustAppeared() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        DoCastSelf(SPELL_WATER_SPOUT_WARNING, true);
+
+        _scheduler.Schedule(5s, [this](TaskContext task)
+        {
+            DoCastSelf(SPELL_WATER_SPOUT_GEYSER, true);
+            DoCastSelf(SPELL_WATER_SPOUT_BURST, true);
+            me->RemoveAurasDueToSpell(SPELL_WATER_SPOUT_WARNING);
+
+            task.Schedule(3s, [this](TaskContext /*task*/)
+            {
+                me->DespawnOrUnsummon();
+            });
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    TaskScheduler _scheduler;
+};
+
+// 117054 - Water Spout Quest Credit
+class spell_water_spout_quest_credit : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_AYSA_CONGRATS_TIMER, SPELL_SUMMON_SPIRIT_OF_WATER });
+    }
+
+    void HandleAfterHit()
+    {
+        Player* player = GetHitPlayer();
+        if (!player || player->GetQuestStatus(QUEST_A_NEW_FRIEND) != QUEST_STATUS_COMPLETE)
+            return;
+
+        if (player->HasAura(SPELL_AYSA_CONGRATS_TIMER))
+            return;
+
+        player->CastSpell(player, SPELL_AYSA_CONGRATS_TIMER, TRIGGERED_FULL_MASK);
+        player->CastSpell(player, SPELL_SUMMON_SPIRIT_OF_WATER, TRIGGERED_FULL_MASK);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_water_spout_quest_credit::HandleAfterHit);
+    }
+};
+
+// Aysa Cloudsinger (54975) at the Pool of Reflection comments on the player through two timer auras
+template <uint8 TextGroup>
+class spell_aysa_congrats_aura : public AuraScript
+{
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        Creature* aysa = target->FindNearestCreature(NPC_AYSA_CLOUDSINGER_POOL, target->GetVisibilityRange(), true);
+        if (!aysa)
+            return;
+
+        WanderingIsleDoWithPair(target, aysa, [](WorldObject* player, WorldObject* creature)
+        {
+            if (CreatureAI* ai = creature->ToCreature()->AI())
+                ai->Talk(TextGroup, player);
+        });
+    }
+
+    void Register() override
+    {
+        OnEffectRemove += AuraEffectRemoveFn(spell_aysa_congrats_aura::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 104126 - Monkey Wisdom Text
+class spell_monkey_wisdom_text : public SpellScript
+{
+    static constexpr uint32 TEXT_MONKEY_WISDOM_FIRST = 54073;
+    static constexpr uint32 TEXT_MONKEY_WISDOM_LAST  = 54080;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        for (uint32 textId = TEXT_MONKEY_WISDOM_FIRST; textId <= TEXT_MONKEY_WISDOM_LAST; ++textId)
+            if (!sBroadcastTextStore.LookupEntry(textId))
+                return false;
+        return true;
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->IsPlayer();
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        if (Player* target = GetHitPlayer())
+            GetCaster()->Talk(urand(TEXT_MONKEY_WISDOM_FIRST, TEXT_MONKEY_WISDOM_LAST), CHAT_MSG_RAID_BOSS_WHISPER, 0.0f, target);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_monkey_wisdom_text::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// Quest 29780 - Do No Evil
+enum RukRukMisc
+{
+    SPELL_AIM                       = 125609,
+    SPELL_OOKSPLOSIONS              = 125699,
+    SPELL_OOKSPLOSIONS_TRIGGERED    = 125885,
+    SPELL_RUK_RUK_ROCKET            = 125612,
+    SPELL_ROCKET_EXPLOSION          = 125619,
+
+    EVENT_RUK_RUK_AIM               = 1,
+    EVENT_RUK_RUK_OOKSPLOSIONS      = 2,
+
+    POINT_ROCKET_TARGET             = 1
+};
+
+// 55634 - Ruk-Ruk
+struct npc_ruk_ruk : public ScriptedAI
+{
+    npc_ruk_ruk(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_RUK_RUK_AIM, 10s);
+        _events.ScheduleEvent(EVENT_RUK_RUK_OOKSPLOSIONS, 30s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_RUK_RUK_AIM:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
+                    {
+                        // the rocket is summoned in front of Ruk-Ruk and flies straight ahead
+                        me->SetFacingToObject(target);
+                        DoCast(target, SPELL_AIM);
+                    }
+                    _events.Repeat(15s, 25s);
+                    break;
+                case EVENT_RUK_RUK_OOKSPLOSIONS:
+                    DoCastSelf(SPELL_OOKSPLOSIONS);
+                    _events.Repeat(25s, 35s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+    }
+
+private:
+    EventMap _events;
+};
+
+// 64322 - Ruk-Ruk's Rocket
+struct npc_ruk_ruk_rocket : public ScriptedAI
+{
+    npc_ruk_ruk_rocket(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        me->SetReactState(REACT_PASSIVE);
+
+        float x = me->GetPositionX() + 30.0f * std::cos(me->GetOrientation());
+        float y = me->GetPositionY() + 30.0f * std::sin(me->GetOrientation());
+        float z = me->GetPositionZ();
+        me->UpdateGroundPositionZ(x, y, z);
+        _target.Relocate(x, y, z);
+
+        _scheduler.Schedule(500ms, [this](TaskContext /*task*/)
+        {
+            me->GetMotionMaster()->MovePoint(POINT_ROCKET_TARGET, _target);
+        });
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE || id != POINT_ROCKET_TARGET)
+            return;
+
+        DoCastSelf(SPELL_RUK_RUK_ROCKET, true);
+        DoCastSelf(SPELL_ROCKET_EXPLOSION, true);
+        me->DespawnOrUnsummon(1s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    TaskScheduler _scheduler;
+    Position _target;
+};
+
+// 125699 - Ooksplosions
+class spell_ruk_ruk_ooksplosions : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_OOKSPLOSIONS_TRIGGERED });
+    }
+
+    void HandleEffectPeriodic(AuraEffect const* /*aurEff*/)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        Position dest = caster->GetRandomNearPosition(3.0f);
+        caster->CastSpell(dest, SPELL_OOKSPLOSIONS_TRIGGERED, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_ruk_ruk_ooksplosions::HandleEffectPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// Quest 29798 - An Ancient Evil
+enum VordrakaMisc
+{
+    SPELL_TEMPERED_FURY             = 117275,
+    SPELL_COMBAT_ROLL               = 117312,
+    SPELL_DEEP_SEA_SMASH            = 117287,
+    SPELL_DEEP_SEA_RUPTURE          = 117456,
+    SPELL_DEATH_INVIS               = 117555,
+    SPELL_SEE_DEATH_INVIS           = 117491,
+
+    NPC_AYSA_CLOUDSINGER_VORDRAKA   = 56416,
+    NPC_VORDRAKA                    = 56009,
+    NPC_DEEPSCALE_AGGRESSOR         = 60685,
+
+    QUEST_AN_ANCIENT_EVIL           = 29798,
+
+    SAY_AYSA_INTRO                  = 0,
+    SAY_AYSA_SMASH                  = 1,
+    SAY_AYSA_REINFORCEMENTS         = 2,
+    SAY_AYSA_VORDRAKA_DEATH         = 4,
+
+    ACTION_AYSA_INTRO               = 1,
+    ACTION_AYSA_SMASH               = 2,
+    ACTION_AYSA_REINFORCEMENTS      = 3,
+    ACTION_AYSA_VORDRAKA_DEATH      = 4,
+
+    EVENT_AYSA_TEMPERED_FURY        = 1,
+    EVENT_AYSA_COMBAT_ROLL          = 2,
+
+    EVENT_VORDRAKA_SMASH            = 1,
+    EVENT_VORDRAKA_RUPTURE          = 2
+};
+
+std::array<Position, 15> const DeepscaleAggressorPositions =
+{ {
+    { 313.9983f, 3973.418f, 86.55342f }, { 249.4063f, 3972.389f, 75.72471f }, { 316.1406f, 3979.06f, 85.13287f },
+    { 252.6632f, 4008.125f, 78.23856f }, { 266.5712f, 4014.581f, 79.36336f }, { 269.8854f, 4017.54f, 79.76926f },
+    { 271.9392f, 4018.929f, 79.99733f }, { 309.474f, 3964.438f, 87.50405f }, { 247.1337f, 3968.642f, 75.44573f },
+    { 292.3837f, 3925.203f, 87.69834f }, { 254.1892f, 3982.678f, 71.8816f }, { 276.5608f, 4034.241f, 75.90926f },
+    { 287.4236f, 3935.447f, 85.55875f }, { 256.0226f, 3963.012f, 74.87388f }, { 301.6267f, 3923.195f, 87.80573f }
+} };
+
+// 56416 - Aysa Cloudsinger (Wreck of the Skyseeker)
+struct npc_aysa_vordraka_fight : public ScriptedAI
+{
+    npc_aysa_vordraka_fight(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustAppeared() override
+    {
+        me->SetReactState(REACT_DEFENSIVE);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (!who->IsPlayer() || me->IsInCombat())
+            return;
+
+        if (Creature* vordraka = me->FindNearestCreature(NPC_VORDRAKA, me->GetVisibilityRange(), true))
+            AttackStart(vordraka);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_AYSA_TEMPERED_FURY, 2s, 4s);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
+    {
+        // Aysa holds the line for the player and never drops below 85%
+        if (me->HealthBelowPctDamaged(85, damage))
+            damage = 0;
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id != SPELL_DEEP_SEA_SMASH)
+            return;
+
+        _events.CancelEvent(EVENT_AYSA_TEMPERED_FURY);
+        _events.ScheduleEvent(EVENT_AYSA_COMBAT_ROLL, 1s);
+    }
+
+    void DoAction(int32 action) override
+    {
+        switch (action)
+        {
+            case ACTION_AYSA_INTRO:
+                Talk(SAY_AYSA_INTRO);
+                break;
+            case ACTION_AYSA_SMASH:
+                Talk(SAY_AYSA_SMASH);
+                break;
+            case ACTION_AYSA_REINFORCEMENTS:
+                Talk(SAY_AYSA_REINFORCEMENTS);
+                break;
+            case ACTION_AYSA_VORDRAKA_DEATH:
+                Talk(SAY_AYSA_VORDRAKA_DEATH);
+                _events.Reset();
+                EnterEvadeMode(EvadeReason::Other);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_AYSA_TEMPERED_FURY:
+                    DoCastVictim(SPELL_TEMPERED_FURY);
+                    _events.Repeat(2s, 4s);
+                    break;
+                case EVENT_AYSA_COMBAT_ROLL:
+                    DoCastVictim(SPELL_COMBAT_ROLL);
+                    _events.ScheduleEvent(EVENT_AYSA_TEMPERED_FURY, 5s, 7s);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    EventMap _events;
+};
+
+// 117275 - Tempered Fury
+class spell_tempered_fury : public SpellScript
+{
+    void HandleJumpDest(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+        if (WorldLocation const* dest = GetHitDest())
+            GetCaster()->GetMotionMaster()->MoveJump(*dest, 20.0f, 0.0f);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunch += SpellEffectFn(spell_tempered_fury::HandleJumpDest, EFFECT_0, SPELL_EFFECT_JUMP_DEST);
+    }
+};
+
+// 56009 - Vordraka, the Deep Sea Nightmare
+struct npc_vordraka : public ScriptedAI
+{
+    npc_vordraka(Creature* creature) : ScriptedAI(creature), _playerParticipating(false), _smashCount(0), _aggressorWaves(0) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _playerParticipating = false;
+        _smashCount = 0;
+        _aggressorWaves = 0;
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_VORDRAKA_SMASH, 8s);
+        _events.ScheduleEvent(EVENT_VORDRAKA_RUPTURE, 12s, 16s);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
+    {
+        if (!attacker)
+            return;
+
+        // Aysa only keeps him busy: the kill is the player's
+        if (attacker->GetEntry() == NPC_AYSA_CLOUDSINGER_VORDRAKA)
+        {
+            damage = me->HealthBelowPctDamaged(85, damage) ? 0 : std::min<uint32>(damage, 2);
+            return;
+        }
+
+        if (!_playerParticipating && attacker->GetCharmerOrOwnerPlayerOrPlayerItself())
+        {
+            _playerParticipating = true;
+            me->SetReactState(REACT_AGGRESSIVE);
+            DoActionOnAysa(ACTION_AYSA_INTRO);
+        }
+
+        if (damage >= me->GetHealth())
+            CreditParticipants();
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+        DoActionOnAysa(ACTION_AYSA_VORDRAKA_DEATH);
+
+        std::list<Player*> players;
+        me->GetPlayerListInGrid(players, me->GetVisibilityRange());
+        for (Player* player : players)
+            WanderingIsleDoWithPair(me, player, [](WorldObject* /*vordraka*/, WorldObject* target)
+            {
+                target->ToPlayer()->CastSpell(target, SPELL_SEE_DEATH_INVIS, true);
+            });
+
+        DoCastSelf(SPELL_DEATH_INVIS, true);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+
+        Unit* victim = me->GetVictim();
+        if (!victim)
+            return;
+
+        WanderingIsleDoWithPair(summon, victim, [](WorldObject* aggressor, WorldObject* target)
+        {
+            if (CreatureAI* ai = aggressor->ToCreature()->AI())
+                ai->AttackStart(target->ToUnit());
+        });
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if ((_aggressorWaves == 0 && HealthBelowPct(60)) || (_aggressorWaves == 1 && HealthBelowPct(30)))
+        {
+            if (_aggressorWaves == 0)
+                DoActionOnAysa(ACTION_AYSA_REINFORCEMENTS);
+            ++_aggressorWaves;
+            // 117400 Summon Deep Sea Aggressor targets spell_target_position rows that do not exist: summon directly instead
+            for (uint8 i = 0; i < 2; ++i)
+                me->SummonCreature(NPC_DEEPSCALE_AGGRESSOR, Trinity::Containers::SelectRandomContainerElement(DeepscaleAggressorPositions),
+                    TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10s);
+        }
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_VORDRAKA_SMASH:
+                    DoCastVictim(SPELL_DEEP_SEA_SMASH);
+                    // Aysa warns about the second smash once a player joined the fight
+                    if (_playerParticipating && ++_smashCount == 2)
+                        DoActionOnAysa(ACTION_AYSA_SMASH);
+                    _events.Repeat(12s);
+                    break;
+                case EVENT_VORDRAKA_RUPTURE:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 1))
+                        DoCast(target, SPELL_DEEP_SEA_RUPTURE);
+                    else
+                        DoCastVictim(SPELL_DEEP_SEA_RUPTURE);
+                    _events.Repeat(12s, 16s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+    }
+
+private:
+    void DoActionOnAysa(int32 action)
+    {
+        Creature* aysa = me->FindNearestCreature(NPC_AYSA_CLOUDSINGER_VORDRAKA, me->GetVisibilityRange(), true);
+        if (!aysa)
+            return;
+
+        WanderingIsleDoWithPair(me, aysa, [action](WorldObject* /*vordraka*/, WorldObject* target)
+        {
+            if (CreatureAI* ai = target->ToCreature()->AI())
+                ai->DoAction(action);
+        });
+    }
+
+    // every player on the threat list gets the kill, not only the tapping group
+    void CreditParticipants()
+    {
+        for (ThreatReference const* ref : me->GetThreatManager().GetUnsortedThreatList())
+        {
+            Player* player = ref->GetVictim()->ToPlayer();
+            if (!player || player->GetQuestStatus(QUEST_AN_ANCIENT_EVIL) != QUEST_STATUS_INCOMPLETE)
+                continue;
+
+            WanderingIsleDoWithPair(me, player, [](WorldObject* /*vordraka*/, WorldObject* target)
+            {
+                target->ToPlayer()->KilledMonsterCredit(NPC_VORDRAKA);
+            });
+        }
+    }
+
+    EventMap _events;
+    SummonList _summons{ me };
+    bool _playerParticipating;
+    uint8 _smashCount;
+    uint8 _aggressorWaves;
+};
+
+// Quest 29799 - The Healing of Shen-zin Su
+enum HealingOfShenZinSu
+{
+    SPELL_HEAL_SHEN_ZIN_SU_CREDIT   = 108898
+};
+
+// 117783 - The Healing of Shen-zin Su
+class spell_healing_of_shen_zin_su : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HEAL_SHEN_ZIN_SU_CREDIT });
+    }
+
+    void HandleEffectPeriodic(AuraEffect const* /*aurEff*/)
+    {
+        Unit* target = GetTarget();
+        target->ModifyPower(POWER_ALTERNATE_POWER, 700);
+
+        if (target->GetPowerPct(POWER_ALTERNATE_POWER) < 100.0f)
+            return;
+
+        target->CastSpell(target, SPELL_HEAL_SHEN_ZIN_SU_CREDIT, true);
+        Remove();
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_healing_of_shen_zin_su::HandleEffectPeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
 void AddSC_zone_the_wandering_isle()
 {
     RegisterCreatureAI(npc_tushui_huojin_trainee);
@@ -1245,13 +2400,35 @@ void AddSC_zone_the_wandering_isle()
     RegisterCreatureAI(npc_aysa_cloudsinger_summon);
     RegisterCreatureAI(npc_aysa_cloudsinger_cave_of_meditation);
     RegisterCreatureAI(npc_master_li_fei_summon);
+    RegisterCreatureAI(npc_balance_pole);
+    RegisterCreatureAI(npc_tushui_monk_on_pole);
+    RegisterCreatureAI(npc_shu_playing);
+    RegisterCreatureAI(npc_water_spout_bunny);
+    RegisterCreatureAI(npc_ruk_ruk);
+    RegisterCreatureAI(npc_ruk_ruk_rocket);
+    RegisterCreatureAI(npc_aysa_vordraka_fight);
+    RegisterCreatureAI(npc_vordraka);
 
     RegisterSpellScript(spell_force_summoner_to_ride_vehicle);
     RegisterSpellScript(spell_ride_drake);
     RegisterSpellScript(spell_meditation_timer_bar);
     RegisterSpellScript(spell_flame_spout);
+    RegisterSpellScript(spell_rock_jump_a);
+    RegisterSpellScript(spell_shu_jump_to_rock);
+    RegisterSpellScript(spell_water_spout_quest_credit);
+    RegisterSpellScriptWithArgs(spell_aysa_congrats_aura<SAY_AYSA_LOOKED_FUN>, "spell_aysa_congrats_timer");
+    RegisterSpellScriptWithArgs(spell_aysa_congrats_aura<SAY_AYSA_NEW_FRIEND>, "spell_aysa_congrats_trigger_aura");
+    RegisterSpellScript(spell_monkey_wisdom_text);
+    RegisterSpellScript(spell_ruk_ruk_ooksplosions);
+    RegisterSpellScript(spell_tempered_fury);
+    RegisterSpellScript(spell_healing_of_shen_zin_su);
 
     new at_min_dimwind_captured();
     new at_cave_of_meditation();
     new at_inside_of_cave_of_meditation();
+    new at_singing_pools_transform();
+    new at_singing_pools_training_bell();
+    new quest_the_way_of_the_tushui();
+    new quest_only_the_worthy_shall_pass();
+    new quest_the_passion_of_shen_zin_su();
 }
