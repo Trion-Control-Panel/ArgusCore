@@ -62,6 +62,10 @@ void AddSC_boss_echo_of_tyrande();
 void AddSC_boss_murozond();
 // CoT Hour of Twilight
 void AddSC_instance_hour_of_twilight();
+void AddSC_hour_of_twilight();
+void AddSC_boss_arcurion();
+void AddSC_boss_asira_dawnslayer();
+void AddSC_boss_archbishop_benedictus();
 // CoT Well of Eternity
 void AddSC_instance_well_of_eternity();
 void AddSC_well_of_eternity();
@@ -229,6 +233,10 @@ void AddKalimdorScripts()
     AddSC_boss_murozond();
     // CoT Hour of Twilight
     AddSC_instance_hour_of_twilight();
+    AddSC_hour_of_twilight();
+    AddSC_boss_arcurion();
+    AddSC_boss_asira_dawnslayer();
+    AddSC_boss_archbishop_benedictus();
     // CoT Well of Eternity
     AddSC_instance_well_of_eternity();
     AddSC_well_of_eternity();

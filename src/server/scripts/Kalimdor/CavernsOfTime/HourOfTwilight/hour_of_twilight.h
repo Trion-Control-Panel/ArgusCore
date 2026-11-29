@@ -25,20 +25,81 @@ constexpr char const* HoTScriptName = "instance_hour_of_twilight";
 
 constexpr uint32 const EncounterCount = 3;
 
-enum TotFWDataTypes
+enum HoTDataTypes
 {
     // Encounters
     BOSS_ARCURION               = 0,
     BOSS_ASIRA_DAWNSLAYER       = 1,
-    BOSS_ARCHBISHOP_BENEDICTUS  = 2
+    BOSS_ARCHBISHOP_BENEDICTUS  = 2,
+
+    // Thrall travels with the group: one spawn per part of the dungeon
+    DATA_THRALL_ENTRANCE,
+    DATA_THRALL_ARCURION,
+    DATA_THRALL_ASIRA,
+    DATA_THRALL_CORRIDOR,
+    DATA_THRALL_BENEDICTUS,
+    DATA_HOLY_SHIELD
+};
+
+enum HoTCreatureIds
+{
+    // Bosses
+    NPC_ARCURION                    = 54590,
+    NPC_ASIRA_DAWNSLAYER            = 54968,
+    NPC_ARCHBISHOP_BENEDICTUS       = 54938,
+
+    // Thrall
+    NPC_THRALL_ENTRANCE             = 54548,
+    NPC_THRALL_ARCURION             = 55779,
+    NPC_THRALL_ASIRA                = 54972,
+    NPC_THRALL_CORRIDOR             = 54634,
+    NPC_THRALL_BENEDICTUS           = 54971,
+
+    // Arcurion
+    NPC_FROZEN_SERVITOR_ARCURION    = 54600,
+    NPC_ICY_TOMB                    = 54995,
+
+    // Asira Dawnslayer
+    NPC_RISING_FIRE_TOTEM           = 55474,
+
+    // Archbishop Benedictus
+    NPC_HOLY_SHIELD                 = 54955,
+    NPC_PURIFYING_LIGHT             = 55377,
+    NPC_PURIFYING_BLAST             = 55427,
+    NPC_CORRUPTING_TWILIGHT         = 55467,
+    NPC_TWILIGHT_BLAST              = 55468,
+    NPC_WAVE_OF_VIRTUE              = 55441,
+    NPC_WAVE_OF_TWILIGHT            = 55469,
+    NPC_WATER_SHELL                 = 55447
+};
+
+enum HoTGameObjectIds
+{
+    GO_ICEWALL_ENTRANCE             = 210049,   // closes Arcurion's valley during the encounter
+    GO_ICEWALL_EXIT                 = 210048    // opens once Arcurion is defeated
+};
+
+enum HoTSharedActions
+{
+    // Bosses -> Thrall
+    ACTION_THRALL_ENCOUNTER_START   = 1,
+    ACTION_THRALL_ENCOUNTER_RESET,
+    ACTION_THRALL_ENCOUNTER_DONE,
+    ACTION_THRALL_ARCURION_TORRENT,
+    ACTION_THRALL_WAVE_OF_VIRTUE,
+    ACTION_THRALL_TWILIGHT_EPIPHANY,
+    // Instance -> Thrall
+    ACTION_THRALL_REFRESH,
+    // Thrall -> bosses
+    ACTION_BOSS_REVEAL
 };
 
 template <class AI, class T>
-inline AI* GetGetHourOfTwilightAI(T* obj)
+inline AI* GetHourOfTwilightAI(T* obj)
 {
     return GetInstanceAI<AI>(obj, HoTScriptName);
 }
 
-#define RegisterHourOfTwilightAI(ai_name) RegisterCreatureAIWithFactory(ai_name, GetGetHourOfTwilightAI)
+#define RegisterHourOfTwilightAI(ai_name) RegisterCreatureAIWithFactory(ai_name, GetHourOfTwilightAI)
 
 #endif // _Hour_of_Twilight_h__
