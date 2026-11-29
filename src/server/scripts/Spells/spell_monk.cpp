@@ -2697,7 +2697,8 @@ class spell_monk_whirling_dragon_punch_aura : public AuraScript
 
 // 152175 - Whirling Dragon Punch
 // The spell data requires the caster aura 196742, which spell_monk_whirling_dragon_punch_enabler grants; that
-// aura can outlast the real window (see there), so the cooldowns are checked again here.
+// aura can outlast the real window when a cooldown is reduced after it was applied, so the cooldowns are
+// checked again here.
 class spell_monk_whirling_dragon_punch : public SpellScript
 {
     SpellCastResult CheckCast()
@@ -2717,9 +2718,8 @@ class spell_monk_whirling_dragon_punch : public SpellScript
 // 113656 - Fists of Fury, 107428 - Rising Sun Kick
 // Grants 196742, the aura that makes Whirling Dragon Punch castable, once both spells are on cooldown, for
 // as long as both stay there. Nothing in the client data triggers 196742, and there is no cooldown hook to
-// drive it from, so it is applied when either spell is cast. Rising Sun Kick's remaining recharge cannot be
-// read, only its full recovery time: when Fists of Fury is the later cast the aura may run a little long,
-// which the cast check on 152175 covers.
+// drive it from, so it is applied when either spell is cast and lasts until the first of the two is ready
+// again. A cooldown that is shortened afterwards is not followed, which the cast check on 152175 covers.
 class spell_monk_whirling_dragon_punch_enabler : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2747,7 +2747,8 @@ class spell_monk_whirling_dragon_punch_enabler : public SpellScript
 
         SpellHistory* history = caster->GetSpellHistory();
         int32 window = int32(history->GetRemainingCooldown(sSpellMgr->AssertSpellInfo(SPELL_MONK_FISTS_OF_FURY, DIFFICULTY_NONE)).count());
-        window = std::min(window, history->GetChargeRecoveryTime(sSpellMgr->AssertSpellInfo(SPELL_MONK_RISING_SUN_KICK, DIFFICULTY_NONE)->ChargeCategoryId));
+        uint32 risingSunKickCategory = sSpellMgr->AssertSpellInfo(SPELL_MONK_RISING_SUN_KICK, DIFFICULTY_NONE)->ChargeCategoryId;
+        window = std::min(window, int32(history->GetRemainingChargeRecoveryTime(risingSunKickCategory).count()));
         if (window <= 0)
             return;
 

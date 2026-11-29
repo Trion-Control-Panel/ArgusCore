@@ -191,6 +191,8 @@ public:
     bool HasCharge(uint32 chargeCategoryId) const;
     int32 GetMaxCharges(uint32 chargeCategoryId) const;
     int32 GetChargeRecoveryTime(uint32 chargeCategoryId) const;
+    // Time until the charge that is recharging right now comes back, zero when none is recharging
+    Duration GetRemainingChargeRecoveryTime(uint32 chargeCategoryId) const;
 
     // Global cooldown
     bool HasGlobalCooldown(SpellInfo const* spellInfo) const;
