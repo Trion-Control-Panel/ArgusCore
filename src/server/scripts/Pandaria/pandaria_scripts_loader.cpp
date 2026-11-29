@@ -23,6 +23,13 @@ void AddSC_instance_mogu_shan_palace();
 void AddSC_boss_trial_of_the_king();
 void AddSC_boss_gekkan();
 void AddSC_boss_xin_the_weaponmaster();
+// Gate of the Setting Sun
+void AddSC_instance_gate_setting_sun();
+void AddSC_boss_saboteur_kiptilak();
+void AddSC_boss_striker_gadok();
+void AddSC_boss_commander_rimok();
+void AddSC_boss_raigonn();
+void AddSC_gate_setting_sun();
 // Temple of the Jade Serpent
 void AddSC_instance_temple_of_jade_serpent();
 void AddSC_boss_wise_mari();
@@ -54,6 +61,13 @@ void AddPandariaScripts()
     AddSC_boss_trial_of_the_king();
     AddSC_boss_gekkan();
     AddSC_boss_xin_the_weaponmaster();
+    // Gate of the Setting Sun
+    AddSC_instance_gate_setting_sun();
+    AddSC_boss_saboteur_kiptilak();
+    AddSC_boss_striker_gadok();
+    AddSC_boss_commander_rimok();
+    AddSC_boss_raigonn();
+    AddSC_gate_setting_sun();
     // Temple of the Jade Serpent
     AddSC_instance_temple_of_jade_serpent();
     AddSC_boss_wise_mari();
