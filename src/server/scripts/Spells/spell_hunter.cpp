@@ -26,6 +26,8 @@
 #include "AreaTriggerAI.h"
 #include "CellImpl.h"
 #include "CreatureAI.h"
+#include "DB2Stores.h"
+#include "DynamicObject.h"
 #include "GridNotifiersImpl.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -40,35 +42,52 @@
 
 enum HunterSpells
 {
-    SPELL_HUNTER_A_MURDER_OF_CROWS_DAMAGE           = 131900,
-    SPELL_HUNTER_A_MURDER_OF_CROWS_VISUAL_1         = 131637,
-    SPELL_HUNTER_A_MURDER_OF_CROWS_VISUAL_2         = 131951,
-    SPELL_HUNTER_A_MURDER_OF_CROWS_VISUAL_3         = 131952,
     SPELL_HUNTER_AIMED_SHOT                         = 19434,
     SPELL_HUNTER_ANIMAL_INSTINCTS                   = 204315,
     SPELL_HUNTER_ANIMAL_INSTINCTS_REDUCTION         = 232646,
     SPELL_HUNTER_ARCANE_SHOT                        = 185358,
     SPELL_HUNTER_ARCANE_SHOT_FOCUS                  = 187675,
     SPELL_HUNTER_ASPECT_CHEETAH_SLOW                = 186258,
+    SPELL_HUNTER_ASPECT_OF_THE_BEAST                = 191384,
+    SPELL_HUNTER_ASPECT_OF_THE_CHEETAH              = 186257,
     SPELL_HUNTER_ASPECT_OF_THE_EAGLE                = 186289,
+    SPELL_HUNTER_ASPECT_OF_THE_TURTLE               = 186265,
     SPELL_HUNTER_ASPECT_OF_THE_TURTLE_PACIFY_AURA   = 205769,
     SPELL_HUNTER_AUTO_SHOT                          = 75,
+    SPELL_HUNTER_A_MURDER_OF_CROWS_DAMAGE           = 131900,
+    SPELL_HUNTER_A_MURDER_OF_CROWS_VISUAL_1         = 131637,
+    SPELL_HUNTER_A_MURDER_OF_CROWS_VISUAL_2         = 131951,
+    SPELL_HUNTER_A_MURDER_OF_CROWS_VISUAL_3         = 131952,
     SPELL_HUNTER_BASIC_ATTACK_COST_MODIFIER         = 62762,
     SPELL_HUNTER_BEAST_CLEAVE_AURA                  = 115939,
     SPELL_HUNTER_BEAST_CLEAVE_DAMAGE                = 118459,
     SPELL_HUNTER_BEAST_CLEAVE_PROC                  = 118455,
+    SPELL_HUNTER_BESTIAL_CUNNING                    = 191397,
+    SPELL_HUNTER_BESTIAL_FEROCITY                   = 191413,
+    SPELL_HUNTER_BESTIAL_TENACITY                   = 191414,
     SPELL_HUNTER_BESTIAL_WRATH                      = 19574,
     SPELL_HUNTER_BESTIAL_WRATH_R2                   = 231548,
+    SPELL_HUNTER_BIG_GAME_HUNTER                    = 204308,
     SPELL_HUNTER_BINDING_SHOT                       = 109248,
     SPELL_HUNTER_BINDING_SHOT_AURA                  = 117405,
     SPELL_HUNTER_BINDING_SHOT_STUN                  = 117526,
+    SPELL_HUNTER_BIRD_OF_PREY                       = 224764,
+    SPELL_HUNTER_BIRD_OF_PREY_HEAL                  = 224765,
     SPELL_HUNTER_BLACK_ARROW                        = 194599,
+    SPELL_HUNTER_BLINK_STRIKES                      = 130392,
+    SPELL_HUNTER_BLINK_STRIKE_TELEPORT              = 130393,
     SPELL_HUNTER_BURSTING_SHOT_DISORIENT            = 224729,
     SPELL_HUNTER_CALTROPS_AURA                      = 194279,
     SPELL_HUNTER_CAMOUFLAGE                         = 199483,
+    SPELL_HUNTER_CAREFUL_AIM                        = 53238,
+    SPELL_HUNTER_CAREFUL_AIM_BLEED                  = 63468,
     SPELL_HUNTER_CHIMAERA_SHOT_HEAD_1               = 171454,
     SPELL_HUNTER_CHIMAERA_SHOT_HEAD_2               = 171457,
     SPELL_HUNTER_COBRA_SHOT                         = 193455,
+    SPELL_HUNTER_CONCUSSIVE_SHOT                    = 5116,
+    SPELL_HUNTER_CRITICAL_FOCUS                     = 191328,
+    SPELL_HUNTER_CRITICAL_FOCUS_ENERGIZE            = 215107,
+    SPELL_HUNTER_DIAMOND_ICE                        = 203340,
     SPELL_HUNTER_DIRE_BEAST_DREAD_WASTES            = 126216,
     SPELL_HUNTER_DIRE_BEAST_DUNGEONS                = 132764,
     SPELL_HUNTER_DIRE_BEAST_EASTERN_KINGDOMS        = 122804,
@@ -87,58 +106,107 @@ enum HunterSpells
     SPELL_HUNTER_DIRE_FRENZY_DAMAGE                 = 217207,
     SPELL_HUNTER_DIRE_FRENZY_FOCUS                  = 246152,
     SPELL_HUNTER_DISENGAGE                          = 781,
+    SPELL_HUNTER_DRAGONSFIRE_CONFLAGRATION          = 194859,
     SPELL_HUNTER_EXHILARATION                       = 109304,
     SPELL_HUNTER_EXHILARATION_PET                   = 128594,
     SPELL_HUNTER_EXHILARATION_R2                    = 231546,
+    SPELL_HUNTER_EXPERT_TRAPPER                     = 199543,
+    SPELL_HUNTER_EXPLOSIVE_SHOT                     = 212431,
     SPELL_HUNTER_EXPLOSIVE_SHOT_DAMAGE              = 212680,
     SPELL_HUNTER_EXPLOSIVE_TRAP_DAMAGE              = 13812,
+    SPELL_HUNTER_FEIGN_DEATH                        = 5384,
     SPELL_HUNTER_FLANKING_STRIKE                    = 202800,
     SPELL_HUNTER_FLANKING_STRIKE_PROC               = 204740,
     SPELL_HUNTER_FLANKING_STRIKE_PROC_UP            = 206933,
+    SPELL_HUNTER_FLANKING_STRIKE_R2                 = 237327,
+    SPELL_HUNTER_FLARE_EFFECT                       = 109772,
     SPELL_HUNTER_FREEZING_TRAP_AREATRIGGER          = 187651,
+    SPELL_HUNTER_FREEZING_TRAP_DIAMOND_ICE          = 203337,
     SPELL_HUNTER_FREEZING_TRAP_STUN                 = 3355,
+    SPELL_HUNTER_FROZEN_WAKE                        = 201142,
+    SPELL_HUNTER_FURIOUS_SWIPES                     = 197047,
     SPELL_HUNTER_HARPOON                            = 190925,
     SPELL_HUNTER_HARPOON_ROOT                       = 190927,
+    SPELL_HUNTER_HELLCARVER                         = 203673,
     SPELL_HUNTER_HIGH_EXPLOSIVE_TRAP                = 236775,
     SPELL_HUNTER_HIGH_EXPLOSIVE_TRAP_DAMAGE         = 236777,
+    SPELL_HUNTER_HUNTERS_ADVANTAGE                  = 197178,
+    SPELL_HUNTER_HUNTERS_ADVANTAGE_BUFF             = 211138,
+    SPELL_HUNTER_HUNTERS_BOUNTY                     = 203749,
     SPELL_HUNTER_HUNTERS_MARK                       = 185987,
     SPELL_HUNTER_HUNTERS_MARK_AURA                  = 185365,
     SPELL_HUNTER_HUNTERS_MARK_AURA_2                = 185743,
     SPELL_HUNTER_INSANITY                           = 95809,
     SPELL_HUNTER_INTIMIDATION                       = 19577,
     SPELL_HUNTER_INTIMIDATION_STUN                  = 24394,
+    SPELL_HUNTER_JAWS_OF_THUNDER                    = 197162,
+    SPELL_HUNTER_JAWS_OF_THUNDER_DAMAGE             = 197163,
     SPELL_HUNTER_KILL_COMMAND                       = 34026,
     SPELL_HUNTER_KILL_COMMAND_CHARGE                = 118171,
     SPELL_HUNTER_KILL_COMMAND_TRIGGER               = 83381,
     SPELL_HUNTER_LACERATE                           = 185855,
     SPELL_HUNTER_LONE_WOLF                          = 155228,
+    SPELL_HUNTER_MARKED_FOR_DEATH                   = 190529,
     SPELL_HUNTER_MARKED_SHOT                        = 185901,
     SPELL_HUNTER_MARKED_SHOT_DAMAGE                 = 212621,
     SPELL_HUNTER_MARKING_TARGETS                    = 223138,
+    SPELL_HUNTER_MARK_OF_THE_WINDRUNNER             = 204219,
     SPELL_HUNTER_MASTERS_CALL_TRIGGERED             = 62305,
+    SPELL_HUNTER_MASTERY_HUNTING_COMPANION          = 191334,
+    SPELL_HUNTER_MIMIRONS_SHELL                     = 197160,
+    SPELL_HUNTER_MIMIRONS_SHELL_HEAL                = 197161,
     SPELL_HUNTER_MISDIRECTION                       = 34477,
     SPELL_HUNTER_MISDIRECTION_PROC                  = 35079,
     SPELL_HUNTER_MONGOOSE_BITE                      = 190928,
     SPELL_HUNTER_MONGOOSE_FURY                      = 190931,
-    SPELL_HUNTER_MULTI_SHOT_FOCUS                   = 213363,
     SPELL_HUNTER_MULTISHOT                          = 2643,
-    SPELL_HUNTER_PET_HEART_OF_THE_PHOENIX_TRIGGERED = 54114,
+    SPELL_HUNTER_MULTI_SHOT_FOCUS                   = 213363,
     SPELL_HUNTER_PET_HEART_OF_THE_PHOENIX_DEBUFF    = 55711,
+    SPELL_HUNTER_PET_HEART_OF_THE_PHOENIX_TRIGGERED = 54114,
     SPELL_HUNTER_POSTHASTE_INCREASE_SPEED           = 118922,
     SPELL_HUNTER_POSTHASTE_TALENT                   = 109215,
+    SPELL_HUNTER_RANGERS_FINESSE                    = 248443,
     SPELL_HUNTER_RANGERS_NET_INCREASE_SPEED         = 206755,
     SPELL_HUNTER_RAPTOR_STRIKE                      = 186270,
     SPELL_HUNTER_SENTINEL                           = 206817,
     SPELL_HUNTER_SERPENT_STING                      = 87935,
     SPELL_HUNTER_SERPENT_STING_DAMAGE               = 118253,
+    SPELL_HUNTER_SIDEWINDERS                        = 214579,
     SPELL_HUNTER_SPIKED_COLLAR                      = 53184,
+    SPELL_HUNTER_SPIRIT_BOND                        = 197199,
+    SPELL_HUNTER_SPIRIT_BOND_HEAL                   = 197205,
+    SPELL_HUNTER_STEADY_FOCUS                       = 193533,
+    SPELL_HUNTER_STEADY_FOCUS_BUFF                  = 193534,
+    SPELL_HUNTER_STEEL_TRAP_AREATRIGGER             = 162496,
+    SPELL_HUNTER_STEEL_TRAP_BLEED                   = 162487,
+    SPELL_HUNTER_STEEL_TRAP_EXPERT                  = 201199,
+    SPELL_HUNTER_STEEL_TRAP_ROOT                    = 162480,
     SPELL_HUNTER_STICKY_BOMB_PROC                   = 191244,
+    SPELL_HUNTER_STICKY_TAR                         = 203264,
+    SPELL_HUNTER_STICKY_TAR_DEBUFF                  = 203268,
+    SPELL_HUNTER_STICKY_TAR_TIMER                   = 203266,
+    SPELL_HUNTER_STOMP                              = 199530,
+    SPELL_HUNTER_STOMP_DAMAGE                       = 201754,
+    SPELL_HUNTER_SUPER_STICKY_TAR_WAYLAY            = 236699,
+    SPELL_HUNTER_SURVIVAL_OF_THE_FITTEST            = 190514,
+    SPELL_HUNTER_SURVIVAL_OF_THE_FITTEST_BUFF       = 190515,
     SPELL_HUNTER_T9_4P_GREATNESS                    = 68130,
     SPELL_HUNTER_TAR_TRAP                           = 187699,
     SPELL_HUNTER_TAR_TRAP_AREATRIGGER               = 187700,
     SPELL_HUNTER_TAR_TRAP_SLOW                      = 135299,
+    SPELL_HUNTER_TERMS_OF_ENGAGEMENT                = 203754,
     SPELL_HUNTER_THROWING_AXES_DAMAGE               = 200167,
+    SPELL_HUNTER_TITANS_THUNDER_AURA                = 207094,
+    SPELL_HUNTER_TITANS_THUNDER_DAMAGE              = 207097,
+    SPELL_HUNTER_TITANS_THUNDER_DIRE_FRENZY_AURA    = 218638,
+    SPELL_HUNTER_TITANS_THUNDER_DIRE_FRENZY_DAMAGE  = 218635,
+    SPELL_HUNTER_TNT                                = 209793,
+    SPELL_HUNTER_TRAILBLAZER                        = 199921,
+    SPELL_HUNTER_TRAILBLAZER_BUFF                   = 231390,
+    SPELL_HUNTER_TRUESHOT                           = 193526,
     SPELL_HUNTER_VULNERABLE                         = 187131,
+    SPELL_HUNTER_WAYLAY                             = 234955,
+    SPELL_HUNTER_WAY_OF_THE_COBRA                   = 194397,
     SPELL_HUNTER_WILD_CALL_AURA                     = 185791,
     SPELL_ROAR_OF_SACRIFICE_TRIGGERED               = 67481
 };
@@ -149,6 +217,14 @@ enum MiscSpells
     SPELL_MAGE_TEMPORAL_DISPLACEMENT                = 80354,
     SPELL_SHAMAN_EXHAUSTION                         = 57723,
     SPELL_SHAMAN_SATED                              = 57724
+};
+
+// ChrSpecialization ids of the three hunter pet specializations
+enum HunterPetSpecializations
+{
+    PET_SPEC_FEROCITY                               = 74,
+    PET_SPEC_CUNNING                                = 79,
+    PET_SPEC_TENACITY                               = 81
 };
 
 namespace
@@ -196,6 +272,65 @@ void RestoreSpellCharge(Unit* caster, uint32 spellId)
     if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
         if (spellInfo->ChargeCategoryId)
             caster->GetSpellHistory()->RestoreCharge(spellInfo->ChargeCategoryId);
+}
+
+// The attack power the client computes a hunter's tooltips from
+float GetHunterAttackPower(Unit const* hunter)
+{
+    return std::max(hunter->GetTotalAttackPowerValue(BASE_ATTACK), hunter->GetTotalAttackPowerValue(RANGED_ATTACK));
+}
+
+// 191384 - Aspect of the Beast
+// "Kill Command and Flanking Strike cause an additional effect, based on your pet's Specialization": Ferocity makes the
+// target bleed (191413), Tenacity reduces the damage the pet takes (191414), Cunning slows the target (191397).
+// The bleed has an attack power coefficient and is described with the hunter's attack power, so the hunter casts it.
+void ApplyAspectOfTheBeast(Unit* pet, Unit* owner, Unit* target)
+{
+    if (!owner->HasAura(SPELL_HUNTER_ASPECT_OF_THE_BEAST))
+        return;
+
+    Pet* hunterPet = pet->ToPet();
+    if (!hunterPet)
+        return;
+
+    switch (hunterPet->GetSpecialization())
+    {
+        case PET_SPEC_FEROCITY:
+            owner->CastSpell(target, SPELL_HUNTER_BESTIAL_FEROCITY, true);
+            break;
+        case PET_SPEC_TENACITY:
+            pet->CastSpell(pet, SPELL_HUNTER_BESTIAL_TENACITY, true);
+            break;
+        case PET_SPEC_CUNNING:
+            owner->CastSpell(target, SPELL_HUNTER_BESTIAL_CUNNING, true);
+            break;
+        default:
+            break;
+    }
+}
+
+// 234955 - Waylay
+// "After $s1 sec, your Traps become fully armed"
+bool IsTrapFullyArmed(Unit const* caster, AreaTrigger const* trap)
+{
+    AuraEffect const* waylay = caster->GetAuraEffect(SPELL_HUNTER_WAYLAY, EFFECT_0);
+    return waylay && trap->GetTimeSinceCreated() >= uint32(waylay->GetAmount() * IN_MILLISECONDS);
+}
+
+// 203264 - Sticky Tar (honor talent)
+// "Enemies who stand in your Caltrops / Tar Trap for $203266d have their gear coated with tar": 203266 runs out on the
+// enemy and then triggers the attack speed debuff; leaving the area removes it early.
+void StartStickyTar(Unit* caster, Unit* target)
+{
+    if (caster->HasAura(SPELL_HUNTER_STICKY_TAR) && !target->HasAura(SPELL_HUNTER_STICKY_TAR_DEBUFF, caster->GetGUID()))
+        caster->CastSpell(target, SPELL_HUNTER_STICKY_TAR_TIMER, true);
+}
+
+// Hunter's Mark: the mark on the target (185365) and the buff on the hunter that makes Marked Shot usable (185743)
+void ApplyHuntersMark(Unit* caster, Unit* target)
+{
+    caster->CastSpell(target, SPELL_HUNTER_HUNTERS_MARK_AURA, true);
+    caster->CastSpell(caster, SPELL_HUNTER_HUNTERS_MARK_AURA_2, true);
 }
 }
 
@@ -277,11 +412,19 @@ class spell_hun_ancient_hysteria : public SpellScript
 // spell_hun_hunters_mark below), the next Arcane Shot applies Hunter's Mark to its target and
 // consumes the buff.
 // The Focus the shot generates ("Generates $187675s1 Focus") is a separate energize spell that no effect of 185358 triggers.
+// Trueshot (193526): "causes Arcane Shot and Multi-Shot to always apply Hunter's Mark".
+// Critical Focus (191328, artifact): "Arcane Shot critical strikes generate $s1 additional Focus" through 215107.
 class spell_hun_arcane_shot : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_HUNTER_ARCANE_SHOT_FOCUS, SPELL_HUNTER_HUNTERS_MARK_AURA, SPELL_HUNTER_HUNTERS_MARK_AURA_2 });
+        return ValidateSpellInfo(
+        {
+            SPELL_HUNTER_ARCANE_SHOT_FOCUS,
+            SPELL_HUNTER_HUNTERS_MARK_AURA,
+            SPELL_HUNTER_HUNTERS_MARK_AURA_2,
+            SPELL_HUNTER_CRITICAL_FOCUS_ENERGIZE
+        });
     }
 
     void HandleOnHit()
@@ -293,11 +436,17 @@ class spell_hun_arcane_shot : public SpellScript
 
         caster->CastSpell(caster, SPELL_HUNTER_ARCANE_SHOT_FOCUS, true);
 
-        if (caster->HasAura(SPELL_HUNTER_MARKING_TARGETS))
+        if (IsHitCrit())
+            if (AuraEffect const* criticalFocus = caster->GetAuraEffect(SPELL_HUNTER_CRITICAL_FOCUS, EFFECT_0))
+                caster->CastSpell(caster, SPELL_HUNTER_CRITICAL_FOCUS_ENERGIZE,
+                    CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(criticalFocus->GetAmount()));
+
+        bool markingTargets = caster->HasAura(SPELL_HUNTER_MARKING_TARGETS);
+        if (markingTargets || caster->HasAura(SPELL_HUNTER_TRUESHOT))
         {
-            caster->CastSpell(target, SPELL_HUNTER_HUNTERS_MARK_AURA, true);
-            caster->CastSpell(caster, SPELL_HUNTER_HUNTERS_MARK_AURA_2, true);
-            caster->RemoveAurasDueToSpell(SPELL_HUNTER_MARKING_TARGETS);
+            ApplyHuntersMark(caster, target);
+            if (markingTargets)
+                caster->RemoveAurasDueToSpell(SPELL_HUNTER_MARKING_TARGETS);
         }
     }
 
@@ -335,17 +484,27 @@ class spell_hun_aspect_of_the_turtle : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_HUNTER_ASPECT_OF_THE_TURTLE_PACIFY_AURA });
+        return ValidateSpellInfo({ SPELL_HUNTER_ASPECT_OF_THE_TURTLE_PACIFY_AURA, SPELL_HUNTER_MIMIRONS_SHELL_HEAL });
     }
 
     void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
-        GetTarget()->CastSpell(GetTarget(), SPELL_HUNTER_ASPECT_OF_THE_TURTLE_PACIFY_AURA, true);
+        Unit* target = GetTarget();
+        target->CastSpell(target, SPELL_HUNTER_ASPECT_OF_THE_TURTLE_PACIFY_AURA, true);
+
+        // Mimiron's Shell (artifact): "Aspect of the Turtle also heals you for $s1% of your maximum health over its duration"
+        if (AuraEffect const* mimironsShell = target->GetAuraEffect(SPELL_HUNTER_MIMIRONS_SHELL, EFFECT_0))
+        {
+            uint32 ticks = std::max<uint32>(sSpellMgr->AssertSpellInfo(SPELL_HUNTER_MIMIRONS_SHELL_HEAL, DIFFICULTY_NONE)->GetMaxTicks(), 1);
+            int32 healPerTick = int32(target->CountPctFromMaxHealth(mimironsShell->GetAmount()) / ticks);
+            target->CastSpell(target, SPELL_HUNTER_MIMIRONS_SHELL_HEAL, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(healPerTick));
+        }
     }
 
     void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         GetTarget()->RemoveAurasDueToSpell(SPELL_HUNTER_ASPECT_OF_THE_TURTLE_PACIFY_AURA);
+        GetTarget()->RemoveAurasDueToSpell(SPELL_HUNTER_MIMIRONS_SHELL_HEAL);
     }
 
     void Register() override
@@ -443,12 +602,31 @@ class spell_hun_beast_cleave_proc : public AuraScript
         // "$115939s1% as much"
         int32 pct = sSpellMgr->AssertSpellInfo(SPELL_HUNTER_BEAST_CLEAVE_AURA, DIFFICULTY_NONE)->GetEffect(EFFECT_0).CalcValue();
         int32 bp = CalculatePct(int32(damageInfo->GetDamage()), pct);
+
+        // Furious Swipes (artifact): "Increases damage dealt by Beast Cleave by $s1%"
+        if (Unit* owner = GetTarget()->GetOwner())
+            if (AuraEffect const* furiousSwipes = owner->GetAuraEffect(SPELL_HUNTER_FURIOUS_SWIPES, EFFECT_0))
+                AddPct(bp, furiousSwipes->GetAmount());
+
         GetTarget()->CastSpell(GetTarget(), SPELL_HUNTER_BEAST_CLEAVE_DAMAGE, CastSpellExtraArgs(SPELLVALUE_BASE_POINT0, bp).SetTriggerFlags(TRIGGERED_FULL_MASK));
     }
 
     void Register() override
     {
         OnEffectProc += AuraEffectProcFn(spell_hun_beast_cleave_proc::OnProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 193533 - Steady Focus
+// Only remembers whether the previous ability was Arcane Shot or Multi-Shot; playerScript_hun_black_arrow::OnSpellCast drives it.
+class spell_hun_steady_focus : public AuraScript
+{
+public:
+    bool PreviousWasFocusBuilder = false;
+
+private:
+    void Register() override
+    {
     }
 };
 
@@ -462,14 +640,68 @@ public:
     void OnCreatureKill(Player* killer, Creature* /*killed*/) override
     {
         ResetBlackArrow(killer);
+        HandleTalonclawKillTraits(killer);
     }
 
     void OnPVPKill(Player* killer, Player* /*killed*/) override
     {
         ResetBlackArrow(killer);
+        HandleTalonclawKillTraits(killer);
+    }
+
+    // 193533 - Steady Focus
+    // "Using Arcane Shot or Multi-Shot two times in a row increases your Focus Regeneration"; with Sidewinders every
+    // Sidewinders does. Abilities that do not trigger the global cooldown, Auto Shot and triggered casts do not break the row.
+    void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
+    {
+        if (player->GetClass() != CLASS_HUNTER || spell->IsTriggered())
+            return;
+
+        Aura* steadyFocus = player->GetAura(SPELL_HUNTER_STEADY_FOCUS);
+        if (!steadyFocus)
+            return;
+
+        SpellInfo const* spellInfo = spell->GetSpellInfo();
+        if (spellInfo->Id == SPELL_HUNTER_SIDEWINDERS)
+        {
+            player->CastSpell(player, SPELL_HUNTER_STEADY_FOCUS_BUFF, true);
+            return;
+        }
+
+        if (!spellInfo->StartRecoveryTime || spellInfo->IsAutoRepeatRangedSpell())
+            return;
+
+        spell_hun_steady_focus* state = steadyFocus->GetScript<spell_hun_steady_focus>();
+        if (!state)
+            return;
+
+        if (spellInfo->Id != SPELL_HUNTER_ARCANE_SHOT && spellInfo->Id != SPELL_HUNTER_MULTISHOT)
+        {
+            state->PreviousWasFocusBuilder = false;
+            return;
+        }
+
+        if (state->PreviousWasFocusBuilder)
+            player->CastSpell(player, SPELL_HUNTER_STEADY_FOCUS_BUFF, true);
+
+        state->PreviousWasFocusBuilder = !state->PreviousWasFocusBuilder;
     }
 
 private:
+    // Hunter's Bounty (203749): "Reduces the remaining cooldown on Exhilaration by $m1 sec each time you kill an enemy."
+    // Terms of Engagement (203754): "The remaining cooldown on Harpoon is reset when you kill an enemy."
+    static void HandleTalonclawKillTraits(Player* killer)
+    {
+        if (killer->GetClass() != CLASS_HUNTER)
+            return;
+
+        if (AuraEffect const* huntersBounty = killer->GetAuraEffect(SPELL_HUNTER_HUNTERS_BOUNTY, EFFECT_0))
+            killer->GetSpellHistory()->ModifyCooldown(SPELL_HUNTER_EXHILARATION, -Seconds(huntersBounty->GetAmount()));
+
+        if (killer->HasAura(SPELL_HUNTER_TERMS_OF_ENGAGEMENT))
+            RestoreSpellCharge(killer, SPELL_HUNTER_HARPOON);
+    }
+
     static void ResetBlackArrow(Player* killer)
     {
         if (killer->GetClass() != CLASS_HUNTER || !killer->HasSpell(SPELL_HUNTER_BLACK_ARROW))
@@ -515,13 +747,21 @@ class spell_hun_bursting_shot : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_HUNTER_BURSTING_SHOT_DISORIENT });
+        return ValidateSpellInfo({ SPELL_HUNTER_BURSTING_SHOT_DISORIENT, SPELL_HUNTER_CONCUSSIVE_SHOT });
     }
 
     void HandleAfterHit()
     {
-        if (Unit* target = GetHitUnit())
-            GetCaster()->CastSpell(target, SPELL_HUNTER_BURSTING_SHOT_DISORIENT, true);
+        Unit* target = GetHitUnit();
+        if (!target)
+            return;
+
+        Unit* caster = GetCaster();
+        caster->CastSpell(target, SPELL_HUNTER_BURSTING_SHOT_DISORIENT, true);
+
+        // T.N.T. (honor talent): "applies Concussive Shot to all targets hit by Bursting Shot"
+        if (caster->HasAura(SPELL_HUNTER_TNT))
+            caster->CastSpell(target, SPELL_HUNTER_CONCUSSIVE_SHOT, true);
     }
 
     void Register() override
@@ -628,13 +868,22 @@ class spell_hun_chimaera_shot : public SpellScript
         if (!caster || !target)
             return;
 
-        caster->CastSpell(target, urand(0, 1) ? SPELL_HUNTER_CHIMAERA_SHOT_HEAD_1 : SPELL_HUNTER_CHIMAERA_SHOT_HEAD_2, true);
+        // "$171457sw2 Nature damage to one and $171454sw2 Frost damage to the other": the dummy effect chains to a second
+        // target, which takes the head the first one did not. Each head generates its own Focus (204304).
+        if (!_lastHead)
+            _lastHead = urand(0, 1) ? SPELL_HUNTER_CHIMAERA_SHOT_HEAD_1 : SPELL_HUNTER_CHIMAERA_SHOT_HEAD_2;
+        else
+            _lastHead = _lastHead == SPELL_HUNTER_CHIMAERA_SHOT_HEAD_1 ? SPELL_HUNTER_CHIMAERA_SHOT_HEAD_2 : SPELL_HUNTER_CHIMAERA_SHOT_HEAD_1;
+
+        caster->CastSpell(target, _lastHead, true);
     }
 
     void Register() override
     {
         OnHit += SpellHitFn(spell_hun_chimaera_shot::HandleOnHit);
     }
+
+    uint32 _lastHead = 0;
 };
 
 // Cobra Sting (378750) removed: confirmed Dragonflight (patch 10.0.0) content via web search -
@@ -722,9 +971,18 @@ class spell_hun_dire_beast : public SpellScript
         uint32 summonSpell = GetSummonSpell(caster);
         caster->CastSpell(target, summonSpell, true);
 
+        // Stomp (199530): "When your Dire Beasts charge in, they will stomp the ground", damaging the enemies around them
+        bool stomp = caster->HasAura(SPELL_HUNTER_STOMP);
+
         for (Unit* controlled : caster->m_Controlled)
-            if (controlled->GetUInt32Value(UNIT_CREATED_BY_SPELL) == summonSpell && !controlled->HasAura(SPELL_HUNTER_DIRE_BEAST_FOCUS))
-                controlled->CastSpell(nullptr, SPELL_HUNTER_DIRE_BEAST_FOCUS, true);
+        {
+            if (controlled->GetUInt32Value(UNIT_CREATED_BY_SPELL) != summonSpell || controlled->HasAura(SPELL_HUNTER_DIRE_BEAST_FOCUS))
+                continue;
+
+            controlled->CastSpell(nullptr, SPELL_HUNTER_DIRE_BEAST_FOCUS, true);
+            if (stomp)
+                controlled->CastSpell(controlled, SPELL_HUNTER_STOMP_DAMAGE, true);
+        }
     }
 
     void HandleAfterCast()
@@ -789,11 +1047,22 @@ class spell_hun_dire_frenzy : public SpellScript
             // the events live in the pet's own queue and die with it
             for (int32 i = 0; i < attacks; ++i)
             {
-                petUnit->m_Events.AddEventAtOffset([petUnit, targetGuid]()
+                bool lastAttack = i == attacks - 1;
+                petUnit->m_Events.AddEventAtOffset([petUnit, targetGuid, lastAttack]()
                 {
                     if (Unit* frenzyTarget = ObjectAccessor::GetUnit(*petUnit, targetGuid))
+                    {
                         petUnit->CastSpell(frenzyTarget, SPELL_HUNTER_DIRE_FRENZY_DAMAGE,
                             TRIGGERED_IGNORE_GCD | TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD | TRIGGERED_IGNORE_POWER_COST | TRIGGERED_IGNORE_CAST_IN_PROGRESS);
+
+                        // Titan's Thunder (artifact): "causes your next Dire Frenzy to deal $218635s1 additional Nature damage
+                        // on each of the 5 Dire Frenzy attacks"
+                        if (petUnit->HasAura(SPELL_HUNTER_TITANS_THUNDER_DIRE_FRENZY_AURA))
+                            petUnit->CastSpell(frenzyTarget, SPELL_HUNTER_TITANS_THUNDER_DIRE_FRENZY_DAMAGE, true);
+                    }
+
+                    if (lastAttack)
+                        petUnit->RemoveAurasDueToSpell(SPELL_HUNTER_TITANS_THUNDER_DIRE_FRENZY_AURA);
                 }, Milliseconds(200 * i));
             }
         });
@@ -834,12 +1103,10 @@ class spell_hun_exhilaration : public SpellScript
     }
 };
 
-// Removed spell_hun_explosive_shot: real 212431 (confirmed via SpellEffect.db2) has only 2 effects
-// - EFFECT_0 is SPELL_AURA_OVERRIDE_ACTIONBAR_SPELLS (swaps the action bar to "Detonate!", base
-// value 212679) and EFFECT_1 is a visual effect - no periodic damage tick at all. The action-bar
-// override is already fully native (AuraEffect::HandleNoImmediateEffect, "implemented in
-// Unit::GetCastSpellInfo"), and Detonate! (212679) is itself a plain SCHOOL_DAMAGE spell with no
-// special requirements - so this ability needs no script at all.
+// Explosive Shot (212431) has only 2 effects (confirmed via SpellEffect.db2): EFFECT_0 is SPELL_AURA_OVERRIDE_ACTIONBAR_SPELLS
+// (swaps the action bar to "Detonate!", 212679) and EFFECT_1 creates the areatrigger that is the munition. There is no
+// periodic damage tick, so the former spell_hun_explosive_shot was removed; the damage comes from the detonation, see
+// spell_hun_explosive_shot_detonate.
 
 // 109248 - Binding Shot
 // 1524 - AreatriggerId
@@ -876,8 +1143,18 @@ struct areatrigger_hun_caltrops : AreaTriggerAI
     void OnUnitEnter(Unit* unit) override
     {
         if (Unit* caster = at->GetCaster())
+        {
             if (caster->IsValidAttackTarget(unit))
+            {
                 caster->CastSpell(unit, SPELL_HUNTER_CALTROPS_AURA, true);
+                StartStickyTar(caster, unit);
+            }
+        }
+    }
+
+    void OnUnitExit(Unit* unit) override
+    {
+        unit->RemoveAurasDueToSpell(SPELL_HUNTER_STICKY_TAR_TIMER, at->GetCasterGuid());
     }
 
     void OnUpdate(uint32 diff) override
@@ -953,7 +1230,9 @@ struct areatrigger_hun_freezing_trap : AreaTriggerAI
             if (caster->IsValidAttackTarget(unit))
             {
                 _triggered = true;
-                caster->CastSpell(unit, SPELL_HUNTER_FREEZING_TRAP_STUN, true);
+                // Diamond Ice (honor talent): the victim cannot be damaged or healed, for a shorter time (203337)
+                bool diamondIce = caster->HasAura(SPELL_HUNTER_DIAMOND_ICE);
+                caster->CastSpell(unit, diamondIce ? SPELL_HUNTER_FREEZING_TRAP_DIAMOND_ICE : SPELL_HUNTER_FREEZING_TRAP_STUN, true);
                 at->Remove();
             }
         }
@@ -987,6 +1266,73 @@ struct areatrigger_hun_high_explosive_trap : AreaTriggerAI
             }
         }
     }
+};
+
+// 132950 - Flare
+// 510 - AreatriggerId
+// The areatrigger only marks the area for its $1543m1 sec; what reveals hidden and invisible units is the persistent area
+// aura of 109772, whose own duration is longer and is cut down to the areatrigger's.
+struct areatrigger_hun_flare : AreaTriggerAI
+{
+    using AreaTriggerAI::AreaTriggerAI;
+
+    void OnCreate(Spell const* /*creatingSpell*/) override
+    {
+        Unit* caster = at->GetCaster();
+        if (!caster)
+            return;
+
+        caster->CastSpell(at->GetPosition(), SPELL_HUNTER_FLARE_EFFECT, TRIGGERED_FULL_MASK);
+        if (DynamicObject* flare = caster->GetDynObject(SPELL_HUNTER_FLARE_EFFECT))
+            flare->SetDuration(at->GetDuration());
+    }
+};
+
+// 162496 - Steel Trap
+// 2392 - AreatriggerId
+// "immobilizes the first enemy that approaches for $162480d and deals $162487o1 bleed damage over $162487d. Limit 1."
+struct areatrigger_hun_steel_trap : AreaTriggerAI
+{
+    using AreaTriggerAI::AreaTriggerAI;
+
+    void OnInitialize() override
+    {
+        if (Unit* caster = at->GetCaster())
+            for (AreaTrigger* other : caster->GetAreaTriggers(SPELL_HUNTER_STEEL_TRAP_AREATRIGGER))
+                other->SetDuration(0);
+    }
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        if (_triggered)
+            return;
+
+        Unit* caster = at->GetCaster();
+        if (!caster || !caster->IsValidAttackTarget(unit))
+            return;
+
+        _triggered = true;
+
+        // Waylay: fully armed, it deals "$234955s3% increased damage if triggered by an enemy that is not in combat"
+        bool waylaid = IsTrapFullyArmed(caster, at) && !unit->IsInCombat();
+
+        caster->CastSpell(unit, SPELL_HUNTER_STEEL_TRAP_ROOT, true);
+        caster->CastSpell(unit, SPELL_HUNTER_STEEL_TRAP_BLEED, true);
+
+        if (waylaid)
+            if (AuraEffect const* waylay = caster->GetAuraEffect(SPELL_HUNTER_WAYLAY, EFFECT_2))
+                if (AuraEffect* bleed = unit->GetAuraEffect(SPELL_HUNTER_STEEL_TRAP_BLEED, EFFECT_0, caster->GetGUID()))
+                    bleed->ChangeAmount(bleed->GetAmount() + CalculatePct(bleed->GetAmount(), waylay->GetAmount()));
+
+        // Expert Trapper: "Your Steel Trap also deals an immediate $201199s1 Bleed damage when triggered"
+        if (caster->HasAura(SPELL_HUNTER_EXPERT_TRAPPER))
+            caster->CastSpell(unit, SPELL_HUNTER_STEEL_TRAP_EXPERT, true);
+
+        at->Remove();
+    }
+
+private:
+    bool _triggered = false;
 };
 
 // 5384 - Feign Death
@@ -1063,8 +1409,7 @@ class spell_hun_feign_death : public AuraScript
 // 202800 - Flanking Strike
 // "If the target is attacking you, your pet's attack will deal $s3% increased damage and $s4% increased threat. Otherwise,
 // your attack will deal $s3% increased damage." The pet strikes with 206933 in the first case and with 204740 in the second.
-// Also the trigger of Animal Instincts (204315).
-// Not done: the "Aspect of the Beast" bonus, which depends on the pet's specialization.
+// Also the trigger of Animal Instincts (204315). Aspect of the Beast (191384) is applied by the pet's strike.
 class spell_hun_flanking_strike : public SpellScript
 {
     bool Validate(SpellInfo const* spellInfo) override
@@ -1158,9 +1503,17 @@ class spell_hun_flanking_strike_proc : public SpellScript
         SetHitDamage(CalculateFlankingStrikePetDamage(caster, owner, target, GetSpellInfo(), GetEffectInfo()));
     }
 
+    void HandleAfterHit()
+    {
+        if (Unit* owner = GetCaster()->GetOwner())
+            if (Unit* target = GetHitUnit())
+                ApplyAspectOfTheBeast(GetCaster(), owner, target);
+    }
+
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_hun_flanking_strike_proc::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        AfterHit += SpellHitFn(spell_hun_flanking_strike_proc::HandleAfterHit);
     }
 };
 
@@ -1192,6 +1545,9 @@ class spell_hun_flanking_strike_proc_up : public SpellScript
             float extraThreat = float(CalculatePct(damage, FlankingStrikeInfo()->GetEffect(EFFECT_3).CalcValue()));
             GetHitUnit()->GetThreatManager().AddThreat(GetCaster(), extraThreat, GetSpellInfo());
         }
+
+        if (Unit* owner = GetCaster()->GetOwner())
+            ApplyAspectOfTheBeast(GetCaster(), owner, GetHitUnit());
     }
 
     static SpellInfo const* FlankingStrikeInfo()
@@ -1341,15 +1697,10 @@ class spell_hun_hunting_party : public AuraScript
 };
 
 // 34026 - Kill Command
-// NOTE: the reference also implements two Legion companion-pet mechanics ArgusCore has no
-// support for, dropped here rather than guessed at: "Aspect of the Beast" (which branches on
-// the pet's talent specialization - Ferocity/Cunning/Tenacity - via a hardcoded enum, but
-// ArgusCore's Pet::GetSpecialization() returns a raw DB2 ChrSpecialization id instead, and the
-// correct ids for those three pet specs weren't available to verify), and the Survival
-// Hunter's "Hati" artifact companion wolf (a second, non-Guardian-pet summon entirely -
-// Player::GetHati() doesn't exist anywhere in ArgusCore, no engine support for it at all). The
-// core "redirect the pet's attack onto the target and have it strike" mechanic below is
-// unaffected by either gap.
+// NOTE: "Aspect of the Beast" is applied by the pet's strike (spell_hun_kill_command_proc). Not implemented: the Beast
+// Mastery artifact companion "Hati", a second pet next to the active one, which the engine has no support for
+// (Player::GetHati() doesn't exist anywhere in ArgusCore). The core "redirect the pet's attack onto the target and have
+// it strike" mechanic below is unaffected by that gap.
 // 19577 - Intimidation
 // Proc-driven: the pet's own melee hit stuns whatever it just struck.
 class spell_hun_intimidation : public AuraScript
@@ -1444,6 +1795,12 @@ class spell_hun_kill_command : public SpellScript
 // is Mastery: Master of Beasts (76657), SPELL_AURA_MOD_SUMMON_DAMAGE, which Unit::SpellDamagePctDone applies to the pet.
 class spell_hun_kill_command_proc : public SpellScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_HUNTER_JAWS_OF_THUNDER_DAMAGE, EFFECT_1 } })
+            && ValidateSpellInfo({ SPELL_HUNTER_SPIRIT_BOND_HEAL, SPELL_HUNTER_BESTIAL_FEROCITY, SPELL_HUNTER_BESTIAL_TENACITY, SPELL_HUNTER_BESTIAL_CUNNING });
+    }
+
     void HandleDamage(SpellEffIndex /*effIndex*/)
     {
         Unit* caster = GetCaster();
@@ -1459,9 +1816,41 @@ class spell_hun_kill_command_proc : public SpellScript
         SetHitDamage(target->SpellDamageBonusTaken(caster, GetSpellInfo(), result, SPELL_DIRECT_DAMAGE));
     }
 
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        Unit* owner = caster->GetOwner();
+        if (!owner || !target)
+            return;
+
+        ApplyAspectOfTheBeast(caster, owner, target);
+
+        int32 damage = GetHitDamage();
+        if (damage <= 0)
+            return;
+
+        // Spirit Bond (artifact): "Kill Command heals you for $s1% of the damage it deals"
+        if (AuraEffect const* spiritBond = owner->GetAuraEffect(SPELL_HUNTER_SPIRIT_BOND, EFFECT_0))
+            owner->CastSpell(owner, SPELL_HUNTER_SPIRIT_BOND_HEAL,
+                CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(CalculatePct(damage, spiritBond->GetAmount())));
+
+        // Jaws of Thunder (artifact): "Kill Command has a $s1% chance to deal an additional $197163s2% of its damage as Nature damage"
+        if (AuraEffect const* jawsOfThunder = owner->GetAuraEffect(SPELL_HUNTER_JAWS_OF_THUNDER, EFFECT_0))
+        {
+            if (roll_chance_i(jawsOfThunder->GetAmount()))
+            {
+                int32 pct = sSpellMgr->AssertSpellInfo(SPELL_HUNTER_JAWS_OF_THUNDER_DAMAGE, DIFFICULTY_NONE)->GetEffect(EFFECT_1).CalcValue();
+                caster->CastSpell(target, SPELL_HUNTER_JAWS_OF_THUNDER_DAMAGE,
+                    CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(CalculatePct(damage, pct)));
+            }
+        }
+    }
+
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_hun_kill_command_proc::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        AfterHit += SpellHitFn(spell_hun_kill_command_proc::HandleAfterHit);
     }
 };
 
@@ -1780,20 +2169,28 @@ class spell_hun_multi_shot_marking_targets : public SpellScript
     void HandleOnHit()
     {
         Unit* caster = GetCaster();
-        if (!caster || !caster->HasAura(SPELL_HUNTER_MARKING_TARGETS))
+        Unit* target = GetHitUnit();
+        if (!caster || !target)
             return;
 
-        caster->CastSpell(caster, SPELL_HUNTER_HUNTERS_MARK_AURA_2, true);
-        caster->RemoveAurasDueToSpell(SPELL_HUNTER_MARKING_TARGETS);
+        // Every target of the volley is marked: the first hit uses up Marking Targets and the rest of this cast follows it.
+        // Trueshot (193526): "causes Arcane Shot and Multi-Shot to always apply Hunter's Mark"
+        if (caster->HasAura(SPELL_HUNTER_MARKING_TARGETS))
+        {
+            caster->RemoveAurasDueToSpell(SPELL_HUNTER_MARKING_TARGETS);
+            _marking = true;
+        }
 
-        if (Unit* target = GetHitUnit())
-            caster->CastSpell(target, SPELL_HUNTER_HUNTERS_MARK_AURA, true);
+        if (_marking || caster->HasAura(SPELL_HUNTER_TRUESHOT))
+            ApplyHuntersMark(caster, target);
     }
 
     void Register() override
     {
         OnHit += SpellHitFn(spell_hun_multi_shot_marking_targets::HandleOnHit);
     }
+
+    bool _marking = false;
 };
 
 // 16827 - Claw
@@ -1803,12 +2200,30 @@ class spell_hun_multi_shot_marking_targets : public SpellScript
 // $damage=${$<ce>*$<spiked>*$<blink>*($RAP*0.333)*(1+$@versadmg)}, $ce = 1.5, $spiked = Spiked Collar (53184).
 // Blink Strikes' share is the hunter's own damage modifier on these spells and versatility is part of the done bonus, both
 // applied by the bonus call. "Deals $62762s2% more damage and costs $62762s1% more Focus when your pet has 50 or more Focus."
-// Not done: Blink Strikes' teleport.
+// Blink Strikes (130392): the attack "can now be used from $s2 yards away" (a range modifier in the talent's data) "and will
+// instantly teleport your pet behind its target. Your pet can teleport only once per $s4 sec." The teleport is 130393.
 class spell_hun_pet_basic_attack : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellEffect({ { SPELL_HUNTER_BASIC_ATTACK_COST_MODIFIER, EFFECT_1 }, { SPELL_HUNTER_SPIKED_COLLAR, EFFECT_0 } });
+        return ValidateSpellEffect({ { SPELL_HUNTER_BASIC_ATTACK_COST_MODIFIER, EFFECT_1 }, { SPELL_HUNTER_SPIKED_COLLAR, EFFECT_0 },
+            { SPELL_HUNTER_BLINK_STRIKES, EFFECT_3 } }) && ValidateSpellInfo({ SPELL_HUNTER_BLINK_STRIKE_TELEPORT });
+    }
+
+    void HandleBlinkStrikes()
+    {
+        Unit* caster = GetCaster();
+        Unit* owner = caster->GetOwner();
+        Unit* target = GetExplTargetUnit();
+        if (!owner || !target || !owner->HasAura(SPELL_HUNTER_BLINK_STRIKES) || caster->IsWithinMeleeRange(target))
+            return;
+
+        if (caster->GetSpellHistory()->HasCooldown(SPELL_HUNTER_BLINK_STRIKE_TELEPORT))
+            return;
+
+        int32 cooldown = sSpellMgr->AssertSpellInfo(SPELL_HUNTER_BLINK_STRIKES, DIFFICULTY_NONE)->GetEffect(EFFECT_3).CalcValue();
+        caster->CastSpell(target, SPELL_HUNTER_BLINK_STRIKE_TELEPORT, true);
+        caster->GetSpellHistory()->AddCooldown(SPELL_HUNTER_BLINK_STRIKE_TELEPORT, 0, Seconds(cooldown));
     }
 
     void HandleDamage(SpellEffIndex /*effIndex*/)
@@ -1843,36 +2258,16 @@ class spell_hun_pet_basic_attack : public SpellScript
 
     void Register() override
     {
+        BeforeCast += SpellCastFn(spell_hun_pet_basic_attack::HandleBlinkStrikes);
         OnEffectHitTarget += SpellEffectFn(spell_hun_pet_basic_attack::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 };
 
+// 206685 - Cobra Spit: see spell_hun_guardian_attack_power_damage. The former script replaced the damage with 20% of the
+// hunter's ranged attack power, a number the client data does not contain, and then added the done bonus, which holds
+// the effect's own attack power coefficient of 1.0 once more.
+
 // 55709 - Pet Heart of the Phoenix
-// 206685 - Cobra Spit (pet)
-class spell_hun_pet_cobra_spit : public SpellScript
-{
-    void HandleDamage(SpellEffIndex /*effIndex*/)
-    {
-        Unit* caster = GetCaster();
-        Unit* owner = caster ? caster->GetOwner() : nullptr;
-        Unit* target = GetExplTargetUnit();
-        if (!caster || !owner || !target)
-            return;
-
-        int32 dmg = int32(1 + owner->GetInt32Value(UNIT_FIELD_RANGED_ATTACK_POWER) * 0.2f);
-
-        dmg = caster->SpellDamageBonusDone(target, GetSpellInfo(), dmg, SPELL_DIRECT_DAMAGE, GetEffectInfo());
-        dmg = target->SpellDamageBonusTaken(caster, GetSpellInfo(), dmg, SPELL_DIRECT_DAMAGE);
-
-        SetHitDamage(dmg);
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_hun_pet_cobra_spit::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
-    }
-};
-
 class spell_hun_pet_heart_of_the_phoenix : public SpellScript
 {
     bool Load() override
@@ -1938,16 +2333,22 @@ class spell_hun_posthaste : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_HUNTER_POSTHASTE_TALENT, SPELL_HUNTER_POSTHASTE_INCREASE_SPEED });
+        return ValidateSpellInfo({ SPELL_HUNTER_POSTHASTE_TALENT, SPELL_HUNTER_POSTHASTE_INCREASE_SPEED, SPELL_HUNTER_SURVIVAL_OF_THE_FITTEST_BUFF });
     }
 
     void HandleAfterCast()
     {
-        if (GetCaster()->HasAura(SPELL_HUNTER_POSTHASTE_TALENT))
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_HUNTER_POSTHASTE_TALENT))
         {
-            GetCaster()->RemoveMovementImpairingAuras(true);
-            GetCaster()->CastSpell(GetCaster(), SPELL_HUNTER_POSTHASTE_INCREASE_SPEED, GetSpell());
+            caster->RemoveMovementImpairingAuras(true);
+            caster->CastSpell(caster, SPELL_HUNTER_POSTHASTE_INCREASE_SPEED, GetSpell());
         }
+
+        // Survival of the Fittest (artifact): "Activating Disengage reduces all damage you take by $s1% for $190515d"
+        if (AuraEffect const* survivalOfTheFittest = caster->GetAuraEffect(SPELL_HUNTER_SURVIVAL_OF_THE_FITTEST, EFFECT_0))
+            caster->CastSpell(caster, SPELL_HUNTER_SURVIVAL_OF_THE_FITTEST_BUFF,
+                CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(survivalOfTheFittest->GetAmount()));
     }
 
     void Register() override
@@ -2000,9 +2401,21 @@ class spell_hun_raptor_strike : public SpellScript
             player->CastSpell(target, SPELL_HUNTER_SERPENT_STING_DAMAGE, true);
     }
 
+    void HandleAfterHit()
+    {
+        // Bird of Prey (artifact): "Raptor Strike heals you for $s1% of damage it deals"
+        Unit* caster = GetCaster();
+        int32 damage = GetHitDamage();
+        AuraEffect const* birdOfPrey = caster->GetAuraEffect(SPELL_HUNTER_BIRD_OF_PREY, EFFECT_0);
+        if (birdOfPrey && damage > 0)
+            caster->CastSpell(caster, SPELL_HUNTER_BIRD_OF_PREY_HEAL,
+                CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(CalculatePct(damage, birdOfPrey->GetAmount())));
+    }
+
     void Register() override
     {
         OnHit += SpellHitFn(spell_hun_raptor_strike::HandleOnHit);
+        AfterHit += SpellHitFn(spell_hun_raptor_strike::HandleAfterHit);
     }
 };
 
@@ -2096,8 +2509,10 @@ class spell_hun_snake_hunter : public SpellScript
 };
 
 // 206817 - Sentinel
-// Applies Hunter's Mark to every attackable target within the effect radius of the targeted location, once, when cast.
-// Not done: the repeat every $s2 sec for the duration, which needs the areatrigger of EFFECT_1 (create properties 9769).
+// "Your Sentinel watches over the target area for $d, applying Hunter's Mark to all enemies every $s2 sec": every
+// attackable target within the effect radius of the targeted location is marked when cast and then every $s2 sec until
+// the duration is over. The areatrigger of EFFECT_1 (create properties 9769) only shows the owl: no reference dump has
+// verified data for it, so the repeat runs on the hunter's event queue instead.
 class spell_hun_sentinel : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2105,16 +2520,13 @@ class spell_hun_sentinel : public SpellScript
         return ValidateSpellInfo({ SPELL_HUNTER_SENTINEL, SPELL_HUNTER_HUNTERS_MARK_AURA, SPELL_HUNTER_HUNTERS_MARK_AURA_2 });
     }
 
-    void HandleOnCast()
+    static void MarkEnemiesAround(Unit* caster, WorldLocation const& center, float radius)
     {
-        Unit* caster = GetCaster();
-        WorldLocation const* dest = GetExplTargetDest();
-        if (!caster || !dest)
+        if (caster->GetMapId() != center.GetMapId())
             return;
 
         // the sentinel watches the targeted location, not the hunter
-        float radius = GetEffectInfo(EFFECT_0).CalcRadius(caster);
-        float searchRange = caster->GetExactDist(dest) + radius;
+        float searchRange = caster->GetExactDist(&center) + radius;
 
         std::list<Unit*> targets;
         Trinity::AnyUnitInObjectRangeCheck check(caster, searchRange);
@@ -2124,7 +2536,7 @@ class spell_hun_sentinel : public SpellScript
         bool marked = false;
         for (Unit* target : targets)
         {
-            if (target->GetExactDist(dest) > radius || !caster->IsValidAttackTarget(target))
+            if (target->GetExactDist(&center) > radius || !caster->IsValidAttackTarget(target))
                 continue;
 
             caster->CastSpell(target, SPELL_HUNTER_HUNTERS_MARK_AURA, true);
@@ -2133,6 +2545,32 @@ class spell_hun_sentinel : public SpellScript
 
         if (marked)
             caster->CastSpell(caster, SPELL_HUNTER_HUNTERS_MARK_AURA_2, true);
+    }
+
+    void HandleOnCast()
+    {
+        Unit* caster = GetCaster();
+        WorldLocation const* dest = GetExplTargetDest();
+        if (!caster || !dest)
+            return;
+
+        WorldLocation center = *dest;
+        float radius = GetEffectInfo(EFFECT_0).CalcRadius(caster);
+        MarkEnemiesAround(caster, center, radius);
+
+        // the events live in the hunter's own queue and die with him
+        int32 interval = GetEffectInfo(EFFECT_1).CalcValue(caster) * IN_MILLISECONDS;
+        int32 duration = GetSpellInfo()->GetMaxDuration();
+        if (interval <= 0)
+            return;
+
+        for (int32 delay = interval; delay < duration; delay += interval)
+        {
+            caster->m_Events.AddEventAtOffset([caster, center, radius]()
+            {
+                MarkEnemiesAround(caster, center, radius);
+            }, Milliseconds(delay));
+        }
     }
 
     void Register() override
@@ -2250,13 +2688,19 @@ struct areatrigger_hun_tar_trap : AreaTriggerAI
     void OnUnitEnter(Unit* unit) override
     {
         if (Unit* caster = at->GetCaster())
+        {
             if (caster->IsValidAttackTarget(unit))
+            {
                 caster->CastSpell(unit, SPELL_HUNTER_TAR_TRAP_SLOW, TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
+                StartStickyTar(caster, unit);
+            }
+        }
     }
 
     void OnUnitExit(Unit* unit) override
     {
         unit->RemoveAurasDueToSpell(SPELL_HUNTER_TAR_TRAP_SLOW, at->GetCasterGuid());
+        unit->RemoveAurasDueToSpell(SPELL_HUNTER_STICKY_TAR_TIMER, at->GetCasterGuid());
     }
 };
 
@@ -2280,6 +2724,12 @@ struct areatrigger_hun_tar_trap_activate : AreaTriggerAI
             if (caster->IsValidAttackTarget(unit))
             {
                 caster->CastSpell(at->GetPosition(), SPELL_HUNTER_TAR_TRAP_AREATRIGGER, TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
+
+                // Waylay: a fully armed "Tar Trap reduces enemies' movement speed by $236699s1% for the first $236699d"
+                if (IsTrapFullyArmed(caster, at))
+                    caster->CastSpell(at->GetPosition(), SPELL_HUNTER_SUPER_STICKY_TAR_WAYLAY,
+                        TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
+
                 at->Remove();
             }
         }
@@ -2401,9 +2851,711 @@ class spell_hun_way_of_the_moknathal : public AuraScript
     }
 };
 
+// 19434 - Aimed Shot
+class spell_hun_aimed_shot : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } })
+            && ValidateSpellInfo({ SPELL_HUNTER_ASPECT_OF_THE_CHEETAH, SPELL_HUNTER_ASPECT_OF_THE_TURTLE, SPELL_HUNTER_EXHILARATION });
+    }
+
+    void HandleBeforeCast()
+    {
+        // "Damage increased by $s3% against a target you have not yet damaged": read before the shot itself starts the
+        // fight. A target the hunter is not in combat with counts as not yet damaged.
+        if (Unit* target = GetExplTargetUnit())
+            if (!GetCaster()->IsInCombatWith(target))
+                _freshTarget = target->GetGUID();
+    }
+
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod)
+    {
+        if (!_freshTarget.IsEmpty() && victim->GetGUID() == _freshTarget)
+            AddPct(pctMod, GetEffectInfo(EFFECT_2).CalcValue(GetCaster()));
+    }
+
+    void HandleAfterHit()
+    {
+        // Ranger's Finesse (honor talent): "Your Aimed Shots that strike Vulnerable targets reduce the remaining cooldown of
+        // Aspect of the Cheetah, Aspect of the Turtle, and Exhilaration by $s1 sec."
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        AuraEffect const* rangersFinesse = caster->GetAuraEffect(SPELL_HUNTER_RANGERS_FINESSE, EFFECT_0);
+        if (!rangersFinesse || !target || !target->HasAura(SPELL_HUNTER_VULNERABLE, caster->GetGUID()))
+            return;
+
+        Seconds reduction = Seconds(rangersFinesse->GetAmount());
+        caster->GetSpellHistory()->ModifyCooldown(SPELL_HUNTER_ASPECT_OF_THE_CHEETAH, -reduction);
+        caster->GetSpellHistory()->ModifyCooldown(SPELL_HUNTER_ASPECT_OF_THE_TURTLE, -reduction);
+        caster->GetSpellHistory()->ModifyCooldown(SPELL_HUNTER_EXHILARATION, -reduction);
+    }
+
+    void Register() override
+    {
+        BeforeCast += SpellCastFn(spell_hun_aimed_shot::HandleBeforeCast);
+        CalcDamage += SpellCalcDamageFn(spell_hun_aimed_shot::CalculateDamage);
+        AfterHit += SpellHitFn(spell_hun_aimed_shot::HandleAfterHit);
+    }
+
+    ObjectGuid _freshTarget;
+};
+
+// 75 - Auto Shot
+// 193455 - Cobra Shot
+// Big Game Hunter (204308): "Increases the critical strike chance of your auto shot and Cobra Shot by $s1% on targets who
+// are above $s2% health."
+class spell_hun_big_game_hunter : public SpellScript
+{
+    void CalculateCritChance(Unit const* victim, float& critChance)
+    {
+        Unit* caster = GetCaster();
+        AuraEffect const* bonus = caster->GetAuraEffect(SPELL_HUNTER_BIG_GAME_HUNTER, EFFECT_0);
+        AuraEffect const* threshold = caster->GetAuraEffect(SPELL_HUNTER_BIG_GAME_HUNTER, EFFECT_1);
+        if (bonus && threshold && victim->HealthAbovePct(threshold->GetAmount()))
+            critChance += bonus->GetAmount();
+    }
+
+    void Register() override
+    {
+        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_hun_big_game_hunter::CalculateCritChance);
+    }
+};
+
+// 19434 - Aimed Shot
+// 185358 - Arcane Shot
+// 212621 - Marked Shot (damage)
+// 2643 - Multi-Shot
+// Careful Aim (53238): "$s1% increased critical strike chance against targets above $s2% Health, and those critical strikes
+// deal an additional $s3% damage over $63468d."
+class spell_hun_careful_aim : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_CAREFUL_AIM_BLEED });
+    }
+
+    void CalculateCritChance(Unit const* victim, float& critChance)
+    {
+        Unit* caster = GetCaster();
+        AuraEffect const* bonus = caster->GetAuraEffect(SPELL_HUNTER_CAREFUL_AIM, EFFECT_0);
+        AuraEffect const* threshold = caster->GetAuraEffect(SPELL_HUNTER_CAREFUL_AIM, EFFECT_1);
+        if (!bonus || !threshold || !victim->HealthAbovePct(threshold->GetAmount()))
+            return;
+
+        critChance += bonus->GetAmount();
+        // the hit lowers the target's health before the bleed is decided
+        _aboveThreshold.insert(victim->GetGUID());
+    }
+
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!target || !IsHitCrit() || !_aboveThreshold.count(target->GetGUID()))
+            return;
+
+        AuraEffect const* bleedPct = caster->GetAuraEffect(SPELL_HUNTER_CAREFUL_AIM, EFFECT_2);
+        int32 damage = GetHitDamage();
+        if (!bleedPct || damage <= 0)
+            return;
+
+        SpellInfo const* bleed = sSpellMgr->AssertSpellInfo(SPELL_HUNTER_CAREFUL_AIM_BLEED, DIFFICULTY_NONE);
+        int32 ticks = std::max<int32>(bleed->GetMaxTicks(), 1);
+        int32 total = CalculatePct(damage, bleedPct->GetAmount());
+
+        // what is left of an earlier bleed is not lost
+        if (AuraEffect const* oldBleed = target->GetAuraEffect(SPELL_HUNTER_CAREFUL_AIM_BLEED, EFFECT_0, caster->GetGUID()))
+            total += oldBleed->GetAmount() * int32(oldBleed->GetRemainingTicks());
+
+        int32 amount = total / ticks;
+
+        caster->CastSpell(target, SPELL_HUNTER_CAREFUL_AIM_BLEED, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(amount));
+    }
+
+    void Register() override
+    {
+        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_hun_careful_aim::CalculateCritChance);
+        AfterHit += SpellHitFn(spell_hun_careful_aim::HandleAfterHit);
+    }
+
+    GuidUnorderedSet _aboveThreshold;
+};
+
+// 193455 - Cobra Shot
+// Way of the Cobra (194397): "Cobra Shot deals $s1% increased damage for every pet or guardian you have active."
+class spell_hun_way_of_the_cobra : public SpellScript
+{
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod)
+    {
+        Unit* caster = GetCaster();
+        AuraEffect const* wayOfTheCobra = caster->GetAuraEffect(SPELL_HUNTER_WAY_OF_THE_COBRA, EFFECT_0);
+        if (!wayOfTheCobra)
+            return;
+
+        int32 companions = 0;
+        for (Unit const* controlled : caster->m_Controlled)
+            if (controlled->IsAlive() && controlled->HasUnitTypeMask(UNIT_MASK_GUARDIAN) && !controlled->IsTotem())
+                ++companions;
+
+        AddPct(pctMod, wayOfTheCobra->GetAmount() * companions);
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_hun_way_of_the_cobra::CalculateDamage);
+    }
+};
+
+// 212679 - Explosive Shot: Detonate!
+// The munition of Explosive Shot (212431) is an areatrigger that travels away from the hunter; detonating it deals the
+// damage (212680) where the munition is at that moment.
+class spell_hun_explosive_shot_detonate : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_EXPLOSIVE_SHOT, SPELL_HUNTER_EXPLOSIVE_SHOT_DAMAGE });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        AreaTrigger* munition = caster->GetAreaTrigger(SPELL_HUNTER_EXPLOSIVE_SHOT);
+        if (!munition)
+            return;
+
+        caster->CastSpell(munition->GetPosition(), SPELL_HUNTER_EXPLOSIVE_SHOT_DAMAGE, TRIGGERED_FULL_MASK);
+        munition->Remove();
+        caster->RemoveAurasDueToSpell(SPELL_HUNTER_EXPLOSIVE_SHOT);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_hun_explosive_shot_detonate::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 194859 - Dragonsfire Conflagration
+// The flames around the grenade's victim: everybody near it but the victim itself, which has its own periodic damage.
+class spell_hun_dragonsfire_conflagration : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove(GetExplTargetUnit());
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_hun_dragonsfire_conflagration::FilterTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ENEMY);
+    }
+};
+
+// 194858 - Dragonsfire Grenade
+// "The volatile flames on the target also scorch nearby enemies": every tick of the burn on the victim sets off Dragonsfire
+// Conflagration (194859) around it.
+class spell_hun_dragonsfire_grenade : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_DRAGONSFIRE_CONFLAGRATION });
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), SPELL_HUNTER_DRAGONSFIRE_CONFLAGRATION, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_hun_dragonsfire_grenade::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
+// 3355 - Freezing Trap
+// 203337 - Freezing Trap (Diamond Ice)
+// Expert Trapper (199543), Frozen Wake: "When Freezing Trap's incapacitate effect ends, the victim and all nearby enemies'
+// movement speed is reduced by $201142s1% for $201142d."
+class spell_hun_freezing_trap : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_FROZEN_WAKE });
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* caster = GetCaster();
+        if (caster && caster->HasAura(SPELL_HUNTER_EXPERT_TRAPPER))
+            caster->CastSpell(GetTarget(), SPELL_HUNTER_FROZEN_WAKE, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_hun_freezing_trap::HandleRemove, EFFECT_0, SPELL_AURA_MOD_STUN, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 206685 - Cobra Spit (Spitting Cobra)
+// 201754 - Stomp (Dire Beast)
+// 207097 - Titan's Thunder (pets and Dire Beasts)
+// 218635 - Titan's Thunder (Dire Frenzy)
+// These spells of a pet or guardian scale with attack power through the effect's own coefficient, and their tooltips are
+// computed from the hunter's attack power. A guardian does not carry its master's attack power in this core, so the
+// guardian's share of the bonus is replaced by the hunter's. The multiplier is the factor the description puts on top:
+// Stomp "$201754s1*1.4", Titan's Thunder "$RAP*1.15*0.5" with a coefficient of 0.5. Mastery: Master of Beasts and the
+// other done / taken modifiers are applied by the engine.
+class spell_hun_guardian_attack_power_damage : public SpellScript
+{
+public:
+    explicit spell_hun_guardian_attack_power_damage(float multiplier) : _multiplier(multiplier) { }
+
+private:
+    void CalculateDamage(SpellEffectInfo const& spellEffectInfo, Unit* /*victim*/, int32& /*damage*/, int32& flatMod, float& /*pctMod*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* owner = caster->GetOwner();
+        if (!owner || spellEffectInfo.BonusCoefficientFromAP <= 0.0f)
+            return;
+
+        // the attack power Unit::SpellDamageBonusDone has just put into flatMod for the guardian itself
+        SpellInfo const* spellInfo = GetSpellInfo();
+        bool ranged = spellInfo->IsRangedWeaponSpell() && spellInfo->DmgClass != SPELL_DAMAGE_CLASS_MELEE;
+        float guardianAttackPower = caster->GetTotalAttackPowerValue(ranged ? RANGED_ATTACK : BASE_ATTACK);
+
+        float ownerAttackPower = GetHunterAttackPower(owner) * _multiplier;
+        flatMod += int32(spellEffectInfo.BonusCoefficientFromAP * (ownerAttackPower - guardianAttackPower));
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_hun_guardian_attack_power_damage::CalculateDamage);
+    }
+
+    float _multiplier;
+};
+
+// 34477 - Misdirection
+// Hunter's Advantage (artifact): "When you use Misdirection on your pet, your pet takes $211138s1% less damage for $211138d."
+class spell_hun_hunters_advantage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_HUNTERS_ADVANTAGE_BUFF });
+    }
+
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (target && target->IsPet() && target->GetOwnerGUID() == caster->GetGUID() && caster->HasAura(SPELL_HUNTER_HUNTERS_ADVANTAGE))
+            caster->CastSpell(target, SPELL_HUNTER_HUNTERS_ADVANTAGE_BUFF, true);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_hun_hunters_advantage::HandleAfterHit);
+    }
+};
+
+// 191336 - Hunting Companion (on the pet)
+// Mastery: Hunting Companion (191334): "Your pet's attacks have a $m1% chance to grant you an additional charge of Mongoose
+// Bite." The pet carries this aura through spell_pet_auras and it triggers 191335; the chance is not in its data.
+// Aspect of the Eagle (186289): "an additional $s2% chance". Flanking Strike (Rank 2, 237327): "Flanking strike has double
+// the normal chance to trigger Hunting Companion."
+class spell_hun_hunting_companion : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Unit* owner = GetTarget()->GetOwner();
+        if (!owner || !eventInfo.GetDamageInfo() || !eventInfo.GetDamageInfo()->GetDamage())
+            return false;
+
+        float chance = 0.0f;
+        if (AuraEffect const* mastery = owner->GetAuraEffect(SPELL_HUNTER_MASTERY_HUNTING_COMPANION, EFFECT_0))
+        {
+            chance = float(mastery->GetAmount());
+            if (Player const* player = owner->ToPlayer())
+                chance = player->GetFloatValue(PLAYER_MASTERY) * mastery->GetSpellEffectInfo().BonusCoefficient;
+        }
+
+        if (AuraEffect const* aspectOfTheEagle = owner->GetAuraEffect(SPELL_HUNTER_ASPECT_OF_THE_EAGLE, EFFECT_1))
+            chance += float(aspectOfTheEagle->GetAmount());
+
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        bool flankingStrike = spellInfo && (spellInfo->Id == SPELL_HUNTER_FLANKING_STRIKE_PROC || spellInfo->Id == SPELL_HUNTER_FLANKING_STRIKE_PROC_UP);
+        if (flankingStrike && owner->HasAura(SPELL_HUNTER_FLANKING_STRIKE_R2))
+            chance *= 2.0f;
+
+        return roll_chance_f(chance);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_hun_hunting_companion::CheckProc);
+    }
+};
+
+// 191335 - Hunting Companion
+// "Gain a charge of Mongoose Bite": cast by the pet on itself, the charge belongs to its master.
+class spell_hun_hunting_companion_charge : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_MONGOOSE_BITE });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* hunter = caster->IsPlayer() ? caster : caster->GetOwner();
+        if (!hunter)
+            return;
+
+        RunOnUnitWhenSafe(hunter, [](Unit* unit)
+        {
+            RestoreSpellCharge(unit, SPELL_HUNTER_MONGOOSE_BITE);
+        });
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_hun_hunting_companion_charge::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 187708 - Carve
+// 212436 - Butchery
+// Hellcarver (artifact): "Carve / Butchery deals $m1% increased damage for each additional target hit."
+class spell_hun_hellcarver : public SpellScript
+{
+    void CalculateDamage(SpellEffectInfo const& spellEffectInfo, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod)
+    {
+        AuraEffect const* hellcarver = GetCaster()->GetAuraEffect(SPELL_HUNTER_HELLCARVER, EFFECT_0);
+        if (!hellcarver)
+            return;
+
+        int32 additionalTargets = int32(GetUnitTargetCountForEffect(spellEffectInfo.EffectIndex)) - 1;
+        if (additionalTargets > 0)
+            AddPct(pctMod, hellcarver->GetAmount() * additionalTargets);
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_hun_hellcarver::CalculateDamage);
+    }
+};
+
+// 202589 - Dragonscale Armor (honor talent)
+// "Magical damage over time effects deal $s2% less damage to you." The school mask of the absorb effect is the magic schools.
+class spell_hun_dragonscale_armor : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = -1;
+    }
+
+    void Absorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        absorbAmount = 0;
+        if (dmgInfo.GetDamageType() == DOT)
+            absorbAmount = CalculatePct(dmgInfo.GetDamage(), GetEffectInfo(EFFECT_1).CalcValue());
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hun_dragonscale_armor::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_hun_dragonscale_armor::Absorb, EFFECT_0);
+    }
+};
+
+// 232047 - Hardiness (honor talent)
+// "While above $s2% health, you take $s1% less damage."
+class spell_hun_hardiness : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = -1;
+    }
+
+    void Absorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        absorbAmount = 0;
+        if (GetTarget()->HealthAbovePct(GetEffectInfo(EFFECT_1).CalcValue()))
+            absorbAmount = CalculatePct(dmgInfo.GetDamage(), GetEffectInfo(EFFECT_0).CalcValue());
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hun_hardiness::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_hun_hardiness::Absorb, EFFECT_0);
+    }
+};
+
+// 232045 - Sparring (honor talent)
+// "Physical melee attacks have a $s1% chance to be blunted, dealing $s2% reduced damage."
+class spell_hun_sparring : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = -1;
+    }
+
+    void Absorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        absorbAmount = 0;
+
+        SpellInfo const* spellInfo = dmgInfo.GetSpellInfo();
+        bool meleeAttack = spellInfo ? spellInfo->DmgClass == SPELL_DAMAGE_CLASS_MELEE : dmgInfo.GetAttackType() != RANGED_ATTACK;
+        if (meleeAttack && dmgInfo.GetDamageType() != DOT && roll_chance_i(GetEffectInfo(EFFECT_0).CalcValue()))
+            absorbAmount = CalculatePct(dmgInfo.GetDamage(), GetEffectInfo(EFFECT_1).CalcValue());
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hun_sparring::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_hun_sparring::Absorb, EFFECT_0);
+    }
+};
+
+// 198670 - Piercing Shot
+// "deals up to ${2*$213678sw2} Physical damage to the target and up to $213678sw2 Physical damage to all enemies between you
+// and the target": the line effects and the effects around the target both hit the target, which is the factor 2. "Up to":
+// the shot costs 20 Focus and spends up to 80 more (the optional cost of its power data, which the engine takes when the
+// Focus is there), and it deals its full damage only when all of it was spent.
+class spell_hun_piercing_shot : public SpellScript
+{
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod)
+    {
+        int32 maxCost = 0;
+        for (SpellPowerEntry const* power : GetSpellInfo()->PowerCosts)
+            if (power && power->PowerType == POWER_FOCUS)
+                maxCost += power->ManaCost + int32(power->OptionalCost);
+
+        int32 spent = GetSpell()->GetPowerTypeCostAmount(POWER_FOCUS).value_or(0);
+        if (maxCost > 0 && spent > 0 && spent < maxCost)
+            pctMod *= float(spent) / float(maxCost);
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_hun_piercing_shot::CalculateDamage);
+    }
+};
+
+// Gates the proc trigger data of an aura to one triggering spell:
+// 203755 - Aspect of the Skylord: "Aspect of the Eagle increases all damage you deal"
+// 203757 - Eagle's Bite: "Harpoon applies On the Trail"
+// 238125 - Echoes of Ohn'ara: "Flanking Strike has a $h% chance to summon the spirit of Ohn'ara"
+// 238088 - Feet of Wind: "Aspect of the Cheetah grants you $240777s1% Dodge chance"
+// 191339 - Rapid Killing: "Trueshot also increases your critical strike damage"
+// 202746 - Survival Tactics: "Feign Death removes all harmful magical effects, and reduces damage taken"
+// 203129 - Trueshot Mastery: "Trueshot also restores $203132s1% Focus"
+class spell_hun_proc_on_spell : public AuraScript
+{
+public:
+    explicit spell_hun_proc_on_spell(uint32 spellId) : _spellId(spellId) { }
+
+private:
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ _spellId });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == _spellId;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_hun_proc_on_spell::CheckProc);
+    }
+
+    uint32 _spellId;
+};
+
+// 207081 - Titan's Thunder
+// "Discharge a massive jolt of electricity into all your pets$?s217200[][ and Dire Beasts], causing them to deal Nature
+// damage to their target every $207094t sec. Also causes your next Dire Frenzy to deal additional Nature damage."
+class spell_hun_titans_thunder : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_TITANS_THUNDER_AURA, SPELL_HUNTER_TITANS_THUNDER_DIRE_FRENZY_AURA, SPELL_HUNTER_DIRE_FRENZY });
+    }
+
+    bool HasDireFrenzy() const
+    {
+        Player const* player = GetCaster()->ToPlayer();
+        return player && player->HasSpell(SPELL_HUNTER_DIRE_FRENZY);
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        ObjectGuid casterGuid = GetCaster()->GetGUID();
+        bool petsOnly = HasDireFrenzy();
+        targets.remove_if([casterGuid, petsOnly](WorldObject* object)
+        {
+            Unit* unit = object->ToUnit();
+            if (!unit || unit->GetOwnerGUID() != casterGuid || !unit->HasUnitTypeMask(UNIT_MASK_GUARDIAN) || unit->IsTotem())
+                return true;
+
+            return petsOnly && !unit->IsPet();
+        });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        caster->CastSpell(target, SPELL_HUNTER_TITANS_THUNDER_AURA, true);
+        if (target->IsPet() && HasDireFrenzy())
+            caster->CastSpell(target, SPELL_HUNTER_TITANS_THUNDER_DIRE_FRENZY_AURA, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_hun_titans_thunder::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
+        OnEffectHitTarget += SpellEffectFn(spell_hun_titans_thunder::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 207094 - Titan's Thunder (on the pet or Dire Beast)
+class spell_hun_titans_thunder_periodic : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_TITANS_THUNDER_DAMAGE });
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        Unit* target = GetTarget();
+        if (Unit* victim = target->GetVictim())
+            target->CastSpell(victim, SPELL_HUNTER_TITANS_THUNDER_DAMAGE, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_hun_titans_thunder_periodic::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 199921 - Trailblazer
+// "Your movement speed is increased by $231390s1% anytime you have not attacked for ${$s1/1000} seconds."
+class spell_hun_trailblazer : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_TRAILBLAZER_BUFF });
+    }
+
+    void Restart(AuraEffect const* aurEff)
+    {
+        Unit* target = GetTarget();
+        target->RemoveAurasDueToSpell(SPELL_HUNTER_TRAILBLAZER_BUFF);
+
+        // the event lives in the hunter's own queue; a later attack leaves it with a stale token
+        uint32 token = ++_token;
+        target->m_Events.AddEventAtOffset([target, token]()
+        {
+            Aura* trailblazer = target->GetAura(SPELL_HUNTER_TRAILBLAZER);
+            if (!trailblazer)
+                return;
+
+            spell_hun_trailblazer* script = trailblazer->GetScript<spell_hun_trailblazer>();
+            if (script && script->_token == token)
+                target->CastSpell(target, SPELL_HUNTER_TRAILBLAZER_BUFF, true);
+        }, Milliseconds(aurEff->GetAmount()));
+    }
+
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        Restart(aurEff);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_HUNTER_TRAILBLAZER_BUFF);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        Restart(aurEff);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_hun_trailblazer::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_hun_trailblazer::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectProc += AuraEffectProcFn(spell_hun_trailblazer::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+
+    uint32 _token = 0;
+};
+
+// 187131 - Vulnerable
+// Marked for Death (artifact): "Vulnerable increases your Aimed Shot critical strike chance against the target by $s1%."
+// The effect that does it has no points of its own.
+class spell_hun_vulnerable : public AuraScript
+{
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit* caster = GetCaster())
+            if (AuraEffect const* markedForDeath = caster->GetAuraEffect(SPELL_HUNTER_MARKED_FOR_DEATH, EFFECT_0))
+                amount = markedForDeath->GetAmount();
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hun_vulnerable::CalculateAmount, EFFECT_2, SPELL_AURA_MOD_CRIT_CHANCE_FOR_CASTER_WITH_ABILITIES);
+    }
+};
+
+// 204147 - Windburst
+// Mark of the Windrunner (artifact): "Windburst also applies Vulnerable to the target."
+class spell_hun_windburst : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_VULNERABLE });
+    }
+
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        if (Unit* target = GetHitUnit())
+            if (caster->HasAura(SPELL_HUNTER_MARK_OF_THE_WINDRUNNER))
+                caster->CastSpell(target, SPELL_HUNTER_VULNERABLE, true);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_hun_windburst::HandleAfterHit);
+    }
+};
+
 void AddSC_hunter_spell_scripts()
 {
     RegisterSpellScript(spell_hun_a_murder_of_crows);
+    RegisterSpellScript(spell_hun_aimed_shot);
     RegisterSpellScript(spell_hun_ancient_hysteria);
     RegisterSpellScript(spell_hun_arcane_shot);
     RegisterSpellScript(spell_hun_aspect_cheetah);
@@ -2411,29 +3563,43 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellScript(spell_hun_barrage);
     RegisterSpellScript(spell_hun_beast_cleave);
     RegisterSpellScript(spell_hun_beast_cleave_proc);
+    RegisterSpellScript(spell_hun_big_game_hunter);
     RegisterSpellScript(spell_hun_bombardment);
     RegisterSpellScript(spell_hun_bullseye);
     RegisterSpellScript(spell_hun_bursting_shot);
     RegisterSpellScript(spell_hun_call_pet);
     RegisterSpellScript(spell_hun_camouflage);
+    RegisterSpellScript(spell_hun_careful_aim);
     RegisterSpellScript(spell_hun_carve);
     RegisterSpellScript(spell_hun_chimaera_shot);
     RegisterSpellScript(spell_hun_dire_beast);
     RegisterSpellScript(spell_hun_dire_frenzy);
+    RegisterSpellScript(spell_hun_dragonscale_armor);
+    RegisterSpellScript(spell_hun_dragonsfire_conflagration);
+    RegisterSpellScript(spell_hun_dragonsfire_grenade);
     RegisterSpellScript(spell_hun_exhilaration);
+    RegisterSpellScript(spell_hun_explosive_shot_detonate);
     RegisterAreaTriggerAI(areatrigger_hun_binding_shot);
     RegisterAreaTriggerAI(areatrigger_hun_caltrops);
     RegisterAreaTriggerAI(areatrigger_hun_explosive_trap);
+    RegisterAreaTriggerAI(areatrigger_hun_flare);
     RegisterAreaTriggerAI(areatrigger_hun_freezing_trap);
     RegisterAreaTriggerAI(areatrigger_hun_high_explosive_trap);
+    RegisterAreaTriggerAI(areatrigger_hun_steel_trap);
     RegisterSpellScript(spell_hun_farstrider);
     RegisterSpellScript(spell_hun_feign_death);
+    RegisterSpellScript(spell_hun_freezing_trap);
     RegisterSpellScript(spell_hun_flanking_strike);
     RegisterSpellScript(spell_hun_flanking_strike_proc);
     RegisterSpellScript(spell_hun_flanking_strike_proc_up);
+    RegisterSpellScript(spell_hun_hardiness);
     RegisterSpellScript(spell_hun_harpoon);
+    RegisterSpellScript(spell_hun_hellcarver);
     RegisterSpellScript(spell_hun_throwing_axes);
+    RegisterSpellScript(spell_hun_hunters_advantage);
     RegisterSpellScript(spell_hun_hunters_mark);
+    RegisterSpellScript(spell_hun_hunting_companion);
+    RegisterSpellScript(spell_hun_hunting_companion_charge);
     RegisterSpellScript(spell_hun_hunting_party);
     RegisterSpellScript(spell_hun_intimidation);
     RegisterSpellScript(spell_hun_kill_command);
@@ -2450,9 +3616,10 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellScript(spell_hun_multi_shot);
     RegisterSpellScript(spell_hun_multi_shot_marking_targets);
     RegisterSpellScript(spell_hun_pet_basic_attack);
-    RegisterSpellScript(spell_hun_pet_cobra_spit);
+    RegisterSpellScriptWithArgs(spell_hun_guardian_attack_power_damage, "spell_hun_pet_cobra_spit", 1.0f);
     RegisterSpellScript(spell_hun_pet_heart_of_the_phoenix);
     RegisterSpellScript(spell_hun_pet_thunderstomp);
+    RegisterSpellScript(spell_hun_piercing_shot);
     RegisterSpellScript(spell_hun_posthaste);
     RegisterSpellScript(spell_hun_rangers_net);
     RegisterSpellScript(spell_hun_raptor_strike);
@@ -2460,14 +3627,32 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellScript(spell_hun_scatter_shot);
     RegisterSpellScript(spell_hun_sentinel);
     RegisterSpellScript(spell_hun_snake_hunter);
+    RegisterSpellScript(spell_hun_sparring);
+    RegisterSpellScript(spell_hun_steady_focus);
     RegisterSpellScript(spell_hun_sticky_bomb);
+    RegisterSpellScriptWithArgs(spell_hun_guardian_attack_power_damage, "spell_hun_stomp", 1.4f);
     RegisterSpellScript(spell_hun_tame_beast);
     RegisterAreaTriggerAI(areatrigger_hun_tar_trap);
     RegisterAreaTriggerAI(areatrigger_hun_tar_trap_activate);
     RegisterSpellScript(spell_hun_t9_4p_bonus);
+    RegisterSpellScript(spell_hun_titans_thunder);
+    RegisterSpellScriptWithArgs(spell_hun_guardian_attack_power_damage, "spell_hun_titans_thunder_damage", 1.15f);
+    RegisterSpellScriptWithArgs(spell_hun_guardian_attack_power_damage, "spell_hun_titans_thunder_dire_frenzy", 1.0f);
+    RegisterSpellScript(spell_hun_titans_thunder_periodic);
+    RegisterSpellScript(spell_hun_trailblazer);
     RegisterSpellScript(spell_hun_true_aim);
     RegisterSpellScript(spell_hun_volley);
+    RegisterSpellScript(spell_hun_vulnerable);
     RegisterSpellScript(spell_hun_wild_call);
+    RegisterSpellScript(spell_hun_way_of_the_cobra);
     RegisterSpellScript(spell_hun_way_of_the_moknathal);
+    RegisterSpellScript(spell_hun_windburst);
+    RegisterSpellScriptWithArgs(spell_hun_proc_on_spell, "spell_hun_aspect_of_the_skylord", uint32(SPELL_HUNTER_ASPECT_OF_THE_EAGLE));
+    RegisterSpellScriptWithArgs(spell_hun_proc_on_spell, "spell_hun_eagles_bite", uint32(SPELL_HUNTER_HARPOON));
+    RegisterSpellScriptWithArgs(spell_hun_proc_on_spell, "spell_hun_echoes_of_ohnara", uint32(SPELL_HUNTER_FLANKING_STRIKE));
+    RegisterSpellScriptWithArgs(spell_hun_proc_on_spell, "spell_hun_feet_of_wind", uint32(SPELL_HUNTER_ASPECT_OF_THE_CHEETAH));
+    RegisterSpellScriptWithArgs(spell_hun_proc_on_spell, "spell_hun_rapid_killing", uint32(SPELL_HUNTER_TRUESHOT));
+    RegisterSpellScriptWithArgs(spell_hun_proc_on_spell, "spell_hun_survival_tactics", uint32(SPELL_HUNTER_FEIGN_DEATH));
+    RegisterSpellScriptWithArgs(spell_hun_proc_on_spell, "spell_hun_trueshot_mastery", uint32(SPELL_HUNTER_TRUESHOT));
     new playerScript_hun_black_arrow();
 }

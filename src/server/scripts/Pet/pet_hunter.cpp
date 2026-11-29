@@ -23,11 +23,13 @@
 #include "ScriptMgr.h"
 #include "Containers.h"
 #include "CreatureAIImpl.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "TemporarySummon.h"
 
 enum HunterSpells
 {
+    SPELL_HUNTER_COBRA_SPIT             = 206685, // Spitting Cobra
     SPELL_HUNTER_CRIPPLING_POISON       = 30981, // Viper
     SPELL_HUNTER_DEADLY_POISON_PASSIVE  = 34657, // Venomous Snake
     SPELL_HUNTER_MIND_NUMBING_POISON    = 25810  // Viper
@@ -122,7 +124,56 @@ private:
     uint32 _spellTimer;
 };
 
+// 104493 - Spitting Cobra
+// 194407 - Spitting Cobra: "Summons a Spitting Cobra for $d that attacks your target for $206685s1 Nature damage every 2 sec."
+// The cobra does not move or bite: it spits at whatever its master is fighting.
+struct npc_pet_hunter_spitting_cobra : public ScriptedAI
+{
+    npc_pet_hunter_spitting_cobra(Creature* creature) : ScriptedAI(creature), _spitTimer(0) { }
+
+    void JustAppeared() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void MoveInLineOfSight(Unit* /*who*/) override { }
+
+    void AttackStart(Unit* /*who*/) override { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_spitTimer > diff)
+        {
+            _spitTimer -= diff;
+            return;
+        }
+
+        // nothing to spit at: look again shortly
+        _spitTimer = 500;
+
+        Unit* owner = me->GetOwner();
+        if (!owner || me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        Unit* target = owner->GetVictim();
+        if (!target)
+            if (Player* player = owner->ToPlayer())
+                if (player->IsInCombat())
+                    target = player->GetSelectedUnit();
+
+        if (!target || !me->IsValidAttackTarget(target) || !me->IsWithinLOSInMap(target))
+            return;
+
+        if (me->CastSpell(target, SPELL_HUNTER_COBRA_SPIT, false) == SPELL_CAST_OK)
+            _spitTimer = 2000;
+    }
+
+private:
+    uint32 _spitTimer;
+};
+
 void AddSC_hunter_pet_scripts()
 {
     RegisterCreatureAI(npc_pet_hunter_snake_trap);
+    RegisterCreatureAI(npc_pet_hunter_spitting_cobra);
 }
