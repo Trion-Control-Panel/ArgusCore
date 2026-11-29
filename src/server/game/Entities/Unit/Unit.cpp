@@ -7799,6 +7799,20 @@ void Unit::EnergizeBySpell(Unit* victim, SpellInfo const* spellInfo, int32 damag
     SendEnergizeSpellLog(victim, spellInfo->Id, gain, overEnergize, powerType);
 }
 
+// SPELL_AURA_MOD_SUMMON_DAMAGE sits on the owner and scales the damage of the owner's pets and guardians
+// (Mastery: Master of Beasts, Command, the pet half of Rune of Power / Soul Harvest and of the spec auras).
+static float GetOwnerSummonDamageMultiplier(Unit const* summon)
+{
+    if (summon->GetTypeId() != TYPEID_UNIT || !summon->HasUnitTypeMask(UNIT_MASK_GUARDIAN) || summon->IsTotem())
+        return 1.0f;
+
+    Unit const* owner = summon->GetOwner();
+    if (!owner)
+        return 1.0f;
+
+    return owner->GetTotalAuraMultiplier(SPELL_AURA_MOD_SUMMON_DAMAGE);
+}
+
 int32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, int32 pdamage, DamageEffectType damagetype, SpellEffectInfo const& spellEffectInfo, uint32 stack /*= 1*/, Spell* spell /*= nullptr*/, AuraEffect const* aurEff /*= nullptr*/) const
 {
     if (!spellProto || !victim)
@@ -7914,6 +7928,9 @@ float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, Damage
     // Pet damage?
     if (GetTypeId() == TYPEID_UNIT && !IsPet())
         DoneTotalMod *= ToCreature()->GetSpellDamageMod(ToCreature()->GetCreatureTemplate()->Classification);
+
+    // Pets and guardians: percent bonus granted by the owner
+    DoneTotalMod *= GetOwnerSummonDamageMultiplier(this);
 
     // Versatility
     if (Player* modOwner = GetSpellModOwner())
@@ -8893,6 +8910,10 @@ int32 Unit::MeleeDamageBonusDone(Unit* pVictim, int32 damage, WeaponAttackType a
             DoneTotalMod *= maxModDamagePercentSchool;
         }
     }
+
+    // Pets and guardians: percent bonus granted by the owner (all schools, it is not part of the base melee damage)
+    if (!spellProto || !spellProto->HasAttribute(SPELL_ATTR6_IGNORE_CASTER_DAMAGE_MODIFIERS))
+        DoneTotalMod *= GetOwnerSummonDamageMultiplier(this);
 
     if (!spellProto)
     {

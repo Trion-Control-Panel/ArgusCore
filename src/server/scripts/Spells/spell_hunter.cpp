@@ -1441,7 +1441,7 @@ class spell_hun_kill_command : public SpellScript
 // From the description variables of 34026 (7.3.5):
 // $damage=${1.5*($83381m1+($RAP*3.6))*$<bmMastery>*$<lowNerf>*(1+$@versadmg)}, $lowNerf=${0.5+$min($pl,20)*0.025}
 // Versatility and every other done / taken modifier (Bestial Wrath, target debuffs) come from the bonus calls. $<bmMastery>
-// is Mastery: Master of Beasts (76657), SPELL_AURA_MOD_SUMMON_DAMAGE, which the engine does not implement yet.
+// is Mastery: Master of Beasts (76657), SPELL_AURA_MOD_SUMMON_DAMAGE, which Unit::SpellDamagePctDone applies to the pet.
 class spell_hun_kill_command_proc : public SpellScript
 {
     void HandleDamage(SpellEffIndex /*effIndex*/)
