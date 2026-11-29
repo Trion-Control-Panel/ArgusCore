@@ -26,7 +26,9 @@
 #include "RaceMask.h"
 #include "SharedDefines.h"
 #include "UniqueTrackablePtr.h"
+#include <array>
 #include <set>
+#include <span>
 #include <unordered_map>
 
 class GuildAchievementMgr;
@@ -57,6 +59,8 @@ enum GuildMisc
     GUILD_MASTER_DETHRONE_INACTIVE_DAYS = 90,
     GUILD_RANKS_MIN_COUNT               = 2,
     GUILD_RANKS_MAX_COUNT               = 10,
+    GUILD_PROFESSION_COUNT              = 2,                    // primary professions shown in the roster
+    GUILD_RECIPES_MASK_SIZE             = 300,                  // bytes; one bit per SkillLineAbility.UniqueBit
     GUILD_RANK_NONE                     = 0xFF,
     GUILD_WITHDRAW_MONEY_UNLIMITED      = 0xFFFFFFFF,
     GUILD_WITHDRAW_SLOT_UNLIMITED       = 0xFFFFFFFF,
@@ -303,6 +307,20 @@ class GuildBankRightsAndSlots
 
 using SlotIds = std::set<uint8>;
 
+// One primary profession of a guild member and the recipes known in it
+struct GuildMemberProfessionData
+{
+    uint32 SkillId = 0;
+    uint32 Rank = 0;                                            // current skill value
+    uint32 Step = 0;
+    std::array<uint8, GUILD_RECIPES_MASK_SIZE> Recipes = { };
+
+    bool operator==(GuildMemberProfessionData const& right) const
+    {
+        return SkillId == right.SkillId && Rank == right.Rank && Step == right.Step && Recipes == right.Recipes;
+    }
+};
+
 class TC_GAME_API Guild
 {
     public:
@@ -328,6 +346,12 @@ class TC_GAME_API Guild
 
                 bool LoadFromDB(Field* fields);
                 void SaveToDB(CharacterDatabaseTransaction trans) const;
+
+                // Rebuilds the profession data from an online player. Returns true if anything changed.
+                bool UpdateProfessionData(Player const* player);
+                void LoadProfessionFromDB(uint8 slot, uint32 skillId, uint32 rank, uint32 step, std::span<uint8 const> recipes);
+                void SaveProfessionsToDB() const;
+                GuildMemberProfessionData const& GetProfessionData(uint8 slot) const { return m_professions[slot]; }
 
                 ObjectGuid const& GetGUID() const { return m_guid; }
                 std::string const& GetName() const { return m_name; }
@@ -394,6 +418,8 @@ class TC_GAME_API Guild
                 uint64 m_weekActivity;
                 uint32 m_totalReputation;
                 uint32 m_weekReputation;
+
+                std::array<GuildMemberProfessionData, GUILD_PROFESSION_COUNT> m_professions;
         };
 
     private:
@@ -753,6 +779,7 @@ class TC_GAME_API Guild
         void HandleBuyBankTab(WorldSession* session, uint8 tabId);
         void HandleInviteMember(WorldSession* session, std::string_view name);
         void HandleAcceptMember(WorldSession* session);
+        void HandleDeclineInvitation(WorldSession* session, bool autoDecline);
         void HandleLeaveMember(WorldSession* session);
         void HandleRemoveMember(WorldSession* session, ObjectGuid guid);
         void HandleUpdateMemberRank(WorldSession* session, ObjectGuid guid, bool demote);
@@ -781,6 +808,9 @@ class TC_GAME_API Guild
         void SendMoneyInfo(WorldSession* session) const;
         void SendLoginInfo(WorldSession* session);
         void SendNewsUpdate(WorldSession* session) const;
+        void SendKnownRecipes(WorldSession* session);
+        void SendMembersForRecipe(WorldSession* session, uint32 skillLineId, uint32 spellId);
+        void SendMemberRecipes(WorldSession* session, ObjectGuid memberGuid, uint32 skillLineId);
 
         // Send events
         void SendEventBankMoneyChanged() const;
@@ -794,6 +824,7 @@ class TC_GAME_API Guild
         void LoadGuildNewsLogFromDB(Field* fields);
         void LoadRankFromDB(Field* fields);
         bool LoadMemberFromDB(Field* fields);
+        void LoadMemberProfessionFromDB(Field* fields);
         bool LoadEventLogFromDB(Field* fields);
         void LoadBankRightFromDB(Field* fields);
         void LoadBankTabFromDB(Field* fields);
@@ -867,6 +898,8 @@ class TC_GAME_API Guild
 
         std::vector<RankInfo> m_ranks;
         std::unordered_map<ObjectGuid, Member> m_members;
+        std::unordered_map<ObjectGuid, ObjectGuid> m_pendingInvites;    // invitee -> inviter, until answered
+        time_t m_professionRefreshTime = 0;                             // next refresh of online members' professions
         std::vector<BankTab> m_bankTabs;
 
         // These are actually ordered lists. The first element is the oldest entry.
@@ -927,6 +960,7 @@ class TC_GAME_API Guild
         bool _CreateRank(CharacterDatabaseTransaction trans, std::string_view name, uint32 rights);
         // Update account number when member added/removed from guild
         void _UpdateAccountsNumber();
+        void _UpdateMemberProfessions(Member& member, Player const* player);
         bool _IsLeader(Player* player) const;
         void _DeleteBankItems(CharacterDatabaseTransaction trans, bool removeItemsFromDB = false);
         bool _ModifyBankMoney(CharacterDatabaseTransaction trans, uint64 amount, bool add);

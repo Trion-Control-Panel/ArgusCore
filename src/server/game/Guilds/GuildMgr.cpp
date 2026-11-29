@@ -227,6 +227,37 @@ void GuildMgr::LoadGuilds()
         }
     }
 
+    // 3.1. Load the professions and known recipes of the guild members
+    TC_LOG_INFO("server.loading", "Loading guild member professions...");
+    {
+        uint32 oldMSTime = getMSTime();
+
+                                                //           0           1       2       3          4            5            6
+        QueryResult result = CharacterDatabase.Query("SELECT gm.guildid, p.guid, p.slot, p.skillId, p.skillRank, p.skillStep, p.recipes "
+                                                     "FROM guild_member_profession p INNER JOIN guild_member gm ON gm.guid = p.guid");
+
+        if (!result)
+            TC_LOG_INFO("server.loading", ">> Loaded 0 guild member professions. DB table `guild_member_profession` is empty.");
+        else
+        {
+            uint32 count = 0;
+
+            do
+            {
+                Field* fields = result->Fetch();
+                uint64 guildId = fields[0].GetUInt64();
+
+                if (Guild* guild = GetGuildById(guildId))
+                    guild->LoadMemberProfessionFromDB(fields);
+
+                ++count;
+            }
+            while (result->NextRow());
+
+            TC_LOG_INFO("server.loading", ">> Loaded {} guild member professions in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        }
+    }
+
     // 4. Load all guild bank tab rights
     TC_LOG_INFO("server.loading", "Loading bank tab rights...");
     {

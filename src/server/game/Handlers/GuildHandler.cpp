@@ -73,7 +73,42 @@ void WorldSession::HandleGuildDeclineInvitation(WorldPackets::Guild::GuildDeclin
     if (GetPlayer()->GetGuildId())
         return;
 
+    if (Guild* guild = sGuildMgr->GetGuildById(GetPlayer()->GetGuildIdInvited()))
+        guild->HandleDeclineInvitation(this, false);
+
     GetPlayer()->SetGuildIdInvited(UI64LIT(0));
+}
+
+void WorldSession::HandleGuildAutoDeclineInvitation(WorldPackets::Guild::GuildAutoDeclineInvitation& /*decline*/)
+{
+    if (GetPlayer()->GetGuildId())
+        return;
+
+    if (Guild* guild = sGuildMgr->GetGuildById(GetPlayer()->GetGuildIdInvited()))
+        guild->HandleDeclineInvitation(this, true);
+
+    GetPlayer()->SetGuildIdInvited(UI64LIT(0));
+}
+
+void WorldSession::HandleGuildQueryRecipes(WorldPackets::Guild::GuildQueryRecipes& packet)
+{
+    if (Guild* guild = GetPlayer()->GetGuild())
+        if (guild->GetGUID() == packet.GuildGUID)
+            guild->SendKnownRecipes(this);
+}
+
+void WorldSession::HandleGuildQueryMembersForRecipe(WorldPackets::Guild::GuildQueryMembersForRecipe& packet)
+{
+    if (Guild* guild = GetPlayer()->GetGuild())
+        if (guild->GetGUID() == packet.GuildGUID)
+            guild->SendMembersForRecipe(this, packet.SkillLineID, packet.SpellID);
+}
+
+void WorldSession::HandleGuildQueryMemberRecipes(WorldPackets::Guild::GuildQueryMemberRecipes& packet)
+{
+    if (Guild* guild = GetPlayer()->GetGuild())
+        if (guild->GetGUID() == packet.GuildGUID)
+            guild->SendMemberRecipes(this, packet.GuildMember, packet.SkillLineID);
 }
 
 void WorldSession::HandleGuildGetRoster(WorldPackets::Guild::GuildGetRoster& /*packet*/)
@@ -459,6 +494,33 @@ void WorldSession::HandleSplitGuildBankItem(WorldPackets::Guild::SplitGuildBankI
 
     guild->SwapItems(GetPlayer(), splitGuildBankItem.BankTab, splitGuildBankItem.BankSlot,
         splitGuildBankItem.BankTab1, splitGuildBankItem.BankSlot1, splitGuildBankItem.StackCount);
+}
+
+void WorldSession::HandleGuildBankSwapItems(WorldPackets::Guild::GuildBankSwapItems& swapItems)
+{
+    if (!GetPlayer()->GetGameObjectIfCanInteractWith(swapItems.Banker, GAMEOBJECT_TYPE_GUILD_BANK))
+        return;
+
+    Guild* guild = GetPlayer()->GetGuild();
+    if (!guild)
+        return;
+
+    uint32 stackCount = swapItems.StackCount > 0 ? uint32(swapItems.StackCount) : 0;
+
+    if (swapItems.BankOnly)
+    {
+        guild->SwapItems(GetPlayer(), swapItems.BankTab1, swapItems.BankSlot1, swapItems.BankTab, swapItems.BankSlot, stackCount);
+        return;
+    }
+
+    bool toChar = swapItems.ToSlot != 0;
+    if (swapItems.AutoStore && toChar)
+        guild->SwapItemsWithInventory(GetPlayer(), true, swapItems.BankTab, swapItems.BankSlot, INVENTORY_SLOT_BAG_0, NULL_SLOT, 0);
+    else if (!Player::IsInventoryPos(swapItems.ContainerSlot, swapItems.ContainerItemSlot))
+        GetPlayer()->SendEquipError(EQUIP_ERR_INTERNAL_BAG_ERROR, nullptr);
+    else
+        guild->SwapItemsWithInventory(GetPlayer(), toChar, swapItems.BankTab, swapItems.BankSlot,
+            swapItems.ContainerSlot, swapItems.ContainerItemSlot, stackCount);
 }
 
 void WorldSession::HandleGuildBankBuyTab(WorldPackets::Guild::GuildBankBuyTab& packet)

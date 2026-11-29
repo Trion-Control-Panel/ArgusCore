@@ -2716,6 +2716,33 @@ LOCK TABLES `guild_member` WRITE;
 UNLOCK TABLES;
 
 --
+-- Table structure for table `guild_member_profession`
+--
+
+DROP TABLE IF EXISTS `guild_member_profession`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `guild_member_profession` (
+  `guid` bigint unsigned NOT NULL,
+  `slot` tinyint unsigned NOT NULL COMMENT 'primary profession slot, 0 or 1',
+  `skillId` smallint unsigned NOT NULL DEFAULT '0' COMMENT 'SkillLine.db2 id',
+  `skillRank` smallint unsigned NOT NULL DEFAULT '0' COMMENT 'skill value at the last update',
+  `skillStep` smallint unsigned NOT NULL DEFAULT '0',
+  `recipes` binary(300) NOT NULL COMMENT 'known recipes, one bit per SkillLineAbility.db2 UniqueBit',
+  PRIMARY KEY (`guid`,`slot`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Guild member professions and known recipes';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `guild_member_profession`
+--
+
+LOCK TABLES `guild_member_profession` WRITE;
+/*!40000 ALTER TABLE `guild_member_profession` DISABLE KEYS */;
+/*!40000 ALTER TABLE `guild_member_profession` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `guild_member_withdraw`
 --
 

@@ -947,4 +947,89 @@ WorldPacket const* GuildNameChanged::Write()
 
     return &_worldPacket;
 }
+
+WorldPacket const* GuildInviteDeclined::Write()
+{
+    _worldPacket << SizedString::BitsSize<6>(Name);
+    _worldPacket << Bits<1>(AutoDecline);
+    _worldPacket.FlushBits();
+
+    _worldPacket << uint32(VirtualRealmAddress);
+    _worldPacket << SizedString::Data(Name);
+
+    return &_worldPacket;
+}
+
+void GuildQueryRecipes::Read()
+{
+    _worldPacket >> GuildGUID;
+}
+
+WorldPacket const* GuildKnownRecipes::Write()
+{
+    _worldPacket << uint32(Recipes.size());
+    for (GuildRecipesData const& recipes : Recipes)
+    {
+        _worldPacket << int32(recipes.SkillLineID);
+        _worldPacket.append(recipes.SkillLineBitArray.data(), recipes.SkillLineBitArray.size());
+    }
+
+    return &_worldPacket;
+}
+
+void GuildQueryMembersForRecipe::Read()
+{
+    _worldPacket >> GuildGUID;
+    _worldPacket >> SkillLineID;
+    _worldPacket >> SpellID;
+    _worldPacket >> UniqueBit;
+}
+
+WorldPacket const* GuildMembersWithRecipe::Write()
+{
+    _worldPacket << int32(SkillLineID);
+    _worldPacket << int32(SpellID);
+    _worldPacket << uint32(Members.size());
+    for (ObjectGuid const& member : Members)
+        _worldPacket << member;
+
+    return &_worldPacket;
+}
+
+void GuildQueryMemberRecipes::Read()
+{
+    _worldPacket >> GuildMember;
+    _worldPacket >> GuildGUID;
+    _worldPacket >> SkillLineID;
+}
+
+WorldPacket const* GuildMemberRecipes::Write()
+{
+    _worldPacket << Member;
+    _worldPacket << int32(SkillLineID);
+    _worldPacket << int32(SkillRank);
+    _worldPacket << int32(SkillStep);
+    _worldPacket.append(SkillLineBitArray.data(), SkillLineBitArray.size());
+
+    return &_worldPacket;
+}
+
+void GuildBankSwapItems::Read()
+{
+    _worldPacket >> Banker;
+    _worldPacket >> BankTab;
+    _worldPacket >> BankSlot;
+    _worldPacket >> ItemID;
+    _worldPacket >> BankTab1;
+    _worldPacket >> BankSlot1;
+    _worldPacket >> ItemID1;
+    _worldPacket >> BankItemCount;
+    _worldPacket >> ContainerSlot;
+    _worldPacket >> ContainerItemSlot;
+    _worldPacket >> ToSlot;
+    _worldPacket >> StackCount;
+    _worldPacket.ResetBitPos();
+    _worldPacket >> Bits<1>(BankOnly);
+    _worldPacket >> Bits<1>(AutoStore);
+}
 }

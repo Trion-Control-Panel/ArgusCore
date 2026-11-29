@@ -46,6 +46,9 @@ size_t const MAX_GUILD_BANK_TAB_TEXT_LEN = 500;
 
 uint32 const EMBLEM_PRICE = 10 * GOLD;
 
+// Online members' professions are re-read from the players at most this often when the recipe list is requested
+time_t const GUILD_PROFESSION_REFRESH_INTERVAL = 30;
+
 inline uint64 GetGuildBankTabPrice(uint8 tabId)
 {
     // these prices are in gold units, not copper
@@ -605,6 +608,82 @@ void Guild::Member::SaveToDB(CharacterDatabaseTransaction trans) const
     stmt->setString(3, m_publicNote);
     stmt->setString(4, m_officerNote);
     CharacterDatabase.ExecuteOrAppend(trans, stmt);
+}
+
+bool Guild::Member::UpdateProfessionData(Player const* player)
+{
+    bool changed = false;
+    for (uint8 slot = 0; slot < GUILD_PROFESSION_COUNT; ++slot)
+    {
+        GuildMemberProfessionData profession;
+
+        uint32 skillId = player->GetUInt32Value(PLAYER_PROFESSION_SKILL_LINE_1 + slot);
+        if (player->HasSkill(skillId))
+        {
+            profession.SkillId = skillId;
+            profession.Rank = player->GetSkillValue(skillId);
+            profession.Step = player->GetSkillStep(skillId);
+
+            if (std::vector<SkillLineAbilityEntry const*> const* abilities = sDB2Manager.GetSkillLineAbilitiesBySkill(skillId))
+            {
+                for (SkillLineAbilityEntry const* ability : *abilities)
+                {
+                    if (ability->UniqueBit <= 0 || uint32(ability->UniqueBit) >= GUILD_RECIPES_MASK_SIZE * 8)
+                        continue;
+
+                    if (player->HasSpell(ability->Spell))
+                        profession.Recipes[ability->UniqueBit / 8] |= uint8(1 << (ability->UniqueBit % 8));
+                }
+            }
+        }
+
+        if (!(profession == m_professions[slot]))
+        {
+            m_professions[slot] = profession;
+            changed = true;
+        }
+    }
+
+    return changed;
+}
+
+void Guild::Member::LoadProfessionFromDB(uint8 slot, uint32 skillId, uint32 rank, uint32 step, std::span<uint8 const> recipes)
+{
+    if (slot >= GUILD_PROFESSION_COUNT || recipes.size() != GUILD_RECIPES_MASK_SIZE)
+        return;
+
+    GuildMemberProfessionData& profession = m_professions[slot];
+    profession.SkillId = skillId;
+    profession.Rank = rank;
+    profession.Step = step;
+    std::copy(recipes.begin(), recipes.end(), profession.Recipes.begin());
+}
+
+void Guild::Member::SaveProfessionsToDB() const
+{
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GUILD_MEMBER_PROFESSIONS);
+    stmt->setUInt64(0, m_guid.GetCounter());
+    trans->Append(stmt);
+
+    for (uint8 slot = 0; slot < GUILD_PROFESSION_COUNT; ++slot)
+    {
+        GuildMemberProfessionData const& profession = m_professions[slot];
+        if (!profession.SkillId)
+            continue;
+
+        stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_GUILD_MEMBER_PROFESSION);
+        stmt->setUInt64(0, m_guid.GetCounter());
+        stmt->setUInt8(1, slot);
+        stmt->setUInt16(2, uint16(profession.SkillId));
+        stmt->setUInt16(3, uint16(profession.Rank));
+        stmt->setUInt16(4, uint16(profession.Step));
+        stmt->setBinary(5, std::span<uint8 const>(profession.Recipes));
+        trans->Append(stmt);
+    }
+
+    CharacterDatabase.CommitTransaction(trans);
 }
 
 // Loads member's data from database.
@@ -1319,7 +1398,13 @@ void Guild::HandleRoster(WorldSession* session)
         memberData.GuildReputation = int32(member.GetTotalReputation());
         memberData.LastSave = member.GetInactiveDays();
 
-        //GuildRosterProfessionData
+        for (uint8 i = 0; i < GUILD_PROFESSION_COUNT; ++i)
+        {
+            GuildMemberProfessionData const& profession = member.GetProfessionData(i);
+            memberData.Profession[i].DbID = int32(profession.SkillId);
+            memberData.Profession[i].Rank = int32(profession.Rank);
+            memberData.Profession[i].Step = int32(profession.Step);
+        }
 
         memberData.VirtualRealmAddress = GetVirtualRealmAddress();
         memberData.Status = member.GetFlags();
@@ -1700,6 +1785,14 @@ void Guild::HandleInviteMember(WorldSession* session, std::string_view name)
 
     TC_LOG_DEBUG("guild", "Player {} invited {} to join his Guild", player->GetName(), pInvitee->GetName());
 
+    // Forget invitations that were never answered, then remember who sent this one
+    std::erase_if(m_pendingInvites, [this](std::pair<ObjectGuid const, ObjectGuid> const& pendingInvite)
+    {
+        Player const* invitee = ObjectAccessor::FindConnectedPlayer(pendingInvite.first);
+        return !invitee || invitee->GetGuildIdInvited() != m_id;
+    });
+    m_pendingInvites[pInvitee->GetGUID()] = player->GetGUID();
+
     pInvitee->SetGuildIdInvited(m_id);
     _LogEvent(GUILD_EVENT_LOG_INVITE_PLAYER, player->GetGUID().GetCounter(), pInvitee->GetGUID().GetCounter());
 
@@ -1739,6 +1832,27 @@ void Guild::HandleAcceptMember(WorldSession* session)
 
     CharacterDatabaseTransaction trans(nullptr);
     AddMember(trans, player->GetGUID());
+}
+
+void Guild::HandleDeclineInvitation(WorldSession* session, bool autoDecline)
+{
+    Player* player = session->GetPlayer();
+
+    auto itr = m_pendingInvites.find(player->GetGUID());
+    if (itr == m_pendingInvites.end())
+        return;
+
+    ObjectGuid inviterGuid = itr->second;
+    m_pendingInvites.erase(itr);
+
+    if (Player* inviter = ObjectAccessor::FindConnectedPlayer(inviterGuid))
+    {
+        WorldPackets::Guild::GuildInviteDeclined declined;
+        declined.Name = player->GetName();
+        declined.VirtualRealmAddress = GetVirtualRealmAddress();
+        declined.AutoDecline = autoDecline;
+        inviter->SendDirectMessage(declined.Write());
+    }
 }
 
 void Guild::HandleLeaveMember(WorldSession* session)
@@ -2121,6 +2235,7 @@ void Guild::HandleMemberLogout(WorldSession* session)
     if (Member* member = GetMember(player->GetGUID()))
     {
         member->SetStats(player);
+        _UpdateMemberProfessions(*member, player);
         member->UpdateLogoutTime();
         member->ResetFlags();
     }
@@ -2320,7 +2435,117 @@ void Guild::SendLoginInfo(WorldSession* session)
     player->GetSession()->SendPacket(packet.Write());
 
     member->SetStats(player);
+    _UpdateMemberProfessions(*member, player);
     member->AddFlag(GUILDMEMBER_STATUS_ONLINE);
+}
+
+void Guild::_UpdateMemberProfessions(Member& member, Player const* player)
+{
+    if (member.UpdateProfessionData(player))
+        member.SaveProfessionsToDB();
+}
+
+void Guild::SendKnownRecipes(WorldSession* session)
+{
+    time_t now = GameTime::GetGameTime();
+    if (now >= m_professionRefreshTime)
+    {
+        m_professionRefreshTime = now + GUILD_PROFESSION_REFRESH_INTERVAL;
+        for (auto& [guid, member] : m_members)
+            if (Player const* player = member.FindPlayer())
+                _UpdateMemberProfessions(member, player);
+    }
+    else if (Member* member = GetMember(session->GetPlayer()->GetGUID()))
+        _UpdateMemberProfessions(*member, session->GetPlayer());
+
+    WorldPackets::Guild::GuildKnownRecipes knownRecipes;
+    for (auto const& [guid, member] : m_members)
+    {
+        for (uint8 slot = 0; slot < GUILD_PROFESSION_COUNT; ++slot)
+        {
+            GuildMemberProfessionData const& profession = member.GetProfessionData(slot);
+            if (!profession.SkillId)
+                continue;
+
+            auto itr = std::find_if(knownRecipes.Recipes.begin(), knownRecipes.Recipes.end(), [&](WorldPackets::Guild::GuildRecipesData const& recipes)
+            {
+                return recipes.SkillLineID == int32(profession.SkillId);
+            });
+
+            if (itr == knownRecipes.Recipes.end())
+            {
+                itr = knownRecipes.Recipes.emplace(knownRecipes.Recipes.end());
+                itr->SkillLineID = int32(profession.SkillId);
+            }
+
+            for (std::size_t i = 0; i < profession.Recipes.size(); ++i)
+                itr->SkillLineBitArray[i] |= profession.Recipes[i];
+        }
+    }
+
+    session->SendPacket(knownRecipes.Write());
+}
+
+void Guild::SendMembersForRecipe(WorldSession* session, uint32 skillLineId, uint32 spellId)
+{
+    std::vector<SkillLineAbilityEntry const*> const* abilities = sDB2Manager.GetSkillLineAbilitiesBySkill(skillLineId);
+    if (!abilities)
+        return;
+
+    // The bit is taken from the client data here, never from the packet
+    auto abilityItr = std::find_if(abilities->begin(), abilities->end(), [spellId](SkillLineAbilityEntry const* ability)
+    {
+        return ability->Spell == int32(spellId) && ability->UniqueBit > 0 && uint32(ability->UniqueBit) < GUILD_RECIPES_MASK_SIZE * 8;
+    });
+
+    if (abilityItr == abilities->end())
+        return;
+
+    uint32 uniqueBit = uint32((*abilityItr)->UniqueBit);
+
+    WorldPackets::Guild::GuildMembersWithRecipe membersWithRecipe;
+    membersWithRecipe.SkillLineID = int32(skillLineId);
+    membersWithRecipe.SpellID = int32(spellId);
+    for (auto const& [guid, member] : m_members)
+    {
+        for (uint8 slot = 0; slot < GUILD_PROFESSION_COUNT; ++slot)
+        {
+            GuildMemberProfessionData const& profession = member.GetProfessionData(slot);
+            if (profession.SkillId == skillLineId && (profession.Recipes[uniqueBit / 8] & (1 << (uniqueBit % 8))) != 0)
+            {
+                membersWithRecipe.Members.push_back(guid);
+                break;
+            }
+        }
+    }
+
+    session->SendPacket(membersWithRecipe.Write());
+}
+
+void Guild::SendMemberRecipes(WorldSession* session, ObjectGuid memberGuid, uint32 skillLineId)
+{
+    Member* member = GetMember(memberGuid);
+    if (!member || !skillLineId)
+        return;
+
+    if (Player const* player = member->FindPlayer())
+        _UpdateMemberProfessions(*member, player);
+
+    for (uint8 slot = 0; slot < GUILD_PROFESSION_COUNT; ++slot)
+    {
+        GuildMemberProfessionData const& profession = member->GetProfessionData(slot);
+        if (profession.SkillId != skillLineId)
+            continue;
+
+        WorldPackets::Guild::GuildMemberRecipes memberRecipes;
+        memberRecipes.Member = memberGuid;
+        memberRecipes.SkillLineID = int32(profession.SkillId);
+        memberRecipes.SkillRank = int32(profession.Rank);
+        memberRecipes.SkillStep = int32(profession.Step);
+        memberRecipes.SkillLineBitArray = profession.Recipes;
+        session->SendPacket(memberRecipes.Write());
+        return;
+    }
 }
 
 void Guild::SendEventBankMoneyChanged() const
@@ -2462,6 +2687,28 @@ bool Guild::LoadMemberFromDB(Field* fields)
 
     sCharacterCache->UpdateCharacterGuildId(playerGuid, GetId());
     return true;
+}
+
+void Guild::LoadMemberProfessionFromDB(Field* fields)
+{
+    ObjectGuid playerGuid(ObjectGuid::Create<HighGuid::Player>(fields[1].GetUInt64()));
+    Member* member = GetMember(playerGuid);
+    if (!member)
+        return;
+
+    uint8 slot = fields[2].GetUInt8();
+    uint32 skillId = fields[3].GetUInt16();
+    std::span<uint8 const> recipes = fields[6].GetBinaryView();
+
+    SkillLineEntry const* skillLine = sSkillLineStore.LookupEntry(skillId);
+    if (slot >= GUILD_PROFESSION_COUNT || recipes.size() != GUILD_RECIPES_MASK_SIZE || !skillLine || skillLine->CategoryID != SKILL_CATEGORY_PROFESSION)
+    {
+        TC_LOG_ERROR("guild", "Table `guild_member_profession` has an invalid row for {} (slot {}, skill {}), skipped.",
+            playerGuid.ToString(), slot, skillId);
+        return;
+    }
+
+    member->LoadProfessionFromDB(slot, skillId, fields[4].GetUInt16(), fields[5].GetUInt16(), recipes);
 }
 
 void Guild::LoadBankRightFromDB(Field* fields)
@@ -2735,6 +2982,8 @@ bool Guild::AddMember(CharacterDatabaseTransaction trans, ObjectGuid guid, Optio
     else if (sCharacterCache->GetCharacterGuildIdByGuid(guid))
         return false;
 
+    m_pendingInvites.erase(guid);
+
     // Remove all player signs from another petitions
     // This will be prevent attempt to join many guilds and corrupt guild data integrity
     Player::RemovePetitionsAndSigns(guid);
@@ -3004,6 +3253,10 @@ bool Guild::HasAnyRankRight(GuildRankId rankId, GuildRankRights rights) const
 void Guild::_DeleteMemberFromDB(CharacterDatabaseTransaction trans, ObjectGuid::LowType lowguid)
 {
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GUILD_MEMBER);
+    stmt->setUInt64(0, lowguid);
+    CharacterDatabase.ExecuteOrAppend(trans, stmt);
+
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GUILD_MEMBER_PROFESSIONS);
     stmt->setUInt64(0, lowguid);
     CharacterDatabase.ExecuteOrAppend(trans, stmt);
 }

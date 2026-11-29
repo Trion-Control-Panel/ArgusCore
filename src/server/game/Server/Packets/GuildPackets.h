@@ -1172,6 +1172,127 @@ namespace WorldPackets
             ObjectGuid GuildGUID;
             std::string GuildName;
         };
+
+        class GuildAutoDeclineInvitation final : public ClientPacket
+        {
+        public:
+            explicit GuildAutoDeclineInvitation(WorldPacket&& packet) : ClientPacket(CMSG_GUILD_AUTO_DECLINE_INVITATION, std::move(packet)) { }
+
+            void Read() override { }
+        };
+
+        class GuildInviteDeclined final : public ServerPacket
+        {
+        public:
+            explicit GuildInviteDeclined() : ServerPacket(SMSG_GUILD_INVITE_DECLINED, 1 + 4 + 12) { }
+
+            WorldPacket const* Write() override;
+
+            std::string Name;
+            uint32 VirtualRealmAddress = 0;
+            bool AutoDecline = false;
+        };
+
+        class GuildQueryRecipes final : public ClientPacket
+        {
+        public:
+            explicit GuildQueryRecipes(WorldPacket&& packet) : ClientPacket(CMSG_GUILD_QUERY_RECIPES, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid GuildGUID;
+        };
+
+        struct GuildRecipesData
+        {
+            int32 SkillLineID = 0;
+            std::array<uint8, GUILD_RECIPES_MASK_SIZE> SkillLineBitArray = { };
+        };
+
+        class GuildKnownRecipes final : public ServerPacket
+        {
+        public:
+            explicit GuildKnownRecipes() : ServerPacket(SMSG_GUILD_KNOWN_RECIPES, 4) { }
+
+            WorldPacket const* Write() override;
+
+            std::vector<GuildRecipesData> Recipes;
+        };
+
+        class GuildQueryMembersForRecipe final : public ClientPacket
+        {
+        public:
+            explicit GuildQueryMembersForRecipe(WorldPacket&& packet) : ClientPacket(CMSG_GUILD_QUERY_MEMBERS_FOR_RECIPE, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid GuildGUID;
+            uint32 SkillLineID = 0;
+            uint32 SpellID = 0;
+            uint32 UniqueBit = 0;
+        };
+
+        class GuildMembersWithRecipe final : public ServerPacket
+        {
+        public:
+            explicit GuildMembersWithRecipe() : ServerPacket(SMSG_GUILD_MEMBERS_WITH_RECIPE, 4 + 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            int32 SkillLineID = 0;
+            int32 SpellID = 0;
+            std::vector<ObjectGuid> Members;
+        };
+
+        class GuildQueryMemberRecipes final : public ClientPacket
+        {
+        public:
+            explicit GuildQueryMemberRecipes(WorldPacket&& packet) : ClientPacket(CMSG_GUILD_QUERY_MEMBER_RECIPES, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid GuildMember;
+            ObjectGuid GuildGUID;
+            uint32 SkillLineID = 0;
+        };
+
+        class GuildMemberRecipes final : public ServerPacket
+        {
+        public:
+            explicit GuildMemberRecipes() : ServerPacket(SMSG_GUILD_MEMBER_RECIPES, 16 + 4 + 4 + 4 + GUILD_RECIPES_MASK_SIZE) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid Member;
+            int32 SkillLineID = 0;
+            int32 SkillRank = 0;
+            int32 SkillStep = 0;
+            std::array<uint8, GUILD_RECIPES_MASK_SIZE> SkillLineBitArray = { };
+        };
+
+        // Older single message for every guild bank item move; the per-operation messages replaced it
+        class GuildBankSwapItems final : public ClientPacket
+        {
+        public:
+            explicit GuildBankSwapItems(WorldPacket&& packet) : ClientPacket(CMSG_GUILD_BANK_SWAP_ITEMS, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid Banker;
+            uint8 BankTab = 0;
+            uint8 BankSlot = 0;
+            int32 ItemID = 0;
+            uint8 BankTab1 = 0;
+            uint8 BankSlot1 = 0;
+            int32 ItemID1 = 0;
+            int32 BankItemCount = 0;
+            uint8 ContainerSlot = 0;
+            uint8 ContainerItemSlot = 0;
+            uint8 ToSlot = 0;
+            int32 StackCount = 0;
+            bool BankOnly = false;
+            bool AutoStore = false;
+        };
     }
 }
 

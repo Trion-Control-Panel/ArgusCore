@@ -394,6 +394,11 @@ namespace WorldPackets
         class GuildChallengeUpdateRequest;
         class SaveGuildEmblem;
         class GuildSetAchievementTracking;
+        class GuildAutoDeclineInvitation;
+        class GuildQueryRecipes;
+        class GuildQueryMembersForRecipe;
+        class GuildQueryMemberRecipes;
+        class GuildBankSwapItems;
     }
 
     namespace GuildFinder
@@ -1390,6 +1395,11 @@ class TC_GAME_API WorldSession
         void HandleGuildOfficerRemoveMember(WorldPackets::Guild::GuildOfficerRemoveMember& packet);
         void HandleGuildAcceptInvite(WorldPackets::Guild::AcceptGuildInvite& invite);
         void HandleGuildDeclineInvitation(WorldPackets::Guild::GuildDeclineInvitation& decline);
+        void HandleGuildAutoDeclineInvitation(WorldPackets::Guild::GuildAutoDeclineInvitation& decline);
+        void HandleGuildQueryRecipes(WorldPackets::Guild::GuildQueryRecipes& packet);
+        void HandleGuildQueryMembersForRecipe(WorldPackets::Guild::GuildQueryMembersForRecipe& packet);
+        void HandleGuildQueryMemberRecipes(WorldPackets::Guild::GuildQueryMemberRecipes& packet);
+        void HandleGuildBankSwapItems(WorldPackets::Guild::GuildBankSwapItems& swapItems);
         void HandleGuildEventLogQuery(WorldPackets::Guild::GuildEventLogQuery& packet);
         void HandleGuildGetRoster(WorldPackets::Guild::GuildGetRoster& packet);
         void HandleRequestGuildRewardsList(WorldPackets::Guild::RequestGuildRewardsList& packet);
