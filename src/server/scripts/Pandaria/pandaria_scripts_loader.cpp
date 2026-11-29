@@ -28,6 +28,8 @@ void AddSC_zone_kun_lai_summit();
 void AddSC_zone_townlong_steppes();
 // Dread Wastes
 void AddSC_zone_dread_wastes();
+// The Veiled Stair
+void AddSC_zone_the_veiled_stair();
 // Mogu'shan Palace
 void AddSC_instance_mogu_shan_palace();
 void AddSC_boss_trial_of_the_king();
@@ -113,6 +115,8 @@ void AddPandariaScripts()
     AddSC_zone_townlong_steppes();
     // Dread Wastes
     AddSC_zone_dread_wastes();
+    // The Veiled Stair
+    AddSC_zone_the_veiled_stair();
     // Mogu'shan Palace
     AddSC_instance_mogu_shan_palace();
     AddSC_boss_trial_of_the_king();
