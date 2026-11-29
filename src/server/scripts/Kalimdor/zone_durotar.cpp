@@ -16,6 +16,7 @@
  */
 
 #include "CreatureAIImpl.h"
+#include "CrossPartitionGuard.h"
 #include "GameObject.h"
 #include "MotionMaster.h"
 #include "Player.h"
@@ -28,6 +29,7 @@
 #include "ScriptedGossip.h"
 #include "PassiveAI.h"
 #include "ObjectAccessor.h"
+#include "TemporarySummon.h"
 
 namespace Scripts::Kalimdor::Durotar
 {
@@ -1267,6 +1269,292 @@ class spell_teleport_timer_horde : public AuraScript
         AfterEffectRemove += AuraEffectRemoveFn(spell_teleport_timer_horde::HandleAfterEffectRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
+
+// Runs `action` now, or at the map's serial barrier when `a` and `b` belong to different partitions
+template <typename Action>
+static void DurotarDoWithPair(WorldObject* a, WorldObject* b, Action action)
+{
+    if (!Trinity::MapPartitioning::GuardAndDeferCrossPartitionPair(a->GetMap(), a, b, false, action))
+        action(a, b);
+}
+
+// Quest 24814 - An Ancient Enemy (Spitescale Cove)
+namespace AncientEnemy
+{
+    static constexpr uint32 NpcVoljin           = 38225;
+    static constexpr uint32 NpcZarjira          = 38306;
+    static constexpr uint32 NpcManifestation    = 38302;
+    static constexpr uint32 NpcVanira           = 38437;
+    static constexpr uint32 NpcZuni             = 38423;
+
+    static constexpr uint32 GossipMenuVoljin    = 11020;
+
+    static constexpr uint32 SpellFrostbolt      = 46987;
+    static constexpr uint32 SpellEarthShock     = 73255;
+    static constexpr uint32 SpellSoulScar       = 73432;
+
+    static constexpr uint8 SayZarjiraIntro      = 0;
+    static constexpr uint8 SayZarjiraHalfHealth = 1;
+    static constexpr uint8 SayVaniraSpirits     = 0;
+
+    static constexpr int32 ActionStartFight     = 1;
+
+    static constexpr uint32 EventFrostbolt      = 1;
+    static constexpr uint32 EventEarthShock     = 2;
+    static constexpr uint32 EventManifestation  = 3;
+    static constexpr uint32 EventSoulScar       = 1;
+    static constexpr uint32 EventEndEvent       = 1;
+
+    Position const VoljinFightPos   = { -719.185f, -5595.53f, 25.6f };
+    Position const VaniraFightPos   = { -717.664f, -5598.82f, 25.501f };
+    Position const ZuniFightPos     = { -724.957f, -5590.3f, 25.6f };
+}
+
+// 38225 - Vol'jin (Spitescale Cove)
+struct npc_voljin_spitescale_cove : public ScriptedAI
+{
+    npc_voljin_spitescale_cove(Creature* creature) : ScriptedAI(creature), _eventRunning(false) { }
+
+    bool OnGossipSelect(Player* player, uint32 menuId, uint32 /*gossipListId*/) override
+    {
+        if (menuId != AncientEnemy::GossipMenuVoljin)
+            return false;
+
+        CloseGossipMenuFor(player);
+        player->TalkedToCreature(me->GetEntry(), me->GetGUID());
+
+        if (_eventRunning)
+            return true;
+
+        Creature* zarjira = me->FindNearestCreature(AncientEnemy::NpcZarjira, 60.0f, true);
+        if (!zarjira)
+            return true;
+
+        _eventRunning = true;
+        _events.ScheduleEvent(AncientEnemy::EventEndEvent, 3min);
+
+        me->SetWalk(false);
+        me->GetMotionMaster()->MovePoint(0, AncientEnemy::VoljinFightPos);
+        MoveCompanion(AncientEnemy::NpcVanira, AncientEnemy::VaniraFightPos, true);
+        MoveCompanion(AncientEnemy::NpcZuni, AncientEnemy::ZuniFightPos, false);
+
+        ObjectGuid playerGUID = player->GetGUID();
+        DurotarDoWithPair(me, zarjira, [playerGUID](WorldObject* /*voljin*/, WorldObject* target)
+        {
+            if (CreatureAI* ai = target->ToCreature()->AI())
+                ai->SetGUID(playerGUID, AncientEnemy::ActionStartFight);
+        });
+        return true;
+    }
+
+    void DoAction(int32 action) override
+    {
+        // Zar'jira died or evaded: everyone goes back home
+        if (action == AncientEnemy::ActionStartFight && _eventRunning)
+            _events.RescheduleEvent(AncientEnemy::EventEndEvent, 10s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        if (_events.ExecuteEvent() == AncientEnemy::EventEndEvent)
+        {
+            _eventRunning = false;
+            for (uint32 entry : { AncientEnemy::NpcVanira, AncientEnemy::NpcZuni })
+                if (Creature* companion = me->FindNearestCreature(entry, 60.0f, true))
+                    DurotarDoWithPair(me, companion, [](WorldObject* /*voljin*/, WorldObject* target)
+                    {
+                        target->ToCreature()->GetMotionMaster()->MoveTargetedHome();
+                    });
+            me->GetMotionMaster()->MoveTargetedHome();
+        }
+
+        UpdateVictim();
+    }
+
+private:
+    void MoveCompanion(uint32 entry, Position const& pos, bool talk)
+    {
+        Creature* companion = me->FindNearestCreature(entry, 30.0f, true);
+        if (!companion)
+            return;
+
+        DurotarDoWithPair(me, companion, [pos, talk](WorldObject* /*voljin*/, WorldObject* target)
+        {
+            Creature* creature = target->ToCreature();
+            creature->SetWalk(false);
+            creature->GetMotionMaster()->MovePoint(0, pos);
+            if (talk && creature->AI())
+                creature->AI()->Talk(AncientEnemy::SayVaniraSpirits);
+        });
+    }
+
+    EventMap _events;
+    bool _eventRunning;
+};
+
+// 38306 - Zar'jira
+struct npc_zarjira : public ScriptedAI
+{
+    npc_zarjira(Creature* creature) : ScriptedAI(creature), _summons(creature), _saidHalfHealth(false) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+        _saidHalfHealth = false;
+        me->SetImmuneToPC(true);
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        if (id != AncientEnemy::ActionStartFight || me->IsInCombat())
+            return;
+
+        Player* player = ObjectAccessor::GetPlayer(*me, guid);
+        if (!player)
+            return;
+
+        me->SetImmuneToPC(false);
+        Talk(AncientEnemy::SayZarjiraIntro, player);
+        AttackStart(player);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(AncientEnemy::EventFrostbolt, 1s);
+        _events.ScheduleEvent(AncientEnemy::EventEarthShock, 6s, 9s);
+        _events.ScheduleEvent(AncientEnemy::EventManifestation, 4s);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo*/) override
+    {
+        if (!_saidHalfHealth && me->HealthBelowPctDamaged(50, damage))
+        {
+            _saidHalfHealth = true;
+            Talk(AncientEnemy::SayZarjiraHalfHealth);
+        }
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+
+        Unit* victim = me->GetVictim();
+        if (!victim)
+            return;
+
+        DurotarDoWithPair(summon, victim, [](WorldObject* manifestation, WorldObject* target)
+        {
+            if (CreatureAI* ai = manifestation->ToCreature()->AI())
+                ai->AttackStart(target->ToUnit());
+        });
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _summons.DespawnAll();
+        NotifyVoljin();
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        ScriptedAI::EnterEvadeMode(why);
+        NotifyVoljin();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case AncientEnemy::EventFrostbolt:
+                    DoCastVictim(AncientEnemy::SpellFrostbolt);
+                    _events.Repeat(4s, 6s);
+                    break;
+                case AncientEnemy::EventEarthShock:
+                    DoCastVictim(AncientEnemy::SpellEarthShock);
+                    _events.Repeat(10s, 14s);
+                    break;
+                case AncientEnemy::EventManifestation:
+                    // 71996 Summon Manifestation targets spell_target_position rows that do not exist: summon directly instead
+                    if (_summons.size() < 3)
+                        me->SummonCreature(AncientEnemy::NpcManifestation, me->GetRandomNearPosition(8.0f), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 10s);
+                    _events.Repeat(12s, 16s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+    }
+
+private:
+    void NotifyVoljin()
+    {
+        Creature* voljin = me->FindNearestCreature(AncientEnemy::NpcVoljin, 80.0f, true);
+        if (!voljin)
+            return;
+
+        DurotarDoWithPair(me, voljin, [](WorldObject* /*zarjira*/, WorldObject* target)
+        {
+            if (CreatureAI* ai = target->ToCreature()->AI())
+                ai->DoAction(AncientEnemy::ActionStartFight);
+        });
+    }
+
+    EventMap _events;
+    SummonList _summons;
+    bool _saidHalfHealth;
+};
+
+// 38302 - Manifestation of the Sea Witch
+struct npc_manifestation_of_the_sea_witch : public ScriptedAI
+{
+    npc_manifestation_of_the_sea_witch(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(AncientEnemy::EventSoulScar, 1s, 4s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        if (_events.ExecuteEvent() == AncientEnemy::EventSoulScar)
+        {
+            DoCastVictim(AncientEnemy::SpellSoulScar);
+            _events.Repeat(5s, 10s);
+        }
+    }
+
+private:
+    EventMap _events;
+};
 }
 
 void AddSC_durotar()
@@ -1310,6 +1598,9 @@ void AddSC_durotar()
     new quest_proving_pit<NPC_TRAINER_ZABRAX>("quest_proving_pit_monk");
     RegisterCreatureAI(npc_voljin_garrosh_vision);
     RegisterCreatureAI(npc_voljin_thrall_vision);
+    RegisterCreatureAI(npc_voljin_spitescale_cove);
+    RegisterCreatureAI(npc_zarjira);
+    RegisterCreatureAI(npc_manifestation_of_the_sea_witch);
 
     // AreaTriggers
     new at_hellscreams_fist_gunship();
