@@ -24,8 +24,11 @@
 #include "ScriptMgr.h"
 #include "AreaTrigger.h"
 #include "AreaTriggerAI.h"
+#include "CellImpl.h"
 #include "Containers.h"
+#include "Creature.h"
 #include "DynamicObject.h"
+#include "GridNotifiersImpl.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -35,6 +38,7 @@
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include <array>
 #include <numeric>
 
 enum DeathKnightSpells
@@ -124,7 +128,7 @@ enum DeathKnightSpells
     SPELL_DK_GOREFIENDS_GRASP_JUMP              = 146599,
     SPELL_DK_FESTERING_WOUND_BURST              = 194311,
     SPELL_DK_RUNIC_POWER_REGEN                  = 195757,
-    SPELL_DK_APOCALYPSE_SUMMON                  = 205491,
+    SPELL_DK_APOCALYPSE_SUMMON                  = 221180,
     SPELL_DK_DEATH_GATE_ACHERUS_FORTRESS        = 187753,
     SPELL_DK_CADAVEROUS_PALLOR_HEAL              = 213726,
     SPELL_DK_CHILL_STREAK_BOUNCE                = 204165,
@@ -173,12 +177,83 @@ enum DeathKnightSpells
     SPELL_DK_VAMPIRIC_BLOOD                     = 55233,
     SPELL_DK_WINTER_IS_COMING                   = 207170,
     SPELL_DK_WINTER_IS_COMING_STACK             = 211794,
-    SPELL_DK_WINTER_IS_COMING_STUN              = 207171
+    SPELL_DK_WINTER_IS_COMING_STUN              = 207171,
+    SPELL_DK_ABOMINATIONS_MIGHT                 = 207161,
+    SPELL_DK_BLOOD_FEAST_HEAL                   = 219711,
+    SPELL_DK_DEATHS_HARBINGER                   = 238080,
+    SPELL_DK_GRAVITATIONAL_PULL                 = 191721,
+    SPELL_DK_GRAVITATIONAL_PULL_SLOW            = 191719,
+    SPELL_DK_HEART_STRIKE                       = 206930,
+    SPELL_DK_HOWLING_BLAST                      = 49184,
+    SPELL_DK_FROST_STRIKE                       = 49143,
+    SPELL_DK_MARROWREND                         = 195182,
+    SPELL_DK_ANTI_MAGIC_SHELL                   = 48707,
+    SPELL_DK_OUTBREAK                           = 77575,
+    SPELL_DK_OVER_POWERED                       = 189097,
+    SPELL_DK_OVER_POWERED_ENERGIZE              = 189096,
+    SPELL_DK_SCOURGE_THE_UNBELIEVER             = 191494,
+    SPELL_DK_SCOURGE_THE_UNBELIEVER_ENERGIZE    = 191492,
+    SPELL_DK_SKELETAL_SHATTERING                = 192558,
+    SPELL_DK_UNENDING_THIRST                    = 192567,
+    SPELL_DK_UNENDING_THIRST_BUFF               = 216019,
+    SPELL_DK_ABOMINATIONS_MIGHT_STUN            = 207165,
+    SPELL_DK_ABOMINATIONS_MIGHT_DAZE            = 211831,
+    SPELL_DK_ALL_WILL_SERVE                     = 194916,
+    SPELL_DK_BLOODWORMS                         = 195679,
+    SPELL_DK_BLOODWORM_BURST                    = 197509,
+    SPELL_DK_CHAINS_OF_ICE                      = 45524,
+    SPELL_DK_CHILL_STREAK_CHILLED               = 204206,
+    SPELL_DK_CHILL_STREAK_DAMAGE                = 204167,
+    SPELL_DK_CHILL_STREAK_MISSILE               = 204199,
+    SPELL_DK_DARK_ARBITER                       = 207349,
+    SPELL_DK_DARK_ARBITER_TRACKER               = 212412,
+    SPELL_DK_DEATHCHILL                         = 204080,
+    SPELL_DK_DEATHCHILL_ROOT                    = 204085,
+    SPELL_DK_FROZEN_CENTER                      = 204135,
+    SPELL_DK_FROZEN_CENTER_ROOT                 = 233395,
+    SPELL_DK_INEXORABLE_ASSAULT                 = 253593,
+    SPELL_DK_INEXORABLE_ASSAULT_BUFF            = 253595,
+    SPELL_DK_INEXORABLE_ASSAULT_DAMAGE          = 253597,
+    SPELL_DK_INEXORABLE_ASSAULT_PERIODIC        = 253594,
+    SPELL_DK_INFECTED_CLAWS                     = 207272,
+    SPELL_DK_RAISE_SKULKER                      = 196910,
+    SPELL_DK_RAPID_DECOMPOSITION                = 194662,
+    SPELL_DK_RAPID_DECOMPOSITION_ENERGIZE       = 255203,
+    SPELL_DK_SHADOW_EMPOWERMENT                 = 211947,
+    SPELL_DK_SPECTRAL_DEFLECTION                = 211078,
+    SPELL_DK_TIGHTENING_GRASP                   = 206970,
+    SPELL_DK_TIGHTENING_GRASP_SLOW              = 143375,
+    SPELL_DK_TREMBLE_BEFORE_ME                  = 206960,
+    SPELL_DK_TREMBLE_BEFORE_ME_FEAR             = 206961,
+    SPELL_DK_TREMBLE_BEFORE_ME_IMMUNITY         = 206962,
+    SPELL_DK_TUNDRA_STALKER                     = 204132,
+    SPELL_DK_VOLATILE_SHIELDING                 = 207188,
+    SPELL_DK_WALKING_DEAD                       = 202731,
+    SPELL_DK_WALKING_DEAD_DEBUFF                = 212610,
+
+    // Risen Ally (ghoul / geist) and abomination abilities: the first of each pair is what the
+    // ability casts, the second what it casts while Dark Transformation is on the pet
+    SPELL_DK_PET_CLAW                           = 91776,
+    SPELL_DK_PET_SWEEPING_CLAWS                 = 91778,
+    SPELL_DK_PET_GNAW                           = 91800,
+    SPELL_DK_PET_MONSTROUS_BLOW                 = 91797,
+    SPELL_DK_PET_LEAP                           = 91809,
+    SPELL_DK_PET_SHAMBLING_RUSH                 = 91802,
+    SPELL_DK_PET_HUDDLE                         = 91838,
+    SPELL_DK_PET_PUTRID_BULWARK                 = 91837,
+    SPELL_DK_PET_CLEAVER                        = 212335,
+    SPELL_DK_PET_VILE_GAS                       = 212338,
+    SPELL_DK_PET_POWERFUL_SMASH                 = 212337,
+    SPELL_DK_PET_PROTECTIVE_BILE                = 212385,
+    SPELL_DK_PET_GASTRIC_BLOAT                  = 212383,
+    SPELL_DK_PET_HOOK                           = 212469,
+    SPELL_DK_PET_FLESH_HOOK                     = 212470
 };
 
 enum Misc
 {
-    NPC_DK_DANCING_RUNE_WEAPON                  = 27893
+    NPC_DK_DANCING_RUNE_WEAPON                  = 27893,
+    NPC_DK_VALKYR_BATTLEMAIDEN                  = 100876
 };
 
 // Readies up to `count` depleted runes. Spells whose effect energizes Runes get this from the engine
@@ -319,8 +394,15 @@ public:
     {
         absorbedAmount += absorbAmount;
 
+        int32 runicPower = CalculatePct(absorbAmount, 2 * absorbAmount * 100 / maxHealth);
+
+        // 207188 - Volatile Shielding: "[...] and generates $s2% additional Runic Power". The absorb
+        // half of the talent is a spell modifier on this spell's EFFECT_1 and needs nothing here.
+        if (AuraEffect const* volatileShielding = GetTarget()->GetAuraEffect(SPELL_DK_VOLATILE_SHIELDING, EFFECT_1))
+            AddPct(runicPower, volatileShielding->GetAmount());
+
         CastSpellExtraArgs args(aurEff);
-        args.AddSpellMod(SPELLVALUE_BASE_POINT0, CalculatePct(absorbAmount, 2 * absorbAmount * 100 / maxHealth));
+        args.AddSpellMod(SPELLVALUE_BASE_POINT0, runicPower);
         GetTarget()->CastSpell(GetTarget(), SPELL_DK_RUNIC_POWER_ENERGIZE, args);
     }
 
@@ -669,6 +751,44 @@ struct at_dk_death_and_decay : AreaTriggerAI
 {
     using AreaTriggerAI::AreaTriggerAI;
 
+    // 206970 - Tightening Grasp: "your Death and Decay also reduces the movement speed of enemies
+    // within its radius by $143375s1%". 143375 is a persistent area aura with the duration of
+    // Death and Decay, placed on the same ground.
+    void OnCreate(Spell const* /*creatingSpell*/) override
+    {
+        if (Unit* caster = at->GetCaster())
+            if (caster->HasAura(SPELL_DK_TIGHTENING_GRASP))
+                caster->CastSpell(at->GetPosition(), SPELL_DK_TIGHTENING_GRASP_SLOW, true);
+    }
+
+    // 194662 - Rapid Decomposition: "while in your Death and Decay you generate ${$255203s1/10}
+    // Runic Power every $s3 sec"
+    void OnUpdate(uint32 diff) override
+    {
+        _rapidDecompositionTimer += diff;
+        if (_rapidDecompositionTimer < 1000)
+            return;
+
+        Unit* caster = at->GetCaster();
+        if (!caster)
+            return;
+
+        AuraEffect const* rapidDecomposition = caster->GetAuraEffect(SPELL_DK_RAPID_DECOMPOSITION, EFFECT_0);
+        if (!rapidDecomposition)
+        {
+            _rapidDecompositionTimer = 0;
+            return;
+        }
+
+        uint32 interval = uint32(std::max(rapidDecomposition->GetSpellInfo()->GetEffect(EFFECT_2).CalcValue(caster), 1)) * IN_MILLISECONDS;
+        if (_rapidDecompositionTimer < interval)
+            return;
+
+        _rapidDecompositionTimer = 0;
+        if (at->GetInsideUnits().count(caster->GetGUID()))
+            caster->CastSpell(caster, SPELL_DK_RAPID_DECOMPOSITION_ENERGIZE, true);
+    }
+
     void OnUnitEnter(Unit* unit) override
     {
         HandleOwnGroundEffectEnter(at, unit);
@@ -677,6 +797,45 @@ struct at_dk_death_and_decay : AreaTriggerAI
     void OnUnitExit(Unit* unit) override
     {
         HandleOwnGroundEffectExit(at, unit);
+    }
+
+private:
+    uint32 _rapidDecompositionTimer = 0;
+};
+
+// 52212 - Death and Decay (damage)
+// 206960 - Tremble Before Me: "Enemies damaged by your Death and Decay have a chance to cower in
+// place for $206961d, but cannot suffer from this effect more than once per $206962d." The talent
+// states no chance in its text; its only number is the dummy value of its aura effect (3), which
+// is used as the percentage. 206962 is the marker that blocks the next cower.
+class spell_dk_death_and_decay_damage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_TREMBLE_BEFORE_ME_FEAR, SPELL_DK_TREMBLE_BEFORE_ME_IMMUNITY });
+    }
+
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!target || GetHitDamage() <= 0)
+            return;
+
+        AuraEffect const* trembleBeforeMe = caster->GetAuraEffect(SPELL_DK_TREMBLE_BEFORE_ME, EFFECT_0);
+        if (!trembleBeforeMe || target->HasAura(SPELL_DK_TREMBLE_BEFORE_ME_IMMUNITY, caster->GetGUID()))
+            return;
+
+        if (!roll_chance_i(trembleBeforeMe->GetAmount()))
+            return;
+
+        caster->CastSpell(target, SPELL_DK_TREMBLE_BEFORE_ME_FEAR, true);
+        caster->CastSpell(target, SPELL_DK_TREMBLE_BEFORE_ME_IMMUNITY, true);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_dk_death_and_decay_damage::HandleAfterHit);
     }
 };
 
@@ -761,6 +920,20 @@ class spell_dk_death_grip_initial : public SpellScript
         GetHitUnit()->CastSpell(GetCaster(), SPELL_DK_DEATH_GRIP_JUMP, true);
         if (GetCaster()->HasAura(SPELL_DK_BLOOD))
             GetCaster()->CastSpell(GetHitUnit(), SPELL_DK_DEATH_GRIP_TAUNT, true);
+
+        // 202731 - Walking Dead: "Your Death Grip causes the target to be unable to move faster
+        // than normal movement speed for $212610d"
+        if (GetCaster()->HasAura(SPELL_DK_WALKING_DEAD))
+            GetCaster()->CastSpell(GetHitUnit(), SPELL_DK_WALKING_DEAD_DEBUFF, true);
+
+        // 191721 - Gravitational Pull (artifact trait): "Death Grip also reduces its target's
+        // movement speed by $191719s1% for $191719d"
+        if (GetCaster()->HasAura(SPELL_DK_GRAVITATIONAL_PULL))
+            GetCaster()->CastSpell(GetHitUnit(), SPELL_DK_GRAVITATIONAL_PULL_SLOW, true);
+
+        // 204080 - Deathchill: "Your Death Grip automatically applies Chains of Ice free of cost"
+        if (GetCaster()->HasAura(SPELL_DK_DEATHCHILL))
+            GetCaster()->CastSpell(GetHitUnit(), SPELL_DK_CHAINS_OF_ICE, true);
     }
 
     void Register() override
@@ -1208,30 +1381,94 @@ class spell_dk_cadaverous_pallor : public AuraScript
     }
 };
 
-// 204199 - Chill Streak (PvP Honor Talent)
-// Bounces between caster and target, decrementing a counter each time; the actual damage is
-// carried by a second effect on this same spell (see spell_dk_chill_streak_damage below).
+// Chill Streak (PvP Honor Talent): "Deals $204167m1% of the target's total health in Frost damage
+// and reduces their movement speed [...]. Chill Streak bounces up to $m1 times between closest
+// targets." The client data splits it over five spells, none of which triggers another:
+//   204160  the ability: a dummy on the target, its value is the number of bounces
+//   204167  the hit: damage, plus a 0.3 sec dummy aura on the victim
+//   204206  Chilled, the slow
+//   204165  picks the next victim: one enemy within 8 yd of the last one
+//   204199  the missile that flies from the last victim to the next one
+// They are chained here as 204160 -> 204167 -> (aura ends) 204165 -> 204199 -> 204167 -> ...
+// The bounces left travel in the dummy aura of 204167 and in the value of 204165 / 204199.
+
+// 204160 - Chill Streak
+class spell_dk_chill_streak_cast : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_CHILL_STREAK_DAMAGE });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_DK_CHILL_STREAK_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+            .AddSpellMod(SPELLVALUE_BASE_POINT2, GetEffectValue()));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dk_chill_streak_cast::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 204165 - Chill Streak (selects the next victim)
+class spell_dk_chill_streak_bounce : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_CHILL_STREAK_MISSILE });
+    }
+
+    // "between closest targets": the unit the streak comes from is not a candidate
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit const* source = GetExplTargetUnit();
+        targets.remove_if([source](WorldObject const* target) { return target == source; });
+        if (!source || targets.size() <= 1)
+            return;
+
+        targets.sort(Trinity::ObjectDistanceOrderPred(source));
+        targets.resize(1);
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        Unit* source = GetExplTargetUnit();
+        if (!source)
+            return;
+
+        source->CastSpell(GetHitUnit(), SPELL_DK_CHILL_STREAK_MISSILE, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+            .AddSpellMod(SPELLVALUE_BASE_POINT0, GetEffectValue())
+            .SetOriginalCaster(GetCaster()->GetGUID()));
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dk_chill_streak_bounce::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_dk_chill_streak_bounce::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 204199 - Chill Streak (missile between two victims)
+// Cast by the last victim with the Death Knight as original caster; its value is the number of
+// bounces left, this one included.
 class spell_dk_chill_streak : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DK_CHILL_STREAK_BOUNCE });
+        return ValidateSpellInfo({ SPELL_DK_CHILL_STREAK_DAMAGE });
     }
 
     void HandleDummy(SpellEffIndex /*effIndex*/) const
     {
-        Unit* caster = GetCaster();
+        Unit* deathKnight = GetOriginalCaster();
         Unit* target = GetHitUnit();
-        if (!caster || !target)
+        if (!deathKnight || !target || GetEffectValue() <= 0)
             return;
 
-        int32 remaining = GetEffectValue() - 1;
-        if (remaining <= 0)
-            return;
-
-        caster->CastSpell(target, SPELL_DK_CHILL_STREAK_BOUNCE, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
-            .AddSpellMod(SPELLVALUE_BASE_POINT0, remaining)
-            .SetOriginalCaster(GetOriginalCaster() ? GetOriginalCaster()->GetGUID() : caster->GetGUID()));
+        deathKnight->CastSpell(target, SPELL_DK_CHILL_STREAK_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+            .AddSpellMod(SPELLVALUE_BASE_POINT2, GetEffectValue() - 1));
     }
 
     void Register() override
@@ -1243,15 +1480,51 @@ class spell_dk_chill_streak : public SpellScript
 // 204167 - Chill Streak (damage)
 class spell_dk_chill_streak_damage : public SpellScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_CHILL_STREAK_CHILLED });
+    }
+
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
         if (Unit* target = GetHitUnit())
             SetHitDamage(int32(target->CountPctFromMaxHealth(GetEffectValue())));
     }
 
+    void HandleAfterHit()
+    {
+        if (Unit* target = GetHitUnit())
+            GetCaster()->CastSpell(target, SPELL_DK_CHILL_STREAK_CHILLED, true);
+    }
+
     void Register() override
     {
         OnEffectLaunchTarget += SpellEffectFn(spell_dk_chill_streak_damage::HandleDummy, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
+        AfterHit += SpellHitFn(spell_dk_chill_streak_damage::HandleAfterHit);
+    }
+};
+
+// 204167 - Chill Streak (the dummy aura on the victim: when it ends the streak moves on)
+class spell_dk_chill_streak_damage_aura : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_CHILL_STREAK_BOUNCE });
+    }
+
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE || aurEff->GetAmount() <= 0)
+            return;
+
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), SPELL_DK_CHILL_STREAK_BOUNCE, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+                .AddSpellMod(SPELLVALUE_BASE_POINT0, aurEff->GetAmount()));
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dk_chill_streak_damage_aura::HandleRemove, EFFECT_2, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -1630,13 +1903,20 @@ class spell_dk_raise_dead : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DK_RAISE_DEAD_SUMMON });
+        return ValidateSpellInfo({ SPELL_DK_RAISE_DEAD_SUMMON, SPELL_DK_SLUDGE_BELCHER_SUMMON, SPELL_DK_RAISE_SKULKER });
     }
 
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
-        uint32 spellId = SPELL_DK_RAISE_DEAD_SUMMON;
-        GetCaster()->CastSpell(nullptr, spellId, true);
+        Unit* caster = GetCaster();
+
+        // 207313 - Sludge Belcher: "Raise Dead now summons an abomination instead of a ghoul"
+        uint32 spellId = caster->HasAura(SPELL_DK_SLUDGE_BELCHER) ? SPELL_DK_SLUDGE_BELCHER_SUMMON : SPELL_DK_RAISE_DEAD_SUMMON;
+        caster->CastSpell(nullptr, spellId, true);
+
+        // 194916 - All Will Serve: "Your Raise Dead spell summons an additional skeletal minion"
+        if (caster->HasAura(SPELL_DK_ALL_WILL_SERVE))
+            caster->CastSpell(caster, SPELL_DK_RAISE_SKULKER, true);
     }
 
     void Register() override
@@ -1707,6 +1987,11 @@ public:
         if (player->GetClass() != CLASS_DEATH_KNIGHT)
             return;
 
+        // 253593 - Inexorable Assault: its ticker (253594) is cast when the talent is applied (see
+        // spell_dk_inexorable_assault); this brings it back should anything have removed it since
+        if (player->HasAura(SPELL_DK_INEXORABLE_ASSAULT) && !player->HasAura(SPELL_DK_INEXORABLE_ASSAULT_PERIODIC))
+            player->CastSpell(player, SPELL_DK_INEXORABLE_ASSAULT_PERIODIC, true);
+
         HandleRunesSpent(player, spell->GetPowerTypeCostAmount(POWER_RUNES).value_or(0));
 
         Optional<int32> rpSpent = spell->GetPowerTypeCostAmount(POWER_RUNIC_POWER);
@@ -1725,6 +2010,24 @@ public:
                     .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
                     .TriggeringSpell = spell
                 });
+
+        // 207349 - Dark Arbiter: "The Val'kyr will gain $211947s1% increased damage for every $s5
+        // Runic Power you spend." The Runic Power spent while she is out (in tenths) is kept in
+        // the dummy aura the summon spell leaves on the Death Knight (212412).
+        if (AuraEffect* arbiter = player->GetAuraEffect(SPELL_DK_DARK_ARBITER_TRACKER, EFFECT_0))
+        {
+            SpellInfo const* darkArbiter = sSpellMgr->AssertSpellInfo(SPELL_DK_DARK_ARBITER, DIFFICULTY_NONE);
+            SpellInfo const* empowerment = sSpellMgr->AssertSpellInfo(SPELL_DK_SHADOW_EMPOWERMENT, DIFFICULTY_NONE);
+            if (darkArbiter->GetEffects().size() > std::size_t(EFFECT_4))
+            {
+                int32 perRunicPower = darkArbiter->GetEffect(EFFECT_4).CalcValue(player) * 10;
+                int32 spent = arbiter->GetAmount() + *rpSpent;
+                arbiter->ChangeAmount(spent);
+                if (perRunicPower > 0)
+                    player->CastSpell(player, SPELL_DK_SHADOW_EMPOWERMENT, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+                        .AddSpellMod(SPELLVALUE_BASE_POINT0, spent / perRunicPower * empowerment->GetEffect(EFFECT_0).CalcValue(player)));
+            }
+        }
 
         if (player->HasSpell(SPELL_DK_RED_THIRST))
         {
@@ -1852,18 +2155,36 @@ class spell_dk_empower_rune_weapon : public SpellScript
 // Plague Strike). Only this Chilblains interaction is Legion-appropriate.
 class spell_dk_chilblains : public SpellScript
 {
+    void HandleBeforeCast()
+    {
+        Unit const* target = GetExplTargetUnit();
+        _hadChainsOfIce = target && target->HasAura(GetSpellInfo()->Id, GetCaster()->GetGUID());
+    }
+
     void HandleOnHit()
     {
         Player* player = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
         Unit* target = GetHitUnit();
-        if (player && target && player->HasAura(SPELL_DK_CHILBLAINS))
+        if (!player || !target)
+            return;
+
+        if (player->HasAura(SPELL_DK_CHILBLAINS))
             player->CastSpell(target, SPELL_DK_CHAINS_OF_ICE_ROOT, true);
+
+        // 204080 - Deathchill: "when you Chains of Ice a target already afflicted by your Chains of
+        // Ice you Freeze them, rooting them in place for $204085d"
+        if (_hadChainsOfIce && player->HasAura(SPELL_DK_DEATHCHILL))
+            player->CastSpell(target, SPELL_DK_DEATHCHILL_ROOT, true);
     }
 
     void Register() override
     {
+        BeforeCast += SpellCastFn(spell_dk_chilblains::HandleBeforeCast);
         OnHit += SpellHitFn(spell_dk_chilblains::HandleOnHit);
     }
+
+private:
+    bool _hadChainsOfIce = false;
 };
 
 // 194913 - Glacial Advance: casts a spreading line of ice damage away from the caster.
@@ -1917,7 +2238,15 @@ class spell_dk_obliterate : public SpellScript
 {
     void HandleHit(SpellEffIndex /*effIndex*/)
     {
-        ConsumeKillingMachine(GetCaster());
+        Unit* caster = GetCaster();
+        ConsumeKillingMachine(caster);
+
+        // 189097 - Over-Powered (artifact trait): "Obliterate has a $h% chance to generate ${$m1/10}
+        // additional Runic Power". The energize spell (189096) has no value of its own.
+        if (AuraEffect const* overPowered = caster->GetAuraEffect(SPELL_DK_OVER_POWERED, EFFECT_0))
+            if (roll_chance_i(overPowered->GetSpellInfo()->ProcChance))
+                caster->CastSpell(caster, SPELL_DK_OVER_POWERED_ENERGIZE, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+                    .AddSpellMod(SPELLVALUE_BASE_POINT0, overPowered->GetAmount()));
     }
 
     void Register() override
@@ -1926,11 +2255,60 @@ class spell_dk_obliterate : public SpellScript
     }
 };
 
+// 222024 - Obliterate (main hand strike)
+// 207161 - Abomination's Might: "Obliterate critical strikes have a $h% chance to drive lesser
+// enemies to the ground, stunning them for $207165d. Players are Dazed for $211831d instead."
+// Rolled on the main hand strike only, so that one Obliterate is one chance. Which creatures are
+// "lesser" is left to their stun immunity.
+class spell_dk_obliterate_damage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_ABOMINATIONS_MIGHT, SPELL_DK_ABOMINATIONS_MIGHT_STUN, SPELL_DK_ABOMINATIONS_MIGHT_DAZE });
+    }
+
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!target || !IsHitCrit() || !target->IsAlive())
+            return;
+
+        Aura const* abominationsMight = caster->GetAura(SPELL_DK_ABOMINATIONS_MIGHT);
+        if (!abominationsMight || !roll_chance_i(abominationsMight->GetSpellInfo()->ProcChance))
+            return;
+
+        caster->CastSpell(target, target->GetTypeId() == TYPEID_PLAYER ? SPELL_DK_ABOMINATIONS_MIGHT_DAZE : SPELL_DK_ABOMINATIONS_MIGHT_STUN, true);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_dk_obliterate_damage::HandleAfterHit);
+    }
+};
+
 // 207230 - Frostscythe
 // "This attack benefits from Killing Machine": it has to consume the buff as Obliterate does, or
 // every Frostscythe for the rest of the buff's duration is a guaranteed critical strike.
+// "Critical strikes with Frostscythe deal $s3 times normal damage": the engine doubles a critical
+// strike after this hook, so the damage of a critical hit is scaled by $s3 / 2 here.
 class spell_dk_frostscythe : public SpellScript
 {
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
+    }
+
+    void HandleOnHit()
+    {
+        if (!IsHitCrit())
+            return;
+
+        int32 critMultiplier = GetEffectInfo(EFFECT_2).CalcValue(GetCaster());
+        if (critMultiplier > 2)
+            SetHitDamage(GetHitDamage() * critMultiplier / 2);
+    }
+
     void HandleAfterCast()
     {
         ConsumeKillingMachine(GetCaster());
@@ -1938,6 +2316,7 @@ class spell_dk_frostscythe : public SpellScript
 
     void Register() override
     {
+        OnHit += SpellHitFn(spell_dk_frostscythe::HandleOnHit);
         AfterCast += SpellCastFn(spell_dk_frostscythe::HandleAfterCast);
     }
 };
@@ -2093,22 +2472,26 @@ class spell_dk_bonestorm : public SpellScript
     }
 };
 
-class spell_dk_bonestorm_aura : public AuraScript
+// 196528 - Bonestorm (damage pulse)
+// "[...] healing you for $196545s1% of your maximum health every time it deals damage": the heal
+// follows each enemy the pulse damages. It used to be cast by the periodic aura on every pulse,
+// with or without an enemy in range.
+class spell_dk_bonestorm_damage : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo({ SPELL_DK_BONESTORM_HEAL });
     }
 
-    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    void HandleAfterHit()
     {
-        if (Unit* caster = GetCaster())
-            caster->CastSpell(caster, SPELL_DK_BONESTORM_HEAL, true);
+        if (GetHitUnit() && GetHitDamage() > 0)
+            GetCaster()->CastSpell(GetCaster(), SPELL_DK_BONESTORM_HEAL, true);
     }
 
     void Register() override
     {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dk_bonestorm_aura::HandlePeriodic, EFFECT_2, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+        AfterHit += SpellHitFn(spell_dk_bonestorm_damage::HandleAfterHit);
     }
 };
 
@@ -2603,20 +2986,44 @@ class spell_dk_bone_shield : public AuraScript
             return;
 
         int32 absorbPerc = GetEffectInfo(EFFECT_4).CalcValue(target);
+
+        // 192558 - Skeletal Shattering (artifact trait): "Each time Bone Shield absorbs damage, it
+        // has a chance equal to your Critical Strike chance to absorb an additional $s1% of the damage"
+        if (AuraEffect const* skeletalShattering = target->GetAuraEffect(SPELL_DK_SKELETAL_SHATTERING, EFFECT_0))
+            if (roll_chance_f(target->GetUnitCriticalChanceDone(BASE_ATTACK)))
+                absorbPerc += skeletalShattering->GetAmount();
+
         absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPerc);
 
         // Physical hits consume one stack
         if (dmgInfo.GetSchoolMask() & SPELL_SCHOOL_MASK_NORMAL)
         {
+            int32 charges = 1;
+
+            // 211078 - Spectral Deflection: "Attacks that deal more than $s1% of your maximum health
+            // will consume an additional Bone Shield charge to further reduce the damage." The
+            // second charge reduces what the first one let through by the same percentage.
+            if (AuraEffect const* spectralDeflection = target->GetAuraEffect(SPELL_DK_SPECTRAL_DEFLECTION, EFFECT_0))
+            {
+                if (GetStackAmount() > 1 && dmgInfo.GetDamage() > target->CountPctFromMaxHealth(spectralDeflection->GetAmount()))
+                {
+                    absorbAmount += CalculatePct(dmgInfo.GetDamage() - absorbAmount, absorbPerc);
+                    charges = 2;
+                }
+            }
+
             // 221699 - Blood Tap: "Recharge time reduced by $s2 sec whenever a Bone Shield charge is consumed"
             if (target->HasSpell(SPELL_DK_BLOOD_TAP))
             {
                 SpellInfo const* bloodTap = sSpellMgr->AssertSpellInfo(SPELL_DK_BLOOD_TAP, DIFFICULTY_NONE);
                 if (bloodTap->ChargeCategoryId && bloodTap->GetEffects().size() > std::size_t(EFFECT_1))
-                    target->GetSpellHistory()->ModifyChargeRecoveryTime(bloodTap->ChargeCategoryId, -Seconds(bloodTap->GetEffect(EFFECT_1).CalcValue(target)));
+                {
+                    Seconds recharge(charges * bloodTap->GetEffect(EFFECT_1).CalcValue(target));
+                    target->GetSpellHistory()->ModifyChargeRecoveryTime(bloodTap->ChargeCategoryId, -recharge);
+                }
             }
 
-            ModStackAmount(-1);
+            ModStackAmount(-charges);
         }
     }
 
@@ -2731,6 +3138,12 @@ class spell_dk_frost_strike : public SpellScript
         if (GetSpellInfo()->Id == SPELL_DK_FROST_STRIKE_MAIN_HAND && caster->HasSpell(SPELL_DK_ICY_TALONS))
             caster->CastSpell(caster, SPELL_DK_ICY_TALONS_BUFF, true);
 
+        // 204132 - Tundra Stalker: "Damage of your Frost Strike is increased by $m1% on snared targets"
+        if (AuraEffect const* tundraStalker = caster->GetAuraEffect(SPELL_DK_TUNDRA_STALKER, EFFECT_0))
+            if (Unit* target = GetHitUnit())
+                if (target->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED))
+                    SetHitDamage(GetHitDamage() + CalculatePct(GetHitDamage(), tundraStalker->GetAmount()));
+
         if (Aura* shatteringStrikes = caster->GetAura(SPELL_DK_SHATTERING_STRIKES))
         {
             Unit* target = GetHitUnit();
@@ -2749,9 +3162,18 @@ class spell_dk_frost_strike : public SpellScript
         }
     }
 
+    // 204132 - Tundra Stalker: "[...] and critical strike chance increased by $m2% on rooted targets"
+    void CalcCritChance(Unit const* victim, float& critChance)
+    {
+        if (AuraEffect const* tundraStalker = GetCaster()->GetAuraEffect(SPELL_DK_TUNDRA_STALKER, EFFECT_1))
+            if (victim->HasAuraType(SPELL_AURA_MOD_ROOT) || victim->HasAuraType(SPELL_AURA_MOD_ROOT_2))
+                critChance += float(tundraStalker->GetAmount());
+    }
+
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_dk_frost_strike::HandleOnHit, EFFECT_1, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_dk_frost_strike::CalcCritChance);
     }
 };
 
@@ -2955,7 +3377,14 @@ class spell_dk_apocalypse : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DK_FESTERING_WOUND, SPELL_DK_FESTERING_WOUND_BURST, SPELL_DK_SOUL_REAPER, SPELL_DK_SOUL_REAPER_HASTE });
+        return ValidateSpellInfo(
+        {
+            SPELL_DK_FESTERING_WOUND,
+            SPELL_DK_FESTERING_WOUND_BURST,
+            SPELL_DK_SOUL_REAPER,
+            SPELL_DK_SOUL_REAPER_HASTE,
+            SPELL_DK_APOCALYPSE_SUMMON
+        });
     }
 
     void HandleOnHit(SpellEffIndex /*effIndex*/)
@@ -2972,15 +3401,28 @@ class spell_dk_apocalypse : public SpellScript
             if (count > cap)
                 count = cap;
 
+            // "summoning a member of your Army of the Dead for $221180d for each burst Festering
+            // Wound": 221180 summons around the caster (creature 111101). 205491, used before, is
+            // the same spell for creature 24207 and is not the one the tooltip names.
             BurstFesteringWounds(caster, target, wounds, count);
             for (int32 i = 0; i < count; ++i)
-                caster->CastSpell(target, SPELL_DK_APOCALYPSE_SUMMON, true);
+                caster->CastSpell(caster, SPELL_DK_APOCALYPSE_SUMMON, true);
         }
+    }
+
+    // 238080 - Death's Harbinger (artifact trait): "Apocalypse grants $s1 Runes upon use". The
+    // Runes are Apocalypse's own EFFECT_3, which its tooltip does not mention: it belongs to the
+    // trait and is skipped without it.
+    void HandleRunes(SpellEffIndex effIndex)
+    {
+        if (!GetCaster()->HasAura(SPELL_DK_DEATHS_HARBINGER))
+            PreventHitDefaultEffect(effIndex);
     }
 
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_dk_apocalypse::HandleOnHit, EFFECT_1, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+        OnEffectHitTarget += SpellEffectFn(spell_dk_apocalypse::HandleRunes, EFFECT_3, SPELL_EFFECT_ENERGIZE);
     }
 };
 
@@ -3014,6 +3456,12 @@ class spell_dk_scourge_strike : public SpellScript
         Unit* target = GetHitUnit();
         if (!caster || !target)
             return;
+
+        // 191494 - Scourge the Unbeliever (artifact trait): "[Clawing Shadows][Scourge Strike] has
+        // a $m1% chance to generate $191492m1 Rune"
+        if (AuraEffect const* scourgeTheUnbeliever = caster->GetAuraEffect(SPELL_DK_SCOURGE_THE_UNBELIEVER, EFFECT_0))
+            if (roll_chance_i(scourgeTheUnbeliever->GetAmount()))
+                caster->CastSpell(caster, SPELL_DK_SCOURGE_THE_UNBELIEVER_ENERGIZE, true);
 
         if (Aura* wounds = target->GetAura(SPELL_DK_FESTERING_WOUND, caster->GetGUID()))
         {
@@ -3055,8 +3503,21 @@ class spell_dk_scourge_strike : public SpellScript
 // "Gaining $s1 Runes and ${$m2/10} Runic Power [...] every $t1 sec": EFFECT_0 is a periodic
 // energize of Runes, which the engine's periodic tick does not turn into ready runes (only the
 // direct energize effect does), see GainRunes. The Runic Power effect (EFFECT_1) works as it is.
+// "[...] instantly and every $t1 sec": the first gain comes with the cast. The engine does that
+// tick itself for a spell flagged to tick on application, so it is only given here without the flag.
 class spell_dk_hungering_rune_weapon : public AuraScript
 {
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetSpellInfo()->HasAttribute(SPELL_ATTR5_EXTRA_INITIAL_PERIOD))
+            return;
+
+        Unit* target = GetTarget();
+        GainRunes(target, aurEff->GetAmount());
+        if (AuraEffect const* runicPower = GetEffect(EFFECT_1))
+            target->EnergizeBySpell(target, GetSpellInfo(), runicPower->GetAmount(), POWER_RUNIC_POWER);
+    }
+
     void HandlePeriodic(AuraEffect const* aurEff)
     {
         PreventDefaultAction();
@@ -3065,6 +3526,7 @@ class spell_dk_hungering_rune_weapon : public AuraScript
 
     void Register() override
     {
+        AfterEffectApply += AuraEffectApplyFn(spell_dk_hungering_rune_weapon::HandleApply, EFFECT_0, SPELL_AURA_PERIODIC_ENERGIZE, AURA_EFFECT_HANDLE_REAL);
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_dk_hungering_rune_weapon::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_ENERGIZE);
     }
 };
@@ -3163,6 +3625,483 @@ class spell_dk_hook : public SpellScript
     }
 };
 
+// 253593 - Inexorable Assault
+// "While in combat with no enemy within $s1 yards, you gain Inexorable Assault every $253594t1 sec.
+// Each stack causes your next autoattack to deal $253597s1 additional Frost damage."
+// The talent itself is only an area trigger aura; the client data holds the 1 sec ticker (253594)
+// and the stacking buff (253595) as separate spells that nothing casts.
+class spell_dk_inexorable_assault : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_INEXORABLE_ASSAULT_PERIODIC });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->CastSpell(GetTarget(), SPELL_DK_INEXORABLE_ASSAULT_PERIODIC, true);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_DK_INEXORABLE_ASSAULT_PERIODIC);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_dk_inexorable_assault::HandleApply, EFFECT_0, SPELL_AURA_AREA_TRIGGER, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dk_inexorable_assault::HandleRemove, EFFECT_0, SPELL_AURA_AREA_TRIGGER, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 253594 - Inexorable Assault (ticker)
+class spell_dk_inexorable_assault_periodic : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_INEXORABLE_ASSAULT_BUFF }) && ValidateSpellEffect({ { SPELL_DK_INEXORABLE_ASSAULT, EFFECT_0 } });
+    }
+
+    static bool IsEnemyWithin(Unit const* unit, float range)
+    {
+        std::list<Unit*> enemies;
+        Trinity::AnyUnfriendlyUnitInObjectRangeCheck check(unit, unit, range);
+        Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(unit, enemies, check);
+        Cell::VisitAllObjects(unit, searcher, range);
+        for (Unit const* enemy : enemies)
+            if (!enemy->IsCritter() && !enemy->IsTotem() && unit->IsValidAttackTarget(enemy))
+                return true;
+
+        return false;
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        Unit* target = GetTarget();
+        if (!target->IsInCombat())
+            return;
+
+        float range = float(sSpellMgr->AssertSpellInfo(SPELL_DK_INEXORABLE_ASSAULT, DIFFICULTY_NONE)->GetEffect(EFFECT_0).CalcValue(target));
+        if (!IsEnemyWithin(target, range))
+            target->CastSpell(target, SPELL_DK_INEXORABLE_ASSAULT_BUFF, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dk_inexorable_assault_periodic::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 253595 - Inexorable Assault (buff)
+// One proc charge for the whole stack: the next autoattack spends every stack, so the damage
+// spell is cast once per stack ("Each stack causes your next autoattack to deal [...] additional").
+class spell_dk_inexorable_assault_buff : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_INEXORABLE_ASSAULT_DAMAGE });
+    }
+
+    void HandleProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* victim = eventInfo.GetActionTarget();
+        if (!victim)
+            return;
+
+        for (uint8 i = 0; i < GetStackAmount(); ++i)
+            GetTarget()->CastSpell(victim, SPELL_DK_INEXORABLE_ASSAULT_DAMAGE, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_dk_inexorable_assault_buff::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 196770 - Remorseless Winter
+// 204135 - Frozen Center: "Your Remorseless Winter also freezes all targets within $233395A1
+// yards, rooting them in place for $233395d when cast."
+class spell_dk_remorseless_winter : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_FROZEN_CENTER_ROOT });
+    }
+
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_DK_FROZEN_CENTER))
+            caster->CastSpell(caster, SPELL_DK_FROZEN_CENTER_ROOT, true);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dk_remorseless_winter::HandleAfterCast);
+    }
+};
+
+// 195679 - Bloodworms
+// "Your auto attack critical strikes have a chance to summon a Bloodworm." The chance is the
+// aura's procs per minute and the summon its trigger spell; only the critical strike condition is
+// not expressed there. The worm itself is npc_pet_dk_bloodworm.
+class spell_dk_bloodworms : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return (eventInfo.GetHitMask() & PROC_HIT_CRITICAL) != 0;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_dk_bloodworms::CheckProc);
+    }
+};
+
+// 197509 - Bloodworm (burst)
+// Kills the worm and heals its master: "healing you for $s3% of your missing health" (195679).
+// The heal effect has no value of its own.
+class spell_dk_bloodworm_burst : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_DK_BLOODWORMS, EFFECT_2 } });
+    }
+
+    void HandleHeal(SpellEffIndex /*effIndex*/)
+    {
+        Unit* master = GetHitUnit();
+        int32 pct = sSpellMgr->AssertSpellInfo(SPELL_DK_BLOODWORMS, DIFFICULTY_NONE)->GetEffect(EFFECT_2).CalcValue(master);
+        SetHitHeal(int32(CalculatePct(master->GetMaxHealth() - master->GetHealth(), pct)));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dk_bloodworm_burst::HandleHeal, EFFECT_1, SPELL_EFFECT_HEAL_PCT);
+    }
+};
+
+// 211947 - Shadow Empowerment
+// Cast by the Death Knight as he spends Runic Power (see playerScript_dk_runic_power_procs). The
+// spell hits allies around him; only his own Val'kyr Battlemaiden is meant.
+class spell_dk_shadow_empowerment : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        ObjectGuid casterGuid = GetCaster()->GetGUID();
+        targets.remove_if([casterGuid](WorldObject const* target)
+        {
+            Creature const* creature = target->ToCreature();
+            return !creature || creature->GetEntry() != NPC_DK_VALKYR_BATTLEMAIDEN || creature->GetOwnerGUID() != casterGuid;
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dk_shadow_empowerment::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
+    }
+};
+
+// 198715 - Val'kyr Strike
+// The Val'kyr casts it with her Death Knight as original caster (npc_pet_dk_valkyr_battlemaiden),
+// so the damage bonus is the Death Knight's and her own Shadow Empowerment (211947, "Damage dealt
+// increased by $w1%") has to be applied here.
+class spell_dk_valkyr_strike : public SpellScript
+{
+    void HandleOnHit()
+    {
+        Unit* caster = GetCaster();
+        if (GetOriginalCaster() == caster)
+            return;
+
+        if (AuraEffect const* empowerment = caster->GetAuraEffect(SPELL_DK_SHADOW_EMPOWERMENT, EFFECT_0))
+            SetHitDamage(GetHitDamage() + CalculatePct(GetHitDamage(), empowerment->GetAmount()));
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dk_valkyr_strike::HandleOnHit);
+    }
+};
+
+// Abilities of the Risen Ally (ghoul / geist) and of Sludge Belcher's abomination. Each is a dummy
+// effect in the client data whose tooltip names the spell it stands for, and a second one for
+// "Dark Transformation:" (63560 on the pet):
+//  47468 - Claw            -> 91776 Claw            / 91778 Sweeping Claws
+//  47481 - Gnaw            -> 91800 Gnaw            / 91797 Monstrous Blow
+//  47482 - Leap            -> 91809 Leap            / 91802 Shambling Rush
+//  47484 - Huddle          -> 91838 Huddle          / 91837 Putrid Bulwark
+// 212333 - Cleaver         -> 212335 Cleaver        / 212338 Vile Gas
+// 212336 - Smash           -> 91800 Gnaw            / 212337 Powerful Smash
+// 212384 - Protective Bile -> 212385 Protective Bile / 212383 Gastric Bloat
+// 212468 - Hook            -> 212469 Hook           / 212470 Flesh Hook
+class spell_dk_pet_ability : public SpellScript
+{
+public:
+    spell_dk_pet_ability(uint32 spellId, uint32 transformedSpellId) : _spellId(spellId), _transformedSpellId(transformedSpellId) { }
+
+private:
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ _spellId, _transformedSpellId });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        caster->CastSpell(GetHitUnit(), caster->HasAura(SPELL_DK_DARK_TRANSFORMATION) ? _transformedSpellId : _spellId, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dk_pet_ability::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+
+    uint32 _spellId;
+    uint32 _transformedSpellId;
+};
+
+// 47468 - Claw, 212333 - Cleaver
+// 207272 - Infected Claws: "Your [abomination's Cleaver][ghoul's Claw] attack has a $s1% chance to
+// cause a Festering Wound on the target." The wound has to be the Death Knight's, so the pet
+// casts it with its owner as original caster.
+class spell_dk_infected_claws : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_FESTERING_WOUND });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* pet = GetCaster();
+        Unit* owner = pet->GetOwner();
+        if (!owner)
+            return;
+
+        AuraEffect const* infectedClaws = owner->GetAuraEffect(SPELL_DK_INFECTED_CLAWS, EFFECT_0);
+        if (!infectedClaws || !roll_chance_i(infectedClaws->GetAmount()))
+            return;
+
+        pet->CastSpell(GetHitUnit(), SPELL_DK_FESTERING_WOUND, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(owner->GetGUID()));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dk_infected_claws::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// Procs whose condition is a spell: the client data gives the aura its proc flags and chance, the
+// spell that is meant comes from the tooltip.
+//
+// 192548 - Blood Feast (artifact trait): "Heart Strike heals you for $m1% of the damage it deals"
+class spell_dk_blood_feast : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_BLOOD_FEAST_HEAL });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetDamage() && damageInfo->GetSpellInfo() && damageInfo->GetSpellInfo()->Id == SPELL_DK_HEART_STRIKE;
+    }
+
+    void HandleProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        Unit* target = GetTarget();
+        target->CastSpell(target, SPELL_DK_BLOOD_FEAST_HEAL, CastSpellExtraArgs(aurEff)
+            .AddSpellMod(SPELLVALUE_BASE_POINT0, int32(CalculatePct(eventInfo.GetDamageInfo()->GetDamage(), aurEff->GetAmount()))));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_dk_blood_feast::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_dk_blood_feast::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 192557 - Rattling Bones (artifact trait): "Marrowrend has a $h% chance to generate an additional
+// charge of Bone Shield"
+class spell_dk_rattling_bones : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == SPELL_DK_MARROWREND;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_dk_rattling_bones::CheckProc);
+    }
+};
+
+// 189180 - Mirror Ball (artifact trait): "Anti-Magic Shell also removes all harmful magic effects
+// when activated"
+class spell_dk_mirror_ball : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == SPELL_DK_ANTI_MAGIC_SHELL;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_dk_mirror_ball::CheckProc);
+    }
+};
+
+// 207142 - Avalanche: "While Pillar of Frost is active, your melee critical strikes cause jagged
+// icicles to fall on your nearby enemies"
+class spell_dk_avalanche : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return (eventInfo.GetHitMask() & PROC_HIT_CRITICAL) != 0 && GetTarget()->HasAura(SPELL_DK_PILLAR_OF_FROST);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_dk_avalanche::CheckProc);
+    }
+};
+
+// 233396 - Delirium (honor talent): "Your Howling Blast and Frost Strike apply Delirium to the target"
+class spell_dk_delirium : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (!spellInfo)
+            return false;
+
+        switch (spellInfo->Id)
+        {
+            case SPELL_DK_HOWLING_BLAST:
+            case SPELL_DK_FROST_STRIKE:
+            case SPELL_DK_FROST_STRIKE_MAIN_HAND:
+            case SPELL_DK_FROST_STRIKE_OFF_HAND:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_dk_delirium::CheckProc);
+    }
+};
+
+// 199724 - Pandemic (honor talent): "When you use Outbreak, all enemies within $199799A1 yards
+// afflicted by your diseases take $199799m1 Shadow damage and the duration of your diseases on
+// them are refreshed"
+class spell_dk_pandemic : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == SPELL_DK_OUTBREAK;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_dk_pandemic::CheckProc);
+    }
+};
+
+// 199799 - Pandemic (damage and disease refresh)
+class spell_dk_pandemic_damage : public SpellScript
+{
+    static constexpr std::array<uint32, 3> Diseases = { SPELL_DK_VIRULENT_PLAGUE, SPELL_DK_BLOOD_PLAGUE, SPELL_DK_FROST_FEVER };
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        ObjectGuid casterGuid = GetCaster()->GetGUID();
+        targets.remove_if([casterGuid](WorldObject const* target)
+        {
+            Unit const* unit = target->ToUnit();
+            if (!unit)
+                return true;
+
+            for (uint32 disease : Diseases)
+                if (unit->HasAura(disease, casterGuid))
+                    return false;
+
+            return true;
+        });
+    }
+
+    void HandleRefresh(SpellEffIndex /*effIndex*/)
+    {
+        for (uint32 disease : Diseases)
+            if (Aura* aura = GetHitUnit()->GetAura(disease, GetCaster()->GetGUID()))
+                aura->RefreshDuration();
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dk_pandemic_damage::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_dk_pandemic_damage::HandleRefresh, EFFECT_1, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 77535 - Blood Shield
+// 192567 - Unending Thirst (artifact trait): "While Blood Shield is active, you gain $216019s1%
+// Leech and damage dealt by Death Strike is increased by $216019s2%"
+class spell_dk_blood_shield : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DK_UNENDING_THIRST_BUFF });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        if (target->HasAura(SPELL_DK_UNENDING_THIRST))
+            target->CastSpell(target, SPELL_DK_UNENDING_THIRST_BUFF, true);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_DK_UNENDING_THIRST_BUFF);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_dk_blood_shield::HandleApply, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dk_blood_shield::HandleRemove, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 233411 - Blood for Blood (honor talent)
+// "Sacrifices $m2% of your total health to increase the damage done by your Heart Strike": the
+// damage bonus is the aura, the health is taken here. It cannot kill.
+class spell_dk_blood_for_blood : public SpellScript
+{
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        if (GetSpellInfo()->GetEffects().size() <= std::size_t(EFFECT_1))
+            return;
+
+        int64 sacrifice = int64(caster->CountPctFromMaxHealth(GetEffectInfo(EFFECT_1).CalcValue(caster)));
+        sacrifice = std::min<int64>(sacrifice, int64(caster->GetHealth()) - 1);
+        if (sacrifice > 0)
+            caster->ModifyHealth(-sacrifice);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dk_blood_for_blood::HandleAfterCast);
+    }
+};
+
 void AddSC_deathknight_spell_scripts()
 {
     RegisterSpellScript(spell_dk_advantage_t10_4p);
@@ -3185,20 +4124,24 @@ void AddSC_deathknight_spell_scripts()
     RegisterSpellScript(spell_dk_outbreak_aoe_dummy);
     RegisterSpellScript(spell_dk_debilitating_infestation);
     RegisterSpellScript(spell_dk_cadaverous_pallor);
+    RegisterSpellScript(spell_dk_chill_streak_cast);
+    RegisterSpellScript(spell_dk_chill_streak_bounce);
     RegisterSpellScript(spell_dk_chill_streak);
-    RegisterSpellScript(spell_dk_chill_streak_damage);
+    RegisterSpellAndAuraScriptPair(spell_dk_chill_streak_damage, spell_dk_chill_streak_damage_aura);
     RegisterSpellScript(spell_dk_zombie_explosion);
     RegisterSpellScript(spell_dk_cold_heart);
     RegisterSpellScript(spell_dk_empower_rune_weapon);
     RegisterSpellScript(spell_dk_chilblains);
     RegisterSpellScript(spell_dk_obliterate);
+    RegisterSpellScript(spell_dk_obliterate_damage);
     RegisterSpellScript(spell_dk_frostscythe);
     RegisterSpellScript(spell_dk_icecap);
     RegisterSpellScript(spell_dk_remorseless_winter_damage);
     RegisterSpellScript(spell_dk_hungering_rune_weapon);
     RegisterSpellScript(spell_dk_frozen_pulse);
     RegisterSpellScript(spell_dk_glacial_advance);
-    RegisterSpellAndAuraScriptPair(spell_dk_bonestorm, spell_dk_bonestorm_aura);
+    RegisterSpellScript(spell_dk_bonestorm);
+    RegisterSpellScript(spell_dk_bonestorm_damage);
     RegisterSpellScript(spell_dk_dark_succor);
     RegisterSpellScript(spell_dk_sudden_doom);
     RegisterSpellScript(spell_dk_army_transform);
@@ -3214,6 +4157,7 @@ void AddSC_deathknight_spell_scripts()
     RegisterSpellScript(spell_dk_dark_simulacrum);
     RegisterSpellScript(spell_dk_dark_simulacrum_buff);
     RegisterSpellScript(spell_dk_death_and_decay);
+    RegisterSpellScript(spell_dk_death_and_decay_damage);
     RegisterSpellScript(spell_dk_death_coil);
     RegisterSpellScript(spell_dk_death_gate);
     RegisterSpellScript(spell_dk_death_gate_teleport);
@@ -3256,5 +4200,31 @@ void AddSC_deathknight_spell_scripts()
     RegisterSpellAndAuraScriptPair(spell_dk_tombstone, spell_dk_tombstone_aura);
     RegisterSpellScript(spell_dk_vampiric_blood);
     RegisterSpellScript(spell_dk_will_of_the_necropolis);
+    RegisterSpellScript(spell_dk_inexorable_assault);
+    RegisterSpellScript(spell_dk_inexorable_assault_periodic);
+    RegisterSpellScript(spell_dk_inexorable_assault_buff);
+    RegisterSpellScript(spell_dk_remorseless_winter);
+    RegisterSpellScript(spell_dk_bloodworms);
+    RegisterSpellScript(spell_dk_bloodworm_burst);
+    RegisterSpellScript(spell_dk_shadow_empowerment);
+    RegisterSpellScript(spell_dk_valkyr_strike);
+    RegisterSpellScriptWithArgs(spell_dk_pet_ability, "spell_dk_pet_claw", SPELL_DK_PET_CLAW, SPELL_DK_PET_SWEEPING_CLAWS);
+    RegisterSpellScriptWithArgs(spell_dk_pet_ability, "spell_dk_pet_gnaw", SPELL_DK_PET_GNAW, SPELL_DK_PET_MONSTROUS_BLOW);
+    RegisterSpellScriptWithArgs(spell_dk_pet_ability, "spell_dk_pet_leap", SPELL_DK_PET_LEAP, SPELL_DK_PET_SHAMBLING_RUSH);
+    RegisterSpellScriptWithArgs(spell_dk_pet_ability, "spell_dk_pet_huddle", SPELL_DK_PET_HUDDLE, SPELL_DK_PET_PUTRID_BULWARK);
+    RegisterSpellScriptWithArgs(spell_dk_pet_ability, "spell_dk_pet_cleaver", SPELL_DK_PET_CLEAVER, SPELL_DK_PET_VILE_GAS);
+    RegisterSpellScriptWithArgs(spell_dk_pet_ability, "spell_dk_pet_smash", SPELL_DK_PET_GNAW, SPELL_DK_PET_POWERFUL_SMASH);
+    RegisterSpellScriptWithArgs(spell_dk_pet_ability, "spell_dk_pet_protective_bile", SPELL_DK_PET_PROTECTIVE_BILE, SPELL_DK_PET_GASTRIC_BLOAT);
+    RegisterSpellScriptWithArgs(spell_dk_pet_ability, "spell_dk_pet_hook", SPELL_DK_PET_HOOK, SPELL_DK_PET_FLESH_HOOK);
+    RegisterSpellScript(spell_dk_infected_claws);
+    RegisterSpellScript(spell_dk_blood_feast);
+    RegisterSpellScript(spell_dk_rattling_bones);
+    RegisterSpellScript(spell_dk_mirror_ball);
+    RegisterSpellScript(spell_dk_avalanche);
+    RegisterSpellScript(spell_dk_delirium);
+    RegisterSpellScript(spell_dk_pandemic);
+    RegisterSpellScript(spell_dk_pandemic_damage);
+    RegisterSpellScript(spell_dk_blood_shield);
+    RegisterSpellScript(spell_dk_blood_for_blood);
     new playerScript_dk_runic_power_procs();
 }
