@@ -20,6 +20,8 @@ void AddSC_zone_the_jade_forest();
 void AddSC_zone_the_wandering_isle();
 // Valley of the Four Winds
 void AddSC_zone_valley_of_the_four_winds();
+// Krasarang Wilds
+void AddSC_zone_krasarang_wilds();
 // Mogu'shan Palace
 void AddSC_instance_mogu_shan_palace();
 void AddSC_boss_trial_of_the_king();
@@ -97,6 +99,8 @@ void AddPandariaScripts()
     AddSC_zone_the_wandering_isle();
     // Valley of the Four Winds
     AddSC_zone_valley_of_the_four_winds();
+    // Krasarang Wilds
+    AddSC_zone_krasarang_wilds();
     // Mogu'shan Palace
     AddSC_instance_mogu_shan_palace();
     AddSC_boss_trial_of_the_king();
