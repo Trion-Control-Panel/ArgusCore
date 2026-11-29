@@ -43,11 +43,13 @@
 enum PaladinSpells
 {
     SPELL_PALADIN_ARDENT_DEFENDER_HEAL           = 66235,
-    SPELL_PALADIN_AURA_OF_SACRIFICE               = 183416,
-    SPELL_PALADIN_AURA_OF_SACRIFICE_ALLY          = 210372,
-    SPELL_PALADIN_AURA_OF_SACRIFICE_DAMAGE        = 210380,
+    SPELL_PALADIN_AURA_MASTERY                   = 31821,
+    SPELL_PALADIN_AURA_OF_SACRIFICE              = 183416,
+    SPELL_PALADIN_AURA_OF_SACRIFICE_ALLY         = 210372,
+    SPELL_PALADIN_AURA_OF_SACRIFICE_DAMAGE       = 210380,
     SPELL_PALADIN_AVENGERS_SHIELD                = 31935,
     SPELL_PALADIN_AVENGING_WRATH                 = 31884,
+    SPELL_PALADIN_AVENGING_WRATH_HOLY            = 31842,
     SPELL_PALADIN_BEACON_OF_FAITH                = 156910,
     SPELL_PALADIN_BEACON_OF_FAITH_PROC_AURA      = 177173,
     SPELL_PALADIN_BEACON_OF_LIGHT                = 53563,
@@ -55,21 +57,25 @@ enum PaladinSpells
     SPELL_PALADIN_BEACON_OF_LIGHT_PROC_AURA      = 53651,
     SPELL_PALADIN_BEACON_OF_VIRTUE               = 200025,
     SPELL_PALADIN_BLADE_OF_JUSTICE               = 184575,
+    SPELL_PALADIN_BLESSED_HAMMER                 = 204019,
     SPELL_PALADIN_BLESSING_OF_FREEDOM            = 1044,
     SPELL_PALADIN_BLINDING_LIGHT_EFFECT          = 105421,
     SPELL_PALADIN_CONCENTRACTION_AURA            = 19746,
     SPELL_PALADIN_CONSECRATED_GROUND_PASSIVE     = 204054,
+    SPELL_PALADIN_CONSECRATED_HAMMER             = 203785,
     SPELL_PALADIN_CONSECRATED_GROUND_SLOW        = 204242,
     SPELL_PALADIN_CONSECRATION                   = 26573,
     SPELL_PALADIN_CONSECRATION_DAMAGE            = 81297,
     SPELL_PALADIN_CONSECRATION_PROTECTION_AURA   = 188370,
     SPELL_PALADIN_CRUSADER_STRIKE                = 35395,
+    SPELL_PALADIN_CRUSADERS_JUDGMENT             = 204023,
     SPELL_PALADIN_DIVINE_HAMMER                  = 198034,
     SPELL_PALADIN_DIVINE_INTERVENTION_HEAL       = 184250,
+    SPELL_PALADIN_DIVINE_PURPOSE_HOLY_SHOCK      = 216411,
+    SPELL_PALADIN_DIVINE_PURPOSE_LIGHT_OF_DAWN   = 216413,
     SPELL_PALADIN_DIVINE_PURPOSE_TRIGGERED       = 223819,
     SPELL_PALADIN_DIVINE_SHIELD                  = 642,
     SPELL_PALADIN_DIVINE_STEED_HUMAN             = 221883,
-    SPELL_PALADIN_DIVINE_STEED_DWARF             = 276111,
     SPELL_PALADIN_DIVINE_STEED_DRAENEI           = 221887,
     SPELL_PALADIN_DIVINE_STEED_BLOODELF          = 221886,
     SPELL_PALADIN_DIVINE_STEED_TAUREN            = 221885,
@@ -82,10 +88,13 @@ enum PaladinSpells
     SPELL_PALADIN_FLASH_OF_LIGHT                 = 19750,
     SPELL_PALADIN_FINAL_STAND_EFFECT             = 204079,
     SPELL_PALADIN_FIRST_AVENGER                  = 203776,
+    SPELL_PALADIN_FIST_OF_JUSTICE                = 198054,
     SPELL_PALADIN_FORBEARANCE                    = 25771,
+    SPELL_PALADIN_GRAND_CRUSADER_BUFF            = 85416,
     SPELL_PALADIN_GREATER_BLESSING_OF_KINGS      = 203538,
     SPELL_PALADIN_GUARDIAN_OF_ANCIENT_KINGS      = 86659,
     SPELL_PALADIN_HAMMER_OF_JUSTICE              = 853,
+    SPELL_PALADIN_HAMMER_OF_THE_RIGHTEOUS        = 53595,
     SPELL_PALADIN_HAMMER_OF_THE_RIGHTEOUS_AOE    = 88263,
     SPELL_PALADIN_HAND_OF_SACRIFICE              = 6940,
     SPELL_PALADIN_HAND_OF_THE_PROTECTOR          = 213652,
@@ -105,19 +114,25 @@ enum PaladinSpells
     SPELL_PALADIN_IMMUNE_SHIELD_MARKER           = 61988, // Serverside
     SPELL_PALADIN_ITEM_HEALING_TRANCE            = 37706,
     SPELL_PALADIN_JUDGMENT                       = 20271,
-    SPELL_PALADIN_JUDGMENT_GAIN_HOLY_POWER       = 220637,
-    SPELL_PALADIN_JUDGMENT_HOLY_R3               = 231644,
-    SPELL_PALADIN_JUDGMENT_HOLY_R3_DEBUFF        = 214222,
+    SPELL_PALADIN_JUDGMENT_HOLY_R2               = 231644,
+    SPELL_PALADIN_JUDGMENT_HOLY_R2_DEBUFF        = 214222,
     SPELL_PALADIN_JUDGMENT_OF_LIGHT_HEAL         = 183811,
-    SPELL_PALADIN_JUDGMENT_PROT_RET_R3           = 231663, // real id "Judgment, Rank 3" (315867 is a later-expansion remake id)
+    SPELL_PALADIN_JUDGMENT_PROT_R2               = 231657,
+    SPELL_PALADIN_JUDGMENT_RET_DEBUFF            = 197277,
+    SPELL_PALADIN_JUDGMENT_RET_R3                = 231663,
     SPELL_PALADIN_LIGHT_OF_DAWN                  = 85222,
-    SPELL_PALADIN_LIGHT_OF_DAWN_TRIGGER          = 185984,
+    SPELL_PALADIN_LIGHT_OF_DAWN_HEAL             = 225311,
     SPELL_PALADIN_LIGHT_HAMMER_COSMETIC          = 122257,
+    SPELL_PALADIN_LIGHT_OF_THE_MARTYR            = 183998,
     SPELL_PALADIN_LIGHT_OF_THE_MARTYR_DAMAGE     = 196917,
+    SPELL_PALADIN_LIGHT_OF_THE_MARTYR_PASSIVE    = 219562,
     SPELL_PALADIN_LIGHT_OF_THE_PROTECTOR         = 184092,
     SPELL_PALADIN_LIGHT_HAMMER_DAMAGE            = 114919,
     SPELL_PALADIN_LIGHT_HAMMER_HEALING           = 119952,
     SPELL_PALADIN_LIGHT_HAMMER_PERIODIC          = 114918,
+    SPELL_PALADIN_MASTERY_DIVINE_JUDGMENT        = 76672,
+    SPELL_PALADIN_RETRIBUTION_AURA_DAMAGE        = 204011,
+    SPELL_PALADIN_RETRIBUTION_BUFF               = 183436,
     SPELL_PALADIN_RIGHTEOUS_DEFENSE_TAUNT        = 31790,
     SPELL_PALADIN_RIGHTEOUS_VERDICT_AURA         = 238996,
     SPELL_PALADIN_SEAL_OF_RIGHTEOUSNESS          = 25742,
@@ -126,8 +141,7 @@ enum PaladinSpells
     SPELL_PALADIN_SHIELD_OF_THE_RIGHTEOUS_ARMOR  = 132403,
     SPELL_PALADIN_SHIELD_OF_VENGEANCE_DAMAGE     = 184689,
     SPELL_PALADIN_TEMPLAR_VERDICT_DAMAGE         = 224266,
-    SPELL_PALADIN_WORD_OF_GLORY                  = 210191,
-    SPELL_PALADIN_ZEAL_AURA                      = 269571
+    SPELL_PALADIN_WORD_OF_GLORY                  = 210191
 };
 
 enum PaladinSpellVisualKit
@@ -144,6 +158,8 @@ enum PaladinSpellVisual
 };
 
 // 31850 - Ardent Defender
+// EFFECT_0 is a script driven SPELL_AURA_SCHOOL_ABSORB whose base points are the damage reduction percent,
+// EFFECT_1 holds the health percent the paladin is brought to by the attack that would otherwise kill him.
 class spell_pal_ardent_defender : public AuraScript
 {
     bool Validate(SpellInfo const* spellInfo) override
@@ -152,27 +168,31 @@ class spell_pal_ardent_defender : public AuraScript
             && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
     }
 
-    void HandleAbsorb(AuraEffect const* aurEff, DamageInfo const& dmgInfo, uint32& absorbAmount)
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
-        PreventDefaultAction();
+        // absorb amount is not limited, it is calculated for every hit in HandleAbsorb
+        amount = -1;
+    }
 
-        int32 targetHealthPercent = GetEffectInfo(EFFECT_1).CalcValue(GetTarget());
-        uint64 targetHealth = int32(GetTarget()->CountPctFromMaxHealth(targetHealthPercent));
-        if (GetTarget()->HealthBelowPct(targetHealthPercent))
-        {
-            // we are currently below desired health
-            // absorb everything and heal up
-            absorbAmount = dmgInfo.GetDamage();
+    void HandleAbsorb(AuraEffect* aurEff, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        Unit* target = GetTarget();
+        uint32 damage = dmgInfo.GetDamage();
 
-            GetTarget()->CastSpell(GetTarget(), SPELL_PALADIN_ARDENT_DEFENDER_HEAL,
-                CastSpellExtraArgs(aurEff)
-                .AddSpellMod(SPELLVALUE_BASE_POINT0, int32(targetHealth - GetTarget()->GetHealth())));
-        }
+        absorbAmount = CalculatePct(damage, GetEffectInfo(EFFECT_0).CalcValue(GetCaster()));
+        if (uint64(damage - absorbAmount) < target->GetHealth())
+            return;
+
+        // this attack would kill: leave the paladin at the health percent of EFFECT_1 and consume the aura
+        uint64 targetHealth = target->CountPctFromMaxHealth(GetEffectInfo(EFFECT_1).CalcValue(GetCaster()));
+        if (target->GetHealth() > targetHealth)
+            absorbAmount = damage - uint32(target->GetHealth() - targetHealth);
         else
         {
-            // we are currently above desired health
-            // just absorb enough to reach that percentage
-            absorbAmount = dmgInfo.GetDamage() - int32(GetTarget()->GetHealth() - targetHealth);
+            absorbAmount = damage;
+            if (target->GetHealth() < targetHealth)
+                target->CastSpell(target, SPELL_PALADIN_ARDENT_DEFENDER_HEAL,
+                    CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_BASE_POINT0, int32(targetHealth - target->GetHealth())));
         }
 
         Remove();
@@ -180,27 +200,24 @@ class spell_pal_ardent_defender : public AuraScript
 
     void Register() override
     {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_ardent_defender::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
         OnEffectAbsorb += AuraEffectAbsorbFn(spell_pal_ardent_defender::HandleAbsorb, EFFECT_0);
     }
 };
 
 // 31935 - Avenger's Shield
-// First Avenger (203776) boosts the damage dealt to the primary (selected) target.
+// First Avenger (203776) boosts the damage dealt to the first target hit.
 class spell_pal_avengers_shield : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_FIRST_AVENGER });
+        return ValidateSpellInfo({ SPELL_PALADIN_FIRST_AVENGER, SPELL_PALADIN_GRAND_CRUSADER_BUFF });
     }
 
     void HandleOnHit(SpellEffIndex /*effIndex*/)
     {
-        Player* caster = GetCaster()->ToPlayer();
-        if (!caster)
-            return;
-
-        AuraEffect const* firstAvenger = caster->GetAuraEffect(SPELL_PALADIN_FIRST_AVENGER, EFFECT_0);
-        if (!firstAvenger || caster->GetSelectedUnit() != GetHitUnit())
+        AuraEffect const* firstAvenger = GetCaster()->GetAuraEffect(SPELL_PALADIN_FIRST_AVENGER, EFFECT_0);
+        if (!firstAvenger || GetExplTargetUnit() != GetHitUnit())
             return;
 
         int32 damage = GetHitDamage();
@@ -208,23 +225,34 @@ class spell_pal_avengers_shield : public SpellScript
         SetHitDamage(damage);
     }
 
+    void RemoveGrandCrusader()
+    {
+        GetCaster()->RemoveAurasDueToSpell(SPELL_PALADIN_GRAND_CRUSADER_BUFF);
+    }
+
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_pal_avengers_shield::HandleOnHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        AfterCast += SpellCastFn(spell_pal_avengers_shield::RemoveGrandCrusader);
     }
 };
 
-// 248033 - Awakening
+// 248033 - Awakening (The Topless Tower)
+// Light of Dawn has a chance (EFFECT_0) to grant Avenging Wrath for EFFECT_1 seconds.
 class spell_pal_awakening : public AuraScript
 {
     bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_AVENGING_WRATH })
+        return ValidateSpellInfo({ SPELL_PALADIN_AVENGING_WRATH_HOLY, SPELL_PALADIN_LIGHT_OF_DAWN })
             && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
     }
 
-    bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (!spellInfo || spellInfo->Id != SPELL_PALADIN_LIGHT_OF_DAWN)
+            return false;
+
         return roll_chance_i(aurEff->GetAmount());
     }
 
@@ -234,13 +262,14 @@ class spell_pal_awakening : public AuraScript
         if (AuraEffect const* durationEffect = GetEffect(EFFECT_1))
             extraDuration = Seconds(durationEffect->GetAmount());
 
-        if (Aura* avengingWrath = GetTarget()->GetAura(SPELL_PALADIN_AVENGING_WRATH))
+        // Holy uses its own Avenging Wrath (31842), 31884 is the Protection/Retribution one
+        if (Aura* avengingWrath = GetTarget()->GetAura(SPELL_PALADIN_AVENGING_WRATH_HOLY))
         {
             avengingWrath->SetDuration(avengingWrath->GetDuration() + extraDuration.count());
             avengingWrath->SetMaxDuration(avengingWrath->GetMaxDuration() + extraDuration.count());
         }
         else
-            GetTarget()->CastSpell(GetTarget(), SPELL_PALADIN_AVENGING_WRATH,
+            GetTarget()->CastSpell(GetTarget(), SPELL_PALADIN_AVENGING_WRATH_HOLY,
                 CastSpellExtraArgs(TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD)
                     .SetTriggeringSpell(eventInfo.GetProcSpell())
                     .AddSpellMod(SPELLVALUE_DURATION, extraDuration.count()));
@@ -304,6 +333,7 @@ class spell_pal_blinding_light : public SpellScript
 };
 
 // 26573 - Consecration
+// 205228 - Consecration (Retribution talent)
 class spell_pal_consecration : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -320,7 +350,8 @@ class spell_pal_consecration : public AuraScript
 
     void HandleEffectPeriodic(AuraEffect const* /*aurEff*/)
     {
-        if (AreaTrigger* at = GetTarget()->GetAreaTrigger(SPELL_PALADIN_CONSECRATION))
+        // 205228 (Retribution talent) creates its own areatrigger
+        if (AreaTrigger* at = GetTarget()->GetAreaTrigger(GetId()))
             GetTarget()->CastSpell(at->GetPosition(), SPELL_PALADIN_CONSECRATION_DAMAGE);
     }
 
@@ -388,17 +419,20 @@ class spell_pal_crusade : public AuraScript
     }
 };
 
-// 196926 - Crusader Might
+// 196926 - Crusader's Might
+// Crusader Strike reduces the cooldown of Holy Shock and Light of Dawn.
 class spell_pal_crusader_might : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_HOLY_SHOCK });
+        return ValidateSpellInfo({ SPELL_PALADIN_HOLY_SHOCK, SPELL_PALADIN_LIGHT_OF_DAWN });
     }
 
     void HandleEffectProc(AuraEffect* aurEff, ProcEventInfo& /*eventInfo*/)
     {
-        GetTarget()->GetSpellHistory()->ModifyCooldown(SPELL_PALADIN_HOLY_SHOCK, Milliseconds(aurEff->GetAmount()));
+        SpellHistory* spellHistory = GetTarget()->GetSpellHistory();
+        spellHistory->ModifyCooldown(SPELL_PALADIN_HOLY_SHOCK, Milliseconds(aurEff->GetAmount()));
+        spellHistory->ModifyCooldown(SPELL_PALADIN_LIGHT_OF_DAWN, Milliseconds(aurEff->GetAmount()));
     }
 
     void Register() override
@@ -407,12 +441,11 @@ class spell_pal_crusader_might : public AuraScript
     }
 };
 
-// 209785 - The Fires of Justice
-// Gates its own (DB2-driven) proc-chance/cost-reduction effect to only trigger off Crusader
-// Strike, matching this file's established DB2-carries-the-numeric-effect pattern (see
-// spell_pal_judgement_of_the_pure, spell_pal_judgment_of_light below). The Crusader Strike
-// cooldown-reduction half of this talent is presumed to be a flat DB2 spell-mod on the
-// talent's own passive and needs no script.
+// 203316 - The Fires of Justice
+// The talent is a SPELL_AURA_PROC_TRIGGER_SPELL (209785, the "next Holy Power spender costs 1 less" buff) with its
+// own proc chance: this only gates it to Crusader Strike. The buff itself is consumed through its spell_proc row
+// (one charge, dropped by the spender that used the cost modifier). The Crusader Strike cooldown reduction is
+// EFFECT_1/EFFECT_2 of the talent (charge category modifiers) and needs no script.
 class spell_pal_the_fires_of_justice : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -432,36 +465,56 @@ class spell_pal_the_fires_of_justice : public AuraScript
 };
 
 // 223817 - Divine Purpose
+// SPELL_AURA_PROC_TRIGGER_SPELL (223819) with its own proc chance in SpellAuraOptions (EFFECT_0 has no base points):
+// only restrict it to Holy Power spenders, the engine rolls the chance and triggers the buff.
 class spell_pal_divine_purpose : public AuraScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_PALADIN_DIVINE_PURPOSE_TRIGGERED });
-    }
-
-    bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    bool CheckProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
         Spell const* procSpell = eventInfo.GetProcSpell();
-        if (!procSpell)
-            return false;
-
-        if (!procSpell->HasPowerTypeCost(POWER_HOLY_POWER))
-            return false;
-
-        return roll_chance_i(aurEff->GetAmount());
-    }
-
-    void HandleProc(AuraEffect* /*aurEff*/, ProcEventInfo& eventInfo)
-    {
-        eventInfo.GetActor()->CastSpell(eventInfo.GetActor(), SPELL_PALADIN_DIVINE_PURPOSE_TRIGGERED,
-            CastSpellExtraArgs(TRIGGERED_IGNORE_CAST_IN_PROGRESS).SetTriggeringSpell(eventInfo.GetProcSpell()));
+        return procSpell && procSpell->HasPowerTypeCost(POWER_HOLY_POWER);
     }
 
     void Register() override
     {
-        // real Divine Purpose (223817) EFFECT_0 is SPELL_AURA_PROC_TRIGGER_SPELL, not DUMMY
         DoCheckEffectProc += AuraCheckEffectProcFn(spell_pal_divine_purpose::CheckProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
-        OnEffectProc += AuraEffectProcFn(spell_pal_divine_purpose::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 197646 - Divine Purpose (Holy)
+// Light of Dawn and Holy Shock have a chance to not start their cooldown and to make their next cast free.
+class spell_pal_divine_purpose_holy : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+        {
+            SPELL_PALADIN_HOLY_SHOCK,
+            SPELL_PALADIN_LIGHT_OF_DAWN,
+            SPELL_PALADIN_DIVINE_PURPOSE_HOLY_SHOCK,
+            SPELL_PALADIN_DIVINE_PURPOSE_LIGHT_OF_DAWN
+        });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && (spellInfo->Id == SPELL_PALADIN_HOLY_SHOCK || spellInfo->Id == SPELL_PALADIN_LIGHT_OF_DAWN);
+    }
+
+    void HandleProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
+    {
+        Unit* target = GetTarget();
+        bool holyShock = eventInfo.GetSpellInfo()->Id == SPELL_PALADIN_HOLY_SHOCK;
+
+        target->CastSpell(target, holyShock ? SPELL_PALADIN_DIVINE_PURPOSE_HOLY_SHOCK : SPELL_PALADIN_DIVINE_PURPOSE_LIGHT_OF_DAWN, aurEff);
+        target->GetSpellHistory()->ResetCooldown(holyShock ? SPELL_PALADIN_HOLY_SHOCK : SPELL_PALADIN_LIGHT_OF_DAWN, true);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_pal_divine_purpose_holy::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_pal_divine_purpose_holy::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
@@ -488,10 +541,12 @@ class spell_pal_holy_shield : public AuraScript
         return (eventInfo.GetHitMask() & PROC_HIT_BLOCK) != 0;
     }
 
-    // The spell's own DB2 data carries an unwanted absorb component on this effect - disable it.
+    // EFFECT_2 is a script driven absorb (placeholder base points). It must not absorb anything by itself, and it
+    // must not be 0 either: an absorb effect whose amount reaches 0 removes its whole aura on the next hit, which
+    // would strip this passive talent. -1 keeps the effect and absorbs nothing without a handler.
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
-        amount = 0;
+        amount = -1;
     }
 
     void Register() override
@@ -517,8 +572,8 @@ class spell_pal_bastion_of_light : public SpellScript
 };
 
 // 213313 - Divine Intervention
-// Auto-triggers Divine Shield plus a heal when about to take fatal damage, gated by Forbearance
-// and Divine Shield's own cooldown so it can't be exploited to bypass either.
+// Any attack that would kill the paladin instead leaves him at EFFECT_1 percent health and triggers Divine Shield.
+// Cannot occur while Divine Shield is on cooldown or Forbearance is active.
 class spell_pal_divine_intervention : public AuraScript
 {
     bool Validate(SpellInfo const* spellInfo) override
@@ -532,7 +587,7 @@ class spell_pal_divine_intervention : public AuraScript
         amount = -1;
     }
 
-    void Absorb(AuraEffect* aurEff, DamageInfo& dmgInfo, uint32& /*absorbAmount*/)
+    void Absorb(AuraEffect* aurEff, DamageInfo& dmgInfo, uint32& absorbAmount)
     {
         Unit* target = GetTarget();
         if (dmgInfo.GetDamage() < target->GetHealth())
@@ -541,10 +596,18 @@ class spell_pal_divine_intervention : public AuraScript
         if (target->HasAura(SPELL_PALADIN_FORBEARANCE) || target->GetSpellHistory()->HasCooldown(SPELL_PALADIN_DIVINE_SHIELD))
             return;
 
-        int32 healAmount = int32(target->CountPctFromMaxHealth(GetEffectInfo(EFFECT_1).CalcValue()));
+        // prevent the killing blow
+        absorbAmount = dmgInfo.GetDamage();
 
-        target->CastSpell(target, SPELL_PALADIN_DIVINE_SHIELD, true);
-        target->CastSpell(target, SPELL_PALADIN_DIVINE_INTERVENTION_HEAL, CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_BASE_POINT0, healAmount));
+        // Divine Shield must start its own cooldown (and applies Forbearance from its script), otherwise this could
+        // occur again as soon as Forbearance expires
+        target->CastSpell(target, SPELL_PALADIN_DIVINE_SHIELD, CastSpellExtraArgs(aurEff)
+            .SetTriggerFlags(TriggerCastFlags(TRIGGERED_FULL_MASK & ~TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD)));
+
+        uint64 targetHealth = target->CountPctFromMaxHealth(GetEffectInfo(EFFECT_1).CalcValue());
+        if (target->GetHealth() < targetHealth)
+            target->CastSpell(target, SPELL_PALADIN_DIVINE_INTERVENTION_HEAL,
+                CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_BASE_POINT0, int32(targetHealth - target->GetHealth())));
     }
 
     void Register() override
@@ -661,25 +724,26 @@ private:
 };
 
 // 183998 - Light of the Martyr
-// Heals the target, then deals self-damage equal to 50% of the healing done.
+// Heals the target, then deals self-damage equal to a percent (219562 EFFECT_0) of the healing done.
 class spell_pal_light_of_the_martyr : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_LIGHT_OF_THE_MARTYR_DAMAGE });
+        return ValidateSpellInfo({ SPELL_PALADIN_LIGHT_OF_THE_MARTYR_DAMAGE })
+            && ValidateSpellEffect({ { SPELL_PALADIN_LIGHT_OF_THE_MARTYR_PASSIVE, EFFECT_0 } });
     }
 
     void HandleOnHit(SpellEffIndex /*effIndex*/)
     {
         Unit* caster = GetCaster();
-        if (!caster)
-            return;
 
-        int32 dmg = int32(GetHitHeal() / 2);
-        caster->CastSpell(caster, SPELL_PALADIN_LIGHT_OF_THE_MARTYR_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, dmg));
+        int32 damagePct = sSpellMgr->AssertSpellInfo(SPELL_PALADIN_LIGHT_OF_THE_MARTYR_PASSIVE, GetCastDifficulty())->GetEffect(EFFECT_0).CalcValue(caster);
+        int32 dmg = CalculatePct(GetHitHeal(), damagePct);
+        if (dmg > 0)
+            caster->CastSpell(caster, SPELL_PALADIN_LIGHT_OF_THE_MARTYR_DAMAGE,
+                CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()).AddSpellMod(SPELLVALUE_BASE_POINT0, dmg));
 
-        if (caster->HasAura(SPELL_PALADIN_FERVENT_MARTYR_BUFF))
-            caster->RemoveAurasDueToSpell(SPELL_PALADIN_FERVENT_MARTYR_BUFF);
+        caster->RemoveAurasDueToSpell(SPELL_PALADIN_FERVENT_MARTYR_BUFF);
     }
 
     void Register() override
@@ -719,16 +783,19 @@ class spell_pal_fervent_martyr : public AuraScript
 };
 
 // 184092 - Light of the Protector, 213652 - Hand of the Protector
-// Self-heal scaling with the caster's own missing health, read from each spell's own EFFECT_0.
+// Heal for a percent (EFFECT_0) of the missing health of the healed unit: the paladin himself for Light of the
+// Protector, the friendly target for Hand of the Protector.
 class spell_pal_light_of_the_protector : public SpellScript
 {
     void HandleLaunchTarget(SpellEffIndex effIndex)
     {
-        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!target)
+            return;
 
-        int32 healthMissing = int32(caster->GetMaxHealth() - caster->GetHealth());
+        int64 healthMissing = int64(target->GetMaxHealth()) - int64(target->GetHealth());
         if (healthMissing > 0)
-            SetEffectValue(CalculatePct(healthMissing, GetEffectInfo(effIndex).CalcValue(caster)));
+            SetEffectValue(int32(CalculatePct(healthMissing, GetEffectInfo(effIndex).CalcValue(GetCaster()))));
     }
 
     void Register() override
@@ -738,42 +805,24 @@ class spell_pal_light_of_the_protector : public SpellScript
 };
 
 // 85222 - Light of Dawn
+// EFFECT_0 selects the allies in the frontal cone (base points = maximum number of targets, "injured allies"),
+// the healing itself is 225311, cast on each of them.
 class spell_pal_light_of_dawn : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_LIGHT_OF_DAWN_TRIGGER });
+        return ValidateSpellInfo({ SPELL_PALADIN_LIGHT_OF_DAWN_HEAL });
     }
 
-    void HandleOnCast()
-    {
-        GetCaster()->CastSpell(GetCaster(), SPELL_PALADIN_LIGHT_OF_DAWN_TRIGGER, true);
-    }
-
-    void Register() override
-    {
-        OnCast += SpellCastFn(spell_pal_light_of_dawn::HandleOnCast);
-    }
-};
-
-// 185984 - Light of Dawn (AOE heal trigger)
-// Cone target selection (15 yards, 90 degrees) capped to 5 targets, sorted by lowest health
-// percentage first - matching this file's health-pct-sort idiom used elsewhere for similar
-// Holy Power heals (e.g. spell_pal_holy_prism_selector) rather than the older random-pick
-// selection. The heal amount itself is read from this spell's own DB2 effect data, not a
-// hardcoded attack-power multiplier.
-class spell_pal_light_of_dawn_trigger : public SpellScript
-{
     void FilterTargets(std::list<WorldObject*>& targets)
     {
-        Unit* caster = GetCaster();
-
-        targets.remove_if([caster](WorldObject* target)
+        targets.remove_if([](WorldObject* target)
         {
-            return !(caster->IsWithinDist2d(target, 15.0f) && caster->isInFront(target, float(M_PI / 3)));
+            Unit* unit = target->ToUnit();
+            return !unit || unit->IsFullHealth();
         });
 
-        uint32 const maxTargets = 5;
+        uint32 const maxTargets = uint32(std::max(GetEffectInfo(EFFECT_0).CalcValue(GetCaster()), 0));
         if (targets.size() > maxTargets)
         {
             targets.sort(Trinity::Predicates::HealthPctOrderPred());
@@ -781,24 +830,25 @@ class spell_pal_light_of_dawn_trigger : public SpellScript
         }
     }
 
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_PALADIN_LIGHT_OF_DAWN_HEAL, GetSpell());
+    }
+
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_light_of_dawn_trigger::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_light_of_dawn::FilterTargets, EFFECT_0, TARGET_UNIT_CONE_ALLY);
+        OnEffectHitTarget += SpellEffectFn(spell_pal_light_of_dawn::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
 
 // 198034 - Divine Hammer
 class spell_pal_divine_hammer : public SpellScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_PALADIN_DIVINE_HAMMER });
-    }
-
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
-        if (Unit* caster = GetCaster())
-            caster->ModifyPower(POWER_HOLY_POWER, 2);
+        // "Generates $s2 Holy Power."
+        GetCaster()->ModifyPower(POWER_HOLY_POWER, GetEffectValue());
     }
 
     void Register() override
@@ -845,11 +895,7 @@ class spell_pal_divine_shield : public SpellScript
 // 190784 - Divine Steed
 class spell_pal_divine_steed : public SpellScript
 {
-    // SPELL_PALADIN_DIVINE_STEED_DWARF (276111) is confirmed absent from this build - the other 4
-    // race variants (Human/Draenei/BloodElf/Tauren) sit consecutively at 221883/85/86/87 with no
-    // gap for a Dwarf-specific id anywhere nearby in logs/Spell.csv, so there may simply not be a
-    // distinct Dwarf charger model in this build. Not checked here to avoid blocking the other 4
-    // races; the Dwarf case below falls back to the Human charger instead of a nonexistent id.
+    // There is no Dwarf specific steed in this build (276111 was added later): dwarves use the Human charger.
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo(
@@ -897,22 +943,51 @@ class spell_pal_divine_steed : public SpellScript
     }
 };
 
+// 221883, 221885, 221886, 221887 - Divine Steed (race specific mount auras)
+// The mounted speed effect (EFFECT_1) has no base points in client data, the real value ("increasing movement
+// speed by $s4%") is carried by the SPELL_EFFECT_SCRIPT_EFFECT at EFFECT_3.
+class spell_pal_divine_steed_mount : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_3 } });
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = GetEffectInfo(EFFECT_3).CalcValue(GetCaster());
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_divine_steed_mount::CalculateAmount, EFFECT_1, SPELL_AURA_MOD_MOUNTED_SPEED_NOT_STACK);
+    }
+};
+
 // 53385 - Divine Storm
+// EFFECT_0 only selects the enemies around the paladin, the damage is dealt by 224239.
 class spell_pal_divine_storm : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return sSpellVisualKitStore.HasRecord(PALADIN_VISUAL_KIT_DIVINE_STORM);
+        return ValidateSpellInfo({ SPELL_PALADIN_DIVINE_STORM_DAMAGE });
     }
 
     void HandleOnCast()
     {
-        GetCaster()->SendPlaySpellVisualKit(PALADIN_VISUAL_KIT_DIVINE_STORM, 0, 0);
+        if (sSpellVisualKitStore.HasRecord(PALADIN_VISUAL_KIT_DIVINE_STORM))
+            GetCaster()->SendPlaySpellVisualKit(PALADIN_VISUAL_KIT_DIVINE_STORM, 0, 0);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_PALADIN_DIVINE_STORM_DAMAGE, GetSpell());
     }
 
     void Register() override
     {
         OnCast += SpellCastFn(spell_pal_divine_storm::HandleOnCast);
+        OnEffectHitTarget += SpellEffectFn(spell_pal_divine_storm::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
 
@@ -936,6 +1011,7 @@ class spell_pal_eye_for_an_eye : public AuraScript
 };
 
 // 234299 - Fist of Justice
+// "Each Holy Power spent reduces the remaining cooldown on Hammer of Justice by ${$m1/10}.1 sec."
 class spell_pal_fist_of_justice : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -951,11 +1027,14 @@ class spell_pal_fist_of_justice : public AuraScript
         return false;
     }
 
-    void HandleEffectProc(AuraEffect* aurEff, ProcEventInfo& /*procInfo*/)
+    void HandleEffectProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
     {
-        int32 value = aurEff->GetAmount() / 10;
+        int32 holyPowerSpent = eventInfo.GetProcSpell()->GetPowerTypeCostAmount(POWER_HOLY_POWER).value_or(0);
+        if (holyPowerSpent <= 0)
+            return;
 
-        GetTarget()->GetSpellHistory()->ModifyCooldown(SPELL_PALADIN_HAMMER_OF_JUSTICE, Seconds(-value));
+        // the amount is stored in tenths of a second
+        GetTarget()->GetSpellHistory()->ModifyCooldown(SPELL_PALADIN_HAMMER_OF_JUSTICE, -Milliseconds(aurEff->GetAmount() * 100 * holyPowerSpent));
     }
 
     void Register() override
@@ -965,28 +1044,51 @@ class spell_pal_fist_of_justice : public AuraScript
     }
 };
 
-// -85043 - Grand Crusader
+// 85043 - Grand Crusader
+// "When you avoid a melee attack or use Hammer of the Righteous, you have a $h% chance to reset the remaining
+// cooldown on Avenger's Shield." Crusader's Judgment (204023) additionally grants a charge of Judgment.
 class spell_pal_grand_crusader : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_AVENGERS_SHIELD });
+        return ValidateSpellInfo(
+        {
+            SPELL_PALADIN_AVENGERS_SHIELD,
+            SPELL_PALADIN_GRAND_CRUSADER_BUFF,
+            SPELL_PALADIN_JUDGMENT,
+            SPELL_PALADIN_CRUSADERS_JUDGMENT
+        });
     }
 
-    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    bool CheckProc(ProcEventInfo& eventInfo)
     {
-        return GetTarget()->GetTypeId() == TYPEID_PLAYER;
+        if (GetTarget()->GetTypeId() != TYPEID_PLAYER)
+            return false;
+
+        // attack taken: only when it was avoided
+        if (eventInfo.GetTypeMask() & TAKEN_HIT_PROC_FLAG_MASK)
+            return (eventInfo.GetHitMask() & (PROC_HIT_DODGE | PROC_HIT_PARRY)) != 0;
+
+        // ability used: Hammer of the Righteous, or Blessed Hammer which replaces it
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && (spellInfo->Id == SPELL_PALADIN_HAMMER_OF_THE_RIGHTEOUS || spellInfo->Id == SPELL_PALADIN_BLESSED_HAMMER);
     }
 
-    void HandleEffectProc(AuraEffect* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    void HandleEffectProc(AuraEffect* aurEff, ProcEventInfo& /*eventInfo*/)
     {
-        GetTarget()->GetSpellHistory()->ResetCooldown(SPELL_PALADIN_AVENGERS_SHIELD, true);
+        Unit* target = GetTarget();
+        SpellHistory* spellHistory = target->GetSpellHistory();
+
+        spellHistory->ResetCooldown(SPELL_PALADIN_AVENGERS_SHIELD, true);
+        target->CastSpell(target, SPELL_PALADIN_GRAND_CRUSADER_BUFF, aurEff);
+
+        if (target->HasAura(SPELL_PALADIN_CRUSADERS_JUDGMENT))
+            spellHistory->RestoreCharge(sSpellMgr->AssertSpellInfo(SPELL_PALADIN_JUDGMENT, DIFFICULTY_NONE)->ChargeCategoryId);
     }
 
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_pal_grand_crusader::CheckProc);
-        // real Grand Crusader (85043) EFFECT_0 is SPELL_AURA_DUMMY, not PROC_TRIGGER_SPELL
         OnEffectProc += AuraEffectProcFn(spell_pal_grand_crusader::HandleEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
@@ -1019,13 +1121,16 @@ struct spell_pal_hammer_of_the_righteous : public SpellScript
         return ValidateSpellInfo
         ({
             SPELL_PALADIN_CONSECRATION_PROTECTION_AURA,
+            SPELL_PALADIN_CONSECRATED_HAMMER,
             SPELL_PALADIN_HAMMER_OF_THE_RIGHTEOUS_AOE
         });
     }
 
     void HandleAoEHit(SpellEffIndex /*effIndex*/)
     {
-        if (GetCaster()->HasAura(SPELL_PALADIN_CONSECRATION_PROTECTION_AURA))
+        // the wave of light needs the paladin to stand in his Consecration, unless he has Consecrated Hammer
+        // ("... now always gain the benefit of Consecration")
+        if (GetCaster()->HasAura(SPELL_PALADIN_CONSECRATION_PROTECTION_AURA) || GetCaster()->HasAura(SPELL_PALADIN_CONSECRATED_HAMMER))
             GetCaster()->CastSpell(GetHitUnit(), SPELL_PALADIN_HAMMER_OF_THE_RIGHTEOUS_AOE);
     }
 
@@ -1036,85 +1141,88 @@ struct spell_pal_hammer_of_the_righteous : public SpellScript
     }
 };
 
-// 6940 - Hand of Sacrifice
+// 6940 - Blessing of Sacrifice
+// "... transferring $s1% of damage taken to you for $d, or until transferred damage would cause you to fall below
+// $s3% health."
 class spell_pal_hand_of_sacrifice : public AuraScript
 {
-public:
-    spell_pal_hand_of_sacrifice()
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        remainingAmount = 0;
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
     }
 
-private:
-    int32 remainingAmount;
-
-    bool Load() override
+    void Split(AuraEffect* /*aurEff*/, DamageInfo& /*dmgInfo*/, uint32& splitAmount)
     {
-        if (Unit* caster = GetCaster())
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        if (caster->HealthBelowPctDamaged(GetEffectInfo(EFFECT_2).CalcValue(caster), splitAmount))
         {
-            remainingAmount = caster->GetMaxHealth();
-            return true;
+            splitAmount = 0;
+            Remove();
         }
-        return false;
     }
 
-    void Split(AuraEffect* /*aurEff*/, DamageInfo & /*dmgInfo*/, uint32 & splitAmount)
+    // EFFECT_1 is a placeholder absorb applied to the paladin (50000000 base points): it must not absorb anything,
+    // and -1 (instead of 0) keeps the aura from being removed by the first hit the paladin takes.
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
-        remainingAmount -= splitAmount;
-
-        if (remainingAmount <= 0)
-        {
-            GetTarget()->RemoveAura(SPELL_PALADIN_HAND_OF_SACRIFICE);
-        }
+        amount = -1;
     }
 
     void Register() override
     {
         OnEffectSplit += AuraEffectSplitFn(spell_pal_hand_of_sacrifice::Split, EFFECT_0);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_hand_of_sacrifice::CalculateAmount, EFFECT_1, SPELL_AURA_SCHOOL_ABSORB);
     }
 };
 
-// 54149 - Infusion of Light: removed spell_pal_infusion_of_light entirely. Re-confirmed via
-// build-pinned (7.3.5.26972) data: real 54149 has exactly 2 effects - EFFECT_0 is
-// ADD_FLAT_MODIFIER (-1.5 sec cast time, classmask Holy Light) and EFFECT_1 is ADD_PCT_MODIFIER
-// (+50% healing, classmask Flash of Light) - matching its own tooltip word for word ("Reduces the
-// cast time of your next Holy Light by 1.5 sec or increases the healing of your next Flash of
-// Light by 50%"). Both are plain classmask-restricted SpellMods, auto-applied and auto-consumed by
-// the engine's generic SpellMod system the moment Holy Light/Flash of Light are next cast - no
-// script needed for that side at all (same idiom as spell_sha_hailstorm elsewhere in this
-// codebase). The class's "proc on Flash of Light/Holy Light cast -> cast an energize spell" premise
-// doesn't match this at all, and its target energize spell (356717) is confirmed post-Legion
-// (added patch 9.1.0, "Give Power: Holy Power" - an unrelated Shadowlands mechanic).
-// FIXME (still open): this only covers the buff's own consumption, which is native. What actually
-// grants 54149 in the first place - a Holy Shock/Holy Radiance critical heal, per Legion's real
-// Infusion of Light design - has no implementation anywhere in this file. Checked Holy Shock
-// Healing's (25914) own SpellEffect/SpellAuraOptions data: a plain single-effect heal, no native
-// crit-trigger link to 54149. Needs its own dedicated investigation (exact grant condition/chance,
-// and whether Holy Radiance is also a trigger) rather than a guessed proc hook.
+// 54149 - Infusion of Light needs no script: both effects are class mask restricted spell modifiers (Holy Light cast
+// time, Flash of Light healing) that the engine applies and consumes. The buff is granted by the passive 53576
+// (SPELL_AURA_PROC_TRIGGER_SPELL -> 54149), restricted to Holy Shock critical strikes by its spell_proc row.
 
-// 20271/275779/275773 - Judgement (Retribution/Protection/Holy)
+// 20271 - Judgment
 class spell_pal_judgment : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo
         ({
-            SPELL_PALADIN_JUDGMENT_PROT_RET_R3,
-            SPELL_PALADIN_JUDGMENT_GAIN_HOLY_POWER,
-            SPELL_PALADIN_JUDGMENT_HOLY_R3,
-            SPELL_PALADIN_JUDGMENT_HOLY_R3_DEBUFF
+            SPELL_PALADIN_JUDGMENT_RET_DEBUFF,
+            SPELL_PALADIN_JUDGMENT_HOLY_R2_DEBUFF,
+            SPELL_PALADIN_SHIELD_OF_THE_RIGHTEOUS,
+            SPELL_PALADIN_HAMMER_OF_JUSTICE
         });
     }
 
     void HandleOnHit()
     {
         Unit* caster = GetCaster();
+        SpellHistory* spellHistory = caster->GetSpellHistory();
 
-        if (caster->HasSpell(SPELL_PALADIN_JUDGMENT_PROT_RET_R3))
-            caster->CastSpell(caster, SPELL_PALADIN_JUDGMENT_GAIN_HOLY_POWER, GetSpell());
+        // Retribution - Mastery: Divine Judgment / Judgment (Rank 3): damage taken from Holy Power spenders
+        if (caster->HasSpell(SPELL_PALADIN_MASTERY_DIVINE_JUDGMENT) || caster->HasAura(SPELL_PALADIN_JUDGMENT_RET_R3))
+            caster->CastSpell(GetHitUnit(), SPELL_PALADIN_JUDGMENT_RET_DEBUFF, GetSpell());
 
-        if (caster->HasSpell(SPELL_PALADIN_JUDGMENT_HOLY_R3))
-            caster->CastSpell(GetHitUnit(), SPELL_PALADIN_JUDGMENT_HOLY_R3_DEBUFF, GetSpell());
+        // Holy - Judgment (Rank 2): damage taken from Crusader Strike and Holy Shock
+        if (caster->HasSpell(SPELL_PALADIN_JUDGMENT_HOLY_R2))
+            caster->CastSpell(GetHitUnit(), SPELL_PALADIN_JUDGMENT_HOLY_R2_DEBUFF, GetSpell());
+
+        // Protection - Judgment (Rank 2): reduces the remaining cooldown of Shield of the Righteous, twice on a crit
+        if (AuraEffect const* judgmentProt = caster->GetAuraEffect(SPELL_PALADIN_JUDGMENT_PROT_R2, EFFECT_0))
+        {
+            int32 seconds = judgmentProt->GetAmount();
+            if (IsHitCrit())
+                seconds *= 2;
+
+            uint32 chargeCategoryId = sSpellMgr->AssertSpellInfo(SPELL_PALADIN_SHIELD_OF_THE_RIGHTEOUS, DIFFICULTY_NONE)->ChargeCategoryId;
+            spellHistory->ModifyChargeRecoveryTime(chargeCategoryId, -Seconds(seconds));
+        }
+
+        // Fist of Justice (198054): Judgment reduces the remaining cooldown on Hammer of Justice
+        if (AuraEffect const* fistOfJustice = caster->GetAuraEffect(SPELL_PALADIN_FIST_OF_JUSTICE, EFFECT_0))
+            spellHistory->ModifyCooldown(SPELL_PALADIN_HAMMER_OF_JUSTICE, -Seconds(fistOfJustice->GetAmount()));
     }
 
     void Register() override
@@ -1139,7 +1247,8 @@ class spell_pal_judgment_of_light : public AuraScript
 };
 
 // 196941 - Judgment of Light (debuff applied to the judged target)
-// Heals the paladin whenever they personally land damage on a target carrying this debuff.
+// "... causing the next $196941N successful attacks against the target to heal the attacker for $183811s1."
+// The heal is cast by the attacker on himself with the paladin as original caster, so it scales with the paladin.
 class spell_pal_judgment_of_light_proc : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1147,21 +1256,28 @@ class spell_pal_judgment_of_light_proc : public AuraScript
         return ValidateSpellInfo({ SPELL_PALADIN_JUDGMENT_OF_LIGHT_HEAL });
     }
 
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Unit* attacker = eventInfo.GetActor();
+        return attacker && attacker != GetTarget();
+    }
+
     void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
-        Unit* caster = GetCaster();
-        Unit* attacker = eventInfo.GetActor();
-        if (!caster || !attacker || attacker->GetGUID() != caster->GetGUID())
-            return;
+        // the default trigger would make the judged enemy the caster of the heal
+        PreventDefaultAction();
 
-        caster->CastSpell(attacker, SPELL_PALADIN_JUDGMENT_OF_LIGHT_HEAL, CastSpellExtraArgsInit{
-            .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
-            .TriggeringAura = aurEff
+        Unit* attacker = eventInfo.GetActor();
+        attacker->CastSpell(attacker, SPELL_PALADIN_JUDGMENT_OF_LIGHT_HEAL, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .TriggeringAura = aurEff,
+            .OriginalCaster = GetCasterGUID()
         });
     }
 
     void Register() override
     {
+        DoCheckProc += AuraCheckProcFn(spell_pal_judgment_of_light_proc::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_pal_judgment_of_light_proc::HandleEffectProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
@@ -1373,14 +1489,30 @@ class spell_pal_holy_shock_heal_visual : public SpellScript
     }
 };
 
+// 25912 - Holy Shock (damage)
+// 25914 - Holy Shock (heal)
+// "Holy Shock has double the normal critical strike chance."
+class spell_pal_holy_shock_crit : public SpellScript
+{
+    void CalcCritChance(Unit const* /*victim*/, float& critChance)
+    {
+        critChance *= 2.0f;
+    }
+
+    void Register() override
+    {
+        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_pal_holy_shock_crit::CalcCritChance);
+    }
+};
+
 // 210220 - Holy Wrath
-// Damage scales with the caster's own missing health; the spell's own DB2 data carries a
-// separate (lower) multiplier for player targets at EFFECT_3 vs. non-players at EFFECT_2.
+// "Deals $s3% of your missing health in Holy damage to $s2 nearby enemies, up to ${$s3*$s5/100}% of your maximum
+// health. Deals $s4% of missing health against enemy players."
 class spell_pal_holy_wrath : public SpellScript
 {
     bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 }, { spellInfo->Id, EFFECT_3 } });
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_4 } });
     }
 
     void HandleOnHit(SpellEffIndex /*effIndex*/)
@@ -1390,12 +1522,21 @@ class spell_pal_holy_wrath : public SpellScript
         if (!target)
             return;
 
-        int32 healthMissing = int32(caster->GetMaxHealth() - caster->GetHealth());
+        int64 healthMissing = int64(caster->GetMaxHealth()) - int64(caster->GetHealth());
         if (healthMissing <= 0)
+        {
+            SetHitDamage(0);
             return;
+        }
+
+        int32 missingHealthPct = GetEffectInfo(EFFECT_2).CalcValue(caster);
+        int32 maxHealthPct = missingHealthPct * GetEffectInfo(EFFECT_4).CalcValue(caster) / 100;
 
         SpellEffIndex pctEffect = target->GetTypeId() == TYPEID_PLAYER ? EFFECT_3 : EFFECT_2;
-        SetHitDamage(CalculatePct(healthMissing, GetEffectInfo(pctEffect).CalcValue(caster)));
+        int64 damage = CalculatePct(healthMissing, GetEffectInfo(pctEffect).CalcValue(caster));
+        int64 maxDamage = CalculatePct(int64(caster->GetMaxHealth()), maxHealthPct);
+
+        SetHitDamage(int32(std::min(damage, maxDamage)));
     }
 
     void Register() override
@@ -1495,21 +1636,53 @@ class spell_pal_lay_on_hands : public SpellScript
     }
 };
 
-// 53651 - Light's Beacon - Beacon of Light
+// Returns the unit carrying the single target beacon (Beacon of Light or Beacon of Faith) cast by this paladin
+static Unit* GetPaladinBeaconTarget(Unit const* paladin, uint32 beaconSpellId)
+{
+    for (Aura* aura : paladin->GetSingleCastAuras())
+    {
+        if (aura->GetId() != beaconSpellId)
+            continue;
+
+        std::vector<AuraApplication*> applications;
+        aura->GetApplicationVector(applications);
+        return applications.empty() ? nullptr : applications.front()->GetTarget();
+    }
+
+    return nullptr;
+}
+
+// The heal copied to a beacon never transfers again, and Light of the Martyr "does not cause your Beacon of Light
+// to be healed".
+static bool CanPaladinHealTransferToBeacon(ProcEventInfo const& eventInfo)
+{
+    SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+    if (!eventInfo.GetActionTarget() || !spellInfo)
+        return false;
+
+    return spellInfo->Id != SPELL_PALADIN_BEACON_OF_LIGHT_HEAL && spellInfo->Id != SPELL_PALADIN_LIGHT_OF_THE_MARTYR;
+}
+
+// 53651 - Light's Beacon - Beacon of Light, Beacon of Virtue
 class spell_pal_light_s_beacon : public AuraScript
 {
+public:
+    // Beacon of Virtue has no single target aura to look up: its cast hands over the units it was applied to
+    void SetVirtueTargets(GuidVector&& targets)
+    {
+        _virtueTargets = std::move(targets);
+    }
+
+private:
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_BEACON_OF_LIGHT, SPELL_PALADIN_BEACON_OF_LIGHT_HEAL });
+        return ValidateSpellInfo({ SPELL_PALADIN_BEACON_OF_LIGHT, SPELL_PALADIN_BEACON_OF_LIGHT_HEAL, SPELL_PALADIN_LIGHT_OF_THE_MARTYR })
+            && ValidateSpellEffect({ { SPELL_PALADIN_BEACON_OF_FAITH, EFFECT_3 }, { SPELL_PALADIN_BEACON_OF_VIRTUE, EFFECT_2 } });
     }
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        if (!eventInfo.GetActionTarget())
-            return false;
-        if (eventInfo.GetActionTarget()->HasAura(SPELL_PALADIN_BEACON_OF_LIGHT, eventInfo.GetActor()->GetGUID()))
-            return false;
-        return true;
+        return CanPaladinHealTransferToBeacon(eventInfo);
     }
 
     void HandleProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
@@ -1520,23 +1693,40 @@ class spell_pal_light_s_beacon : public AuraScript
         if (!healInfo || !healInfo->GetHeal())
             return;
 
-        uint32 heal = CalculatePct(healInfo->GetHeal(), aurEff->GetAmount());
+        Unit* paladin = GetTarget();
+        Unit* healTarget = eventInfo.GetActionTarget();
 
-        Unit::AuraList const& auras = GetCaster()->GetSingleCastAuras();
-        for (Unit::AuraList::const_iterator itr = auras.begin(); itr != auras.end(); ++itr)
+        if (Unit* beaconTarget = GetPaladinBeaconTarget(paladin, SPELL_PALADIN_BEACON_OF_LIGHT))
         {
-            if ((*itr)->GetId() == SPELL_PALADIN_BEACON_OF_LIGHT)
-            {
-                std::vector<AuraApplication*> applications;
-                (*itr)->GetApplicationVector(applications);
-                if (!applications.empty())
-                {
-                    CastSpellExtraArgs args(aurEff);
-                    args.AddSpellMod(SPELLVALUE_BASE_POINT0, heal);
-                    eventInfo.GetActor()->CastSpell(applications.front()->GetTarget(), SPELL_PALADIN_BEACON_OF_LIGHT_HEAL, args);
-                }
+            if (beaconTarget == healTarget)
                 return;
+
+            int32 pct = aurEff->GetAmount();
+            // Beacon of Faith: "Your heals will now heal both of your Beacons, but at $s4% reduced effectiveness."
+            if (GetPaladinBeaconTarget(paladin, SPELL_PALADIN_BEACON_OF_FAITH))
+            {
+                SpellInfo const* beaconOfFaith = sSpellMgr->AssertSpellInfo(SPELL_PALADIN_BEACON_OF_FAITH, GetCastDifficulty());
+                pct = CalculatePct(pct, 100 - beaconOfFaith->GetEffect(EFFECT_3).CalcValue(paladin));
             }
+
+            paladin->CastSpell(beaconTarget, SPELL_PALADIN_BEACON_OF_LIGHT_HEAL,
+                CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_BASE_POINT0, int32(CalculatePct(healInfo->GetHeal(), pct))));
+            return;
+        }
+
+        if (_virtueTargets.empty())
+            return;
+
+        // Beacon of Virtue: "Your heals will heal all of them for $s3% of the amount healed."
+        int32 virtuePct = sSpellMgr->AssertSpellInfo(SPELL_PALADIN_BEACON_OF_VIRTUE, GetCastDifficulty())->GetEffect(EFFECT_2).CalcValue(paladin);
+        int32 heal = int32(CalculatePct(healInfo->GetHeal(), virtuePct));
+        for (ObjectGuid const& guid : _virtueTargets)
+        {
+            if (guid == healTarget->GetGUID())
+                continue;
+
+            if (Unit* beaconTarget = ObjectAccessor::GetUnit(*paladin, guid))
+                paladin->CastSpell(beaconTarget, SPELL_PALADIN_BEACON_OF_LIGHT_HEAL, CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_BASE_POINT0, heal));
         }
     }
 
@@ -1545,25 +1735,24 @@ class spell_pal_light_s_beacon : public AuraScript
         DoCheckProc += AuraCheckProcFn(spell_pal_light_s_beacon::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_pal_light_s_beacon::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
+
+    GuidVector _virtueTargets;
 };
 
-// 177173 - Beacon of Faith (heal-echo half)
-// Same heal-echo mechanic as Light's Beacon above, but for the Beacon of Faith talent, and at half
-// the healing - the trade-off for being usable alongside Beacon of Light on a second target.
+// 177173 - Light's Beacon - Beacon of Faith
+// Same heal copy as Light's Beacon above, for the unit carrying Beacon of Faith. Beacon of Faith mimics Beacon of
+// Light (its transfer percent) and both beacons are healed at $156910s4% reduced effectiveness.
 class spell_pal_beacon_of_faith_proc : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_BEACON_OF_FAITH, SPELL_PALADIN_BEACON_OF_LIGHT_HEAL });
+        return ValidateSpellInfo({ SPELL_PALADIN_BEACON_OF_LIGHT_HEAL, SPELL_PALADIN_LIGHT_OF_THE_MARTYR })
+            && ValidateSpellEffect({ { SPELL_PALADIN_BEACON_OF_FAITH, EFFECT_3 }, { SPELL_PALADIN_BEACON_OF_LIGHT_PROC_AURA, EFFECT_0 } });
     }
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        if (!eventInfo.GetActionTarget())
-            return false;
-        if (eventInfo.GetActionTarget()->HasAura(SPELL_PALADIN_BEACON_OF_FAITH, eventInfo.GetActor()->GetGUID()))
-            return false;
-        return true;
+        return CanPaladinHealTransferToBeacon(eventInfo);
     }
 
     void HandleProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
@@ -1574,24 +1763,16 @@ class spell_pal_beacon_of_faith_proc : public AuraScript
         if (!healInfo || !healInfo->GetHeal())
             return;
 
-        uint32 heal = CalculatePct(healInfo->GetHeal(), aurEff->GetAmount()) / 2;
+        Unit* paladin = GetTarget();
+        Unit* beaconTarget = GetPaladinBeaconTarget(paladin, SPELL_PALADIN_BEACON_OF_FAITH);
+        if (!beaconTarget || beaconTarget == eventInfo.GetActionTarget())
+            return;
 
-        Unit::AuraList const& auras = GetCaster()->GetSingleCastAuras();
-        for (Aura* aura : auras)
-        {
-            if (aura->GetId() == SPELL_PALADIN_BEACON_OF_FAITH)
-            {
-                std::vector<AuraApplication*> applications;
-                aura->GetApplicationVector(applications);
-                if (!applications.empty())
-                {
-                    CastSpellExtraArgs args(aurEff);
-                    args.AddSpellMod(SPELLVALUE_BASE_POINT0, heal);
-                    eventInfo.GetActor()->CastSpell(applications.front()->GetTarget(), SPELL_PALADIN_BEACON_OF_LIGHT_HEAL, args);
-                }
-                return;
-            }
-        }
+        int32 pct = sSpellMgr->AssertSpellInfo(SPELL_PALADIN_BEACON_OF_LIGHT_PROC_AURA, GetCastDifficulty())->GetEffect(EFFECT_0).CalcValue(paladin);
+        pct = CalculatePct(pct, 100 - sSpellMgr->AssertSpellInfo(SPELL_PALADIN_BEACON_OF_FAITH, GetCastDifficulty())->GetEffect(EFFECT_3).CalcValue(paladin));
+
+        paladin->CastSpell(beaconTarget, SPELL_PALADIN_BEACON_OF_LIGHT_HEAL,
+            CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_BASE_POINT0, int32(CalculatePct(healInfo->GetHeal(), pct))));
     }
 
     void Register() override
@@ -1602,7 +1783,7 @@ class spell_pal_beacon_of_faith_proc : public AuraScript
 };
 
 // 53563 - Beacon of Light, 156910 - Beacon of Faith
-// Prevents applying Beacon of Light and Beacon of Faith to the same target at once.
+// Prevents a paladin from placing his Beacon of Light and his Beacon of Faith on the same target.
 class spell_pal_beacon_of_light : public SpellScript
 {
     SpellCastResult CheckCast()
@@ -1611,7 +1792,8 @@ class spell_pal_beacon_of_light : public SpellScript
         if (!target)
             return SPELL_FAILED_DONT_REPORT;
 
-        if (target->HasAura(SPELL_PALADIN_BEACON_OF_FAITH) || target->HasAura(SPELL_PALADIN_BEACON_OF_LIGHT))
+        uint32 otherBeacon = GetSpellInfo()->Id == SPELL_PALADIN_BEACON_OF_LIGHT ? SPELL_PALADIN_BEACON_OF_FAITH : SPELL_PALADIN_BEACON_OF_LIGHT;
+        if (target->HasAura(otherBeacon, GetCaster()->GetGUID()))
             return SPELL_FAILED_BAD_TARGETS;
 
         return SPELL_CAST_OK;
@@ -1635,14 +1817,13 @@ class spell_pal_beacon_of_light_aura : public AuraScript
     void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         Unit* caster = GetCaster();
-        Unit* target = GetTarget();
         if (!caster)
             return;
 
         if (GetSpellInfo()->Id == SPELL_PALADIN_BEACON_OF_LIGHT || GetSpellInfo()->Id == SPELL_PALADIN_BEACON_OF_VIRTUE)
-            caster->CastSpell(target, SPELL_PALADIN_BEACON_OF_LIGHT_PROC_AURA, true);
+            caster->CastSpell(caster, SPELL_PALADIN_BEACON_OF_LIGHT_PROC_AURA, true);
         else
-            caster->CastSpell(target, SPELL_PALADIN_BEACON_OF_FAITH_PROC_AURA, true);
+            caster->CastSpell(caster, SPELL_PALADIN_BEACON_OF_FAITH_PROC_AURA, true);
     }
 
     void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
@@ -1662,6 +1843,69 @@ class spell_pal_beacon_of_light_aura : public AuraScript
         OnEffectApply += AuraEffectApplyFn(spell_pal_beacon_of_light_aura::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
         OnEffectRemove += AuraEffectRemoveFn(spell_pal_beacon_of_light_aura::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
+};
+
+// 200025 - Beacon of Virtue
+// "Apply a Beacon of Light to your target and $s2 injured allies within $A2 yards": limits the area effects (both
+// have the same implicit targets and are selected together) to the most injured allies and tells Light's Beacon who
+// carries a beacon.
+class spell_pal_beacon_of_virtue : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_PALADIN_BEACON_OF_LIGHT_PROC_AURA })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* explicitTarget = GetExplTargetUnit();
+        bool hasExplicitTarget = false;
+
+        targets.remove_if([&](WorldObject* target)
+        {
+            if (target == explicitTarget)
+            {
+                hasExplicitTarget = true;
+                return true;
+            }
+
+            Unit* unit = target->ToUnit();
+            return !unit || unit->IsFullHealth();
+        });
+
+        uint32 const maxTargets = uint32(std::max(GetEffectInfo(EFFECT_1).CalcValue(GetCaster()), 0));
+        if (targets.size() > maxTargets)
+        {
+            targets.sort(Trinity::Predicates::HealthPctOrderPred());
+            targets.resize(maxTargets);
+        }
+
+        if (hasExplicitTarget)
+            targets.push_front(explicitTarget);
+    }
+
+    void RememberTarget()
+    {
+        _beaconTargets.push_back(GetHitUnit()->GetGUID());
+    }
+
+    void StoreTargets()
+    {
+        if (Aura* lightsBeacon = GetCaster()->GetAura(SPELL_PALADIN_BEACON_OF_LIGHT_PROC_AURA, GetCaster()->GetGUID()))
+            if (spell_pal_light_s_beacon* script = lightsBeacon->GetScript<spell_pal_light_s_beacon>())
+                script->SetVirtueTargets(std::move(_beaconTargets));
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_beacon_of_virtue::FilterTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ALLY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_beacon_of_virtue::FilterTargets, EFFECT_2, TARGET_UNIT_DEST_AREA_ALLY);
+        AfterHit += SpellHitFn(spell_pal_beacon_of_virtue::RememberTarget);
+        AfterCast += SpellCastFn(spell_pal_beacon_of_virtue::StoreTargets);
+    }
+
+    GuidVector _beaconTargets;
 };
 
 // 122773 - Light's Hammer
@@ -1725,29 +1969,37 @@ class spell_pal_light_hammer_periodic : public AuraScript
 };
 
 // 204074 - Righteous Protector
+// "Shield of the Righteous reduces the remaining cooldown on Light of the Protector and Avenging Wrath by $s1 sec."
 class spell_pal_righteous_protector : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_AVENGING_WRATH, SPELL_PALADIN_GUARDIAN_OF_ANCIENT_KINGS });
+        return ValidateSpellInfo(
+        {
+            SPELL_PALADIN_SHIELD_OF_THE_RIGHTEOUS,
+            SPELL_PALADIN_AVENGING_WRATH,
+            SPELL_PALADIN_LIGHT_OF_THE_PROTECTOR,
+            SPELL_PALADIN_HAND_OF_THE_PROTECTOR
+        });
     }
 
     bool CheckEffectProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
-        if (SpellInfo const* procSpell = eventInfo.GetSpellInfo())
-            _baseHolyPowerCost = procSpell->CalcPowerCost(POWER_HOLY_POWER, false, eventInfo.GetActor(), eventInfo.GetSchoolMask());
-        else
-            _baseHolyPowerCost.reset();
-
-        return _baseHolyPowerCost.has_value();
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && spellInfo->Id == SPELL_PALADIN_SHIELD_OF_THE_RIGHTEOUS;
     }
 
     void HandleEffectProc(AuraEffect* aurEff, ProcEventInfo& /*eventInfo*/)
     {
-        int32 value = aurEff->GetAmount() * 100 * _baseHolyPowerCost->Amount;
+        Seconds reduction = Seconds(aurEff->GetAmount());
+        SpellHistory* spellHistory = GetTarget()->GetSpellHistory();
 
-        GetTarget()->GetSpellHistory()->ModifyCooldown(SPELL_PALADIN_AVENGING_WRATH, Milliseconds(-value));
-        GetTarget()->GetSpellHistory()->ModifyCooldown(SPELL_PALADIN_GUARDIAN_OF_ANCIENT_KINGS, Milliseconds(-value));
+        // Light of the Protector, its talent replacement Hand of the Protector and Avenging Wrath all recover as charges
+        for (uint32 spellId : { SPELL_PALADIN_LIGHT_OF_THE_PROTECTOR, SPELL_PALADIN_HAND_OF_THE_PROTECTOR, SPELL_PALADIN_AVENGING_WRATH })
+            if (uint32 chargeCategoryId = sSpellMgr->AssertSpellInfo(spellId, DIFFICULTY_NONE)->ChargeCategoryId)
+                spellHistory->ModifyChargeRecoveryTime(chargeCategoryId, -reduction);
+
+        spellHistory->ModifyCooldown(SPELL_PALADIN_AVENGING_WRATH, -reduction);
     }
 
     void Register() override
@@ -1755,11 +2007,11 @@ class spell_pal_righteous_protector : public AuraScript
         DoCheckEffectProc += AuraCheckEffectProcFn(spell_pal_righteous_protector::CheckEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
         OnEffectProc += AuraEffectProcFn(spell_pal_righteous_protector::HandleEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
-
-    Optional<SpellPowerCost> _baseHolyPowerCost;
 };
 
 // 238062 - Righteous Verdict
+// "Your Holy Power spending abilities increase the damage of your next Blade of Justice by $s1%."
+// The buff (238996) has no base points of its own, the value comes from this aura.
 class spell_pal_righteous_verdict : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellEntry*/) override
@@ -1767,13 +2019,23 @@ class spell_pal_righteous_verdict : public AuraScript
         return ValidateSpellInfo({ SPELL_PALADIN_RIGHTEOUS_VERDICT_AURA });
     }
 
-    void HandleEffectProc(AuraEffect* /*aurEff*/, ProcEventInfo& procInfo)
+    bool CheckEffectProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
-        procInfo.GetActor()->CastSpell(procInfo.GetActor(), SPELL_PALADIN_RIGHTEOUS_VERDICT_AURA, true);
+        if (Spell const* procSpell = eventInfo.GetProcSpell())
+            return procSpell->HasPowerTypeCost(POWER_HOLY_POWER);
+
+        return false;
+    }
+
+    void HandleEffectProc(AuraEffect* aurEff, ProcEventInfo& procInfo)
+    {
+        procInfo.GetActor()->CastSpell(procInfo.GetActor(), SPELL_PALADIN_RIGHTEOUS_VERDICT_AURA,
+            CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_BASE_POINT0, aurEff->GetAmount()));
     }
 
     void Register() override
     {
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_pal_righteous_verdict::CheckEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
         OnEffectProc += AuraEffectProcFn(spell_pal_righteous_verdict::HandleEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
@@ -1815,6 +2077,8 @@ class spell_pal_shield_of_the_righteous : public SpellScript
 };
 
 // 184662 - Shield of Vengeance
+// "Creates a barrier of holy light that absorbs ${$AP*$s2} damage for $d. When the barrier is consumed, all damage
+// absorbed is dealt as Holy damage divided across all enemies within $184689A1 yds."
 class spell_pal_shield_of_vengeance : public AuraScript
 {
     bool Validate(SpellInfo const* spellInfo) override
@@ -1822,9 +2086,11 @@ class spell_pal_shield_of_vengeance : public AuraScript
         return ValidateSpellInfo({ SPELL_PALADIN_SHIELD_OF_VENGEANCE_DAMAGE }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
     }
 
-    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
     {
-        amount = CalculatePct(GetUnitOwner()->GetMaxHealth(), GetEffectInfo(EFFECT_1).CalcValue());
+        canBeRecalculated = false;
+
+        amount = int32(GetUnitOwner()->GetTotalAttackPowerValue(BASE_ATTACK) * GetEffectInfo(EFFECT_1).CalcValue());
         if (Player const* player = GetUnitOwner()->ToPlayer())
             AddPct(amount, player->GetRatingBonusValue(CR_VERSATILITY_DAMAGE_DONE) + player->GetTotalAuraModifier(SPELL_AURA_MOD_VERSATILITY));
 
@@ -1833,17 +2099,73 @@ class spell_pal_shield_of_vengeance : public AuraScript
 
     void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
+        int32 absorbed = _initialAmount - std::max(aurEff->GetAmount(), 0);
+        if (absorbed <= 0)
+            return;
+
         GetTarget()->CastSpell(GetTarget(), SPELL_PALADIN_SHIELD_OF_VENGEANCE_DAMAGE,
-            CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, _initialAmount - aurEff->GetAmount()));
+            CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, absorbed));
     }
 
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_shield_of_vengeance::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
-        OnEffectRemove += AuraEffectApplyFn(spell_pal_shield_of_vengeance::HandleRemove, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(spell_pal_shield_of_vengeance::HandleRemove, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
     }
 
     int32 _initialAmount = 0;
+};
+
+// 184689 - Shield of Vengeance (damage)
+// The absorbed damage is divided across all enemies hit.
+class spell_pal_shield_of_vengeance_damage : public SpellScript
+{
+    void CountTargets(std::list<WorldObject*>& targets)
+    {
+        _targetCount = int32(targets.size());
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        if (_targetCount > 1)
+            SetHitDamage(GetHitDamage() / _targetCount);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_shield_of_vengeance_damage::CountTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_pal_shield_of_vengeance_damage::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+
+    int32 _targetCount = 0;
+};
+
+// 183416 - Aura of Sacrifice (EFFECT_4), 203791 - Last Defender (EFFECT_3), 229976 - Blessed Hammer (EFFECT_0)
+// These passives carry a script driven SPELL_AURA_SCHOOL_ABSORB with placeholder base points. Left alone the
+// effect is a real absorb shield (50000000 damage on the paladin for Aura of Sacrifice), or, with 1 base point, it
+// is used up by the first hit and removes the whole passive with it. -1 makes it absorb nothing and never expire.
+class spell_pal_scripted_absorb : public AuraScript
+{
+public:
+    explicit spell_pal_scripted_absorb(SpellEffIndex effIndex) : _effIndex(effIndex) { }
+
+private:
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, _effIndex } });
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = -1;
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_scripted_absorb::CalculateAmount, _effIndex, SPELL_AURA_SCHOOL_ABSORB);
+    }
+
+    SpellEffIndex _effIndex;
 };
 
 // 183416 - Aura of Sacrifice
@@ -1858,9 +2180,8 @@ class spell_pal_shield_of_vengeance : public AuraScript
 // AreaTrigger's own OnUnitEnter/OnUnitExit. DestinyCore/AshamaneCore (byte-identical to each
 // other here) independently confirm the same enter/exit + same-raid-check shape, though both use
 // a made-up "custom" AreaTrigger id (100102) rather than this build's real MiscValue (6777).
-// The radius (20yd) has no confirmed real source in any reference or client export - kept as an
-// approximation, carried over unchanged from the previous periodic-scan implementation's own
-// (equally unsourced) 20yd check radius rather than inventing a new number.
+// The radius is the base value of 183416 EFFECT_1 ("allies within $s2 yds", 10): see the
+// areatrigger_create_properties row.
 struct areatrigger_pal_aura_of_sacrifice : AreaTriggerAI
 {
     areatrigger_pal_aura_of_sacrifice(AreaTrigger* areatrigger) : AreaTriggerAI(areatrigger) { }
@@ -1945,27 +2266,44 @@ class spell_pal_templar_s_verdict : public SpellScript
 };
 
 // 210191 - Word of Glory
-// Legion 7.3.5 tooltip (per Warcraft Wiki, patch 7.0.3): "Heal yourself and up to 5 friendly
-// targets within 15 yards for (900% of Spell power)" - a single multi-target heal effect, not
-// a separate self-cast bonus. Re-sorts the engine's own target selection by lowest-health-first
-// (matching this file's health-pct-sort idiom, e.g. spell_pal_holy_prism_selector) rather than
-// resizing/capping here - the actual target count cap is expected to already be data-driven via
-// this spell's own DB2 effect data, same as every other Holy Power heal in this file.
-// NOTE: ArgusCore has no caster-relative "ally" target type distinct from "party" - used
-// TARGET_UNIT_CASTER_AREA_PARTY (the closest valid enum for a self-centered ally heal) since
-// TARGET_UNIT_CASTER_AREA_ALLY does not exist anywhere in this engine. If this hook doesn't
-// fire, that assumption is the first thing to check against Legion 7.3.5 DB2 data.
+// "Heal yourself and up to $s2 friendly targets within $A1 yards for $s1."
+// The spell has no MaxTargets in SpellTargetRestrictions: the limit is the base value of EFFECT_1.
 class spell_pal_word_of_glory : public SpellScript
 {
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
     void FilterTargets(std::list<WorldObject*>& targets)
     {
-        if (!targets.empty())
+        Unit* caster = GetCaster();
+        bool hasCaster = false;
+
+        targets.remove_if([&](WorldObject* target)
+        {
+            if (target == caster)
+            {
+                hasCaster = true;
+                return true;
+            }
+
+            return !target->ToUnit();
+        });
+
+        uint32 const maxTargets = uint32(std::max(GetEffectInfo(EFFECT_1).CalcValue(caster), 0));
+        if (targets.size() > maxTargets)
+        {
             targets.sort(Trinity::Predicates::HealthPctOrderPred());
+            targets.resize(maxTargets);
+        }
+
+        if (hasCaster)
+            targets.push_front(caster);
     }
 
     void Register() override
     {
-        // real Word of Glory (210191) implicit target is TARGET_UNIT_SRC_AREA_ALLY, not TARGET_UNIT_CASTER_AREA_PARTY
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_word_of_glory::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
     }
 };
@@ -2060,25 +2398,133 @@ class spell_pal_t8_2p_bonus : public AuraScript
     }
 };
 
-// 269569 - Zeal
-class spell_pal_zeal : public AuraScript
+// 217020 - Zeal
+// The chain to additional targets is the stacking aura of EFFECT_3 (chain target modifier):
+// "Each jump deals $s6% less damage."
+class spell_pal_zeal : public SpellScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_ZEAL_AURA });
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_5 } });
     }
 
-    void HandleEffectProc(AuraEffect* aurEff, ProcEventInfo& /*procInfo*/)
+    void HandleHit(SpellEffIndex /*effIndex*/)
     {
-        Unit* target = GetTarget();
-        target->CastSpell(target, SPELL_PALADIN_ZEAL_AURA, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_AURA_STACK, aurEff->GetAmount()));
+        int32 damage = GetHitDamage();
+        int32 reductionPct = GetEffectInfo(EFFECT_5).CalcValue(GetCaster());
+        for (uint32 i = 0; i < _jumps; ++i)
+            ApplyPct(damage, 100 - reductionPct);
 
-        PreventDefaultAction();
+        SetHitDamage(damage);
+        ++_jumps;
     }
 
     void Register() override
     {
-        OnEffectProc += AuraEffectProcFn(spell_pal_zeal::HandleEffectProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+        OnEffectHitTarget += SpellEffectFn(spell_pal_zeal::HandleHit, EFFECT_1, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+    }
+
+    uint32 _jumps = 0;
+};
+
+// 210291 - Aura of Mercy
+// "Restores health to $210291s2 injured allies ... While Aura Mastery is active, heals all allies in the aura."
+class spell_pal_aura_of_mercy : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_PALADIN_AURA_MASTERY }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (GetCaster()->HasAura(SPELL_PALADIN_AURA_MASTERY))
+            return;
+
+        targets.remove_if([](WorldObject* target)
+        {
+            Unit* unit = target->ToUnit();
+            return !unit || unit->IsFullHealth();
+        });
+
+        uint32 const maxTargets = uint32(std::max(GetEffectInfo(EFFECT_1).CalcValue(GetCaster()), 0));
+        if (targets.size() > maxTargets)
+        {
+            targets.sort(Trinity::Predicates::HealthPctOrderPred());
+            targets.resize(maxTargets);
+        }
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_aura_of_mercy::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
+    }
+};
+
+// 203797 - Retribution Aura
+// "... an aura that deals $204011s1 Holy damage when melee attacked." The damage is cast by the attacked unit with
+// the paladin as original caster.
+class spell_pal_retribution_aura : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PALADIN_RETRIBUTION_AURA_DAMAGE });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        if (!(eventInfo.GetTypeMask() & (PROC_FLAG_TAKE_MELEE_SWING | PROC_FLAG_TAKE_MELEE_ABILITY)))
+            return false;
+
+        Unit* attacker = eventInfo.GetActor();
+        return attacker && attacker != GetTarget();
+    }
+
+    void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        GetTarget()->CastSpell(eventInfo.GetActor(), SPELL_PALADIN_RETRIBUTION_AURA_DAMAGE, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .TriggeringAura = aurEff,
+            .OriginalCaster = GetCasterGUID()
+        });
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_pal_retribution_aura::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_pal_retribution_aura::HandleEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 183435 - Retribution
+// "When any party or raid member within $a1 yards dies, you gain $183436s1% increased damage done and $183436s2%
+// reduced damage taken." The area aura sits on every ally in range, the paladin is its caster.
+class spell_pal_retribution : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PALADIN_RETRIBUTION_BUFF });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        if (!(eventInfo.GetTypeMask() & PROC_FLAG_DEATH))
+            return false;
+
+        // the death of an ally, not of the paladin himself
+        return GetTarget()->GetGUID() != GetCasterGUID();
+    }
+
+    void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(caster, SPELL_PALADIN_RETRIBUTION_BUFF, aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_pal_retribution::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_pal_retribution::HandleEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
@@ -2095,6 +2541,7 @@ void AddSC_paladin_spell_scripts()
     RegisterSpellScript(spell_pal_consecration);
     RegisterAreaTriggerAI(areatrigger_pal_consecration);
     RegisterSpellScript(spell_pal_divine_purpose);
+    RegisterSpellScript(spell_pal_divine_purpose_holy);
     RegisterSpellScript(spell_pal_judgement_of_the_pure);
     RegisterSpellScript(spell_pal_holy_shield);
     RegisterSpellScript(spell_pal_bastion_of_light);
@@ -2107,10 +2554,10 @@ void AddSC_paladin_spell_scripts()
     RegisterSpellScript(spell_pal_light_of_the_protector);
     RegisterSpellScriptWithArgs(spell_pal_light_of_the_protector, "spell_pal_hand_of_the_protector");
     RegisterSpellScript(spell_pal_light_of_dawn);
-    RegisterSpellScript(spell_pal_light_of_dawn_trigger);
     RegisterSpellScript(spell_pal_divine_hammer);
     RegisterSpellScript(spell_pal_divine_shield);
     RegisterSpellScript(spell_pal_divine_steed);
+    RegisterSpellScript(spell_pal_divine_steed_mount);
     RegisterSpellScript(spell_pal_divine_storm);
     RegisterSpellScript(spell_pal_eye_for_an_eye);
     RegisterSpellScript(spell_pal_fist_of_justice);
@@ -2127,6 +2574,7 @@ void AddSC_paladin_spell_scripts()
     RegisterSpellScript(spell_pal_holy_shock);
     RegisterSpellScript(spell_pal_holy_shock_damage_visual);
     RegisterSpellScript(spell_pal_holy_shock_heal_visual);
+    RegisterSpellScript(spell_pal_holy_shock_crit);
     RegisterSpellScript(spell_pal_holy_wrath);
     RegisterSpellScript(spell_pal_item_healing_discount);
     RegisterSpellScript(spell_pal_item_t6_trinket);
@@ -2138,6 +2586,7 @@ void AddSC_paladin_spell_scripts()
     RegisterSpellScript(spell_pal_beacon_of_light_aura);
     RegisterSpellScriptWithArgs(spell_pal_beacon_of_light_aura, "spell_pal_beacon_of_faith_aura");
     RegisterSpellScriptWithArgs(spell_pal_beacon_of_light_aura, "spell_pal_beacon_of_virtue_aura");
+    RegisterSpellScript(spell_pal_beacon_of_virtue);
     RegisterSpellScript(spell_pal_light_hammer_init_summon);
     RegisterSpellScript(spell_pal_light_hammer_periodic);
     RegisterSpellScript(spell_pal_righteous_protector);
@@ -2145,6 +2594,10 @@ void AddSC_paladin_spell_scripts()
     RegisterSpellScript(spell_pal_selfless_healer);
     RegisterSpellScript(spell_pal_shield_of_the_righteous);
     RegisterSpellScript(spell_pal_shield_of_vengeance);
+    RegisterSpellScript(spell_pal_shield_of_vengeance_damage);
+    RegisterSpellScriptWithArgs(spell_pal_scripted_absorb, "spell_pal_aura_of_sacrifice", EFFECT_4);
+    RegisterSpellScriptWithArgs(spell_pal_scripted_absorb, "spell_pal_last_defender", EFFECT_3);
+    RegisterSpellScriptWithArgs(spell_pal_scripted_absorb, "spell_pal_blessed_hammer_absorb", EFFECT_0);
     RegisterAreaTriggerAI(areatrigger_pal_aura_of_sacrifice);
     RegisterSpellScript(spell_pal_aura_of_sacrifice_ally);
     RegisterSpellScript(spell_pal_templar_s_verdict);
@@ -2152,4 +2605,7 @@ void AddSC_paladin_spell_scripts()
     RegisterSpellScript(spell_pal_t3_6p_bonus);
     RegisterSpellScript(spell_pal_t8_2p_bonus);
     RegisterSpellScript(spell_pal_zeal);
+    RegisterSpellScript(spell_pal_aura_of_mercy);
+    RegisterSpellScript(spell_pal_retribution_aura);
+    RegisterSpellScript(spell_pal_retribution);
 }
