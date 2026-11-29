@@ -63,6 +63,15 @@ void AddSC_boss_spirit_kings();
 void AddSC_boss_elegon();
 void AddSC_boss_will_of_emperor();
 void AddSC_mogu_shan_vault();
+// Heart of Fear
+void AddSC_instance_heart_of_fear();
+void AddSC_boss_zorlok();
+void AddSC_boss_tayak();
+void AddSC_boss_garalon();
+void AddSC_boss_meljarak();
+void AddSC_boss_unsok();
+void AddSC_boss_shekzeer();
+void AddSC_heart_of_fear();
 
 // The name of this function should match:
 // void Add${NameOfDirectory}Scripts()
@@ -115,4 +124,13 @@ void AddPandariaScripts()
     AddSC_boss_elegon();
     AddSC_boss_will_of_emperor();
     AddSC_mogu_shan_vault();
+    // Heart of Fear
+    AddSC_instance_heart_of_fear();
+    AddSC_boss_zorlok();
+    AddSC_boss_tayak();
+    AddSC_boss_garalon();
+    AddSC_boss_meljarak();
+    AddSC_boss_unsok();
+    AddSC_boss_shekzeer();
+    AddSC_heart_of_fear();
 }
