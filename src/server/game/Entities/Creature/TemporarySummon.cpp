@@ -22,6 +22,7 @@
 #include "DB2Stores.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Log.h"
 #include "Map.h"
@@ -327,6 +328,36 @@ void TempSummon::UpdateObjectVisibilityOnCreate()
     Cell::VisitWorldObjects(this, notifier, GetVisibilityRange());
 }
 
+// Shows a replaced object to one seer again: what UpdateObjectVisibilityOnDestroy does for a replacement that keeps nothing
+// hidden, delayed (KeepReplacedHidden)
+static void RestoreReplacedObjectForSeer(WorldObject* original, ObjectGuid seer)
+{
+    SmoothPhasing* originalSmoothPhasing = original->GetSmoothPhasing();
+    if (!originalSmoothPhasing)
+        return;
+
+    // only the kept-hidden state this event was for: a new replacement for the seer since then has no HiddenUntil
+    SmoothPhasingInfo const* info = originalSmoothPhasing->GetInfoForSeer(seer);
+    if (!info || !info->HiddenUntil)
+        return;
+
+    originalSmoothPhasing->DisableReplacementForSeer(seer);
+
+    boost::container::small_vector<WorldObject*, 1> objectsToUpdate;
+    objectsToUpdate.push_back(original);
+    Trinity::VisibleChangesNotifier notifier({ objectsToUpdate.data(), objectsToUpdate.data() + objectsToUpdate.size() });
+    Cell::VisitWorldObjects(original, notifier, original->GetVisibilityRange());
+
+    originalSmoothPhasing->ClearViewerDependentInfo(seer);
+}
+
+static void KeepReplacedObjectHiddenForSeer(WorldObject* original, ObjectGuid seer, time_t hiddenUntil, uint32 respawnDelay)
+{
+    if (SmoothPhasing* originalSmoothPhasing = original->GetSmoothPhasing())
+        originalSmoothPhasing->SetHiddenUntilForSeer(seer, hiddenUntil);
+    original->m_Events.AddEventAtOffset([original, seer]() { RestoreReplacedObjectForSeer(original, seer); }, Seconds(respawnDelay));
+}
+
 void TempSummon::UpdateObjectVisibilityOnDestroy()
 {
     boost::container::small_vector<WorldObject*, 2> objectsToUpdate;
@@ -338,6 +369,36 @@ void TempSummon::UpdateObjectVisibilityOnDestroy()
         SmoothPhasingInfo const* infoForSeer = smoothPhasing->GetInfoForSeer(GetDemonCreatorGUID());
         if (infoForSeer && infoForSeer->ReplaceObject && smoothPhasing->IsReplacing(*infoForSeer->ReplaceObject))
             original = ObjectAccessor::GetWorldObject(*this, *infoForSeer->ReplaceObject);
+
+        // the original stays hidden for this seer for its own respawn time, as if it had despawned and respawned (a freed
+        // prisoner's cage stays empty for the one who freed it, and is filled again for a retaken quest)
+        if (original && infoForSeer->KeepReplacedHidden)
+        {
+            uint32 respawnDelay = 0;
+            if (Creature const* creature = original->ToCreature())
+                respawnDelay = creature->GetRespawnDelay();
+            else if (GameObject const* go = original->ToGameObject())
+                respawnDelay = go->GetRespawnDelay();
+
+            // HiddenUntil brings it back by the clock (IsBeingReplacedForSeer); the event, the original's own (it goes with
+            // it if the original leaves the world first), sends the change to the seer when its grid is updating
+            ObjectGuid seer = GetDemonCreatorGUID();
+            time_t hiddenUntil = GameTime::GetGameTime() + respawnDelay;
+            if (Map* map = GetMap(); map->IsUnsafeForCurrentThreadToTouch(original))
+            {
+                // Map Partitioning: the original belongs to another worker; until the barrier it stays replaced for the seer
+                map->AddFarSpellCallback([originalGuid = original->GetGUID(), seer, hiddenUntil, respawnDelay](Map* map)
+                {
+                    WorldObject* replayed = originalGuid.IsGameObject() ? static_cast<WorldObject*>(map->GetGameObject(originalGuid))
+                        : static_cast<WorldObject*>(map->GetCreature(originalGuid));
+                    if (replayed)
+                        KeepReplacedObjectHiddenForSeer(replayed, seer, hiddenUntil, respawnDelay);
+                });
+            }
+            else
+                KeepReplacedObjectHiddenForSeer(original, seer, hiddenUntil, respawnDelay);
+            original = nullptr;
+        }
 
         if (original)
         {

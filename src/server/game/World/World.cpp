@@ -1746,6 +1746,9 @@ bool World::SetInitialWorldSettings()
     TC_LOG_INFO("server.loading", "Loading Spell target coordinates...");
     sSpellMgr->LoadSpellTargetPositions();
 
+    TC_LOG_INFO("server.loading", "Loading Spell summon replacements..."); // after creature templates: it checks ReplacedEntry
+    sSpellMgr->LoadSpellSummonReplace();
+
     TC_LOG_INFO("server.loading", "Loading linked spells...");
     sSpellMgr->LoadSpellLinked();
 
