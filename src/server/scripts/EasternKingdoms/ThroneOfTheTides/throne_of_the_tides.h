@@ -34,7 +34,14 @@ enum TotTDataTypes
     BOSS_OZUMAT             = 3,
 
     /*Ozumat*/
-    DATA_OZUMAT
+    DATA_OZUMAT,
+
+    // Additional data
+    DATA_ERUNAK_STONESPEAKER,
+    DATA_NEPTULON,
+    DATA_OZUMAT_VEHICLE,
+    DATA_NEPTULONS_CACHE_NORMAL,
+    DATA_NEPTULONS_CACHE_HEROIC
 };
 
 enum TotTCreatureIds
@@ -43,14 +50,44 @@ enum TotTCreatureIds
     NPC_LADY_NAZJAR         = 40586,
     NPC_COMMANDER_ULTHOK    = 40765,
     NPC_MINDBENDER_GURSHA   = 40788,
-    NPC_OZUMAT              = 44566
+    NPC_OZUMAT              = 44566,
+
+    // Lady Naz'jar
+    NPC_GEYSER              = 40597,
+    NPC_NAZJAR_HONOR_GUARD  = 40633,
+    NPC_NAZJAR_TEMPEST_WITCH = 44404,
+    NPC_WATERSPOUT          = 48571,
+
+    // Commander Ulthok
+    NPC_DARK_FISSURE        = 40784,
+
+    // Erunak Stonespeaker and Mindbender Ghur'sha
+    NPC_ERUNAK_STONESPEAKER = 40825,
+    NPC_EARTH_SHARDS        = 45469,
+    NPC_MIND_FOG            = 40861,
+
+    // Ozumat
+    NPC_NEPTULON            = 40792,
+    NPC_OZUMAT_VEHICLE      = 44581,
+    NPC_DEEP_MURLOC_INVADER = 44658,
+    NPC_VICIOUS_MINDLASHER  = 44715,
+    NPC_UNYIELDING_BEHEMOTH = 44648,
+    NPC_FACELESS_SAPPER     = 44752,
+    NPC_BLIGHT_BEAST        = 44841
 };
 
 enum TotTGameObjectIds
 {
     GO_DOODAD_ABYSSAL_MAW_DOOR_1    = 204338,
     GO_DOODAD_ABYSSAL_MAW_DOOR_2    = 204339,
-    GO_DOODAD_ABYSSAL_MAW_DOOR_4    = 204341
+    GO_DOODAD_ABYSSAL_MAW_DOOR_4    = 204341,
+    GO_NEPTULONS_CACHE_NORMAL       = 205216,
+    GO_NEPTULONS_CACHE_HEROIC       = 207973
+};
+
+enum TotTActions
+{
+    ACTION_ULTHOK_ARRIVE    = 1
 };
 
 template <class AI, class T>
