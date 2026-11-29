@@ -25,6 +25,7 @@
 #include "AreaTriggerAI.h"
 #include "CellImpl.h"
 #include "Containers.h"
+#include "DB2Structure.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
@@ -47,11 +48,12 @@ enum ShamanSpells
     SPELL_SHAMAN_CHAIN_LIGHTNING_ENERGIZE       = 195897,
     SPELL_SHAMAN_CHAIN_LIGHTNING_OVERLOAD       = 45297,
     SPELL_SHAMAN_CHAIN_LIGHTNING_OVERLOAD_ENERGIZE = 218558,
+    SPELL_SHAMAN_BOTTOMLESS_DEPTHS              = 197467,
+    SPELL_SHAMAN_CHAIN_HEAL                     = 1064,
     SPELL_SHAMAN_CHAINED_HEAL                   = 70809,
     SPELL_SHAMAN_CRASH_LIGHTNING                = 187874,
     SPELL_SHAMAN_CRASH_LIGHTNING_CLEAVE         = 187878,
-    SPELL_SHAMAN_FURY_OF_AIR                    = 197211,
-    SPELL_SHAMAN_CRASH_LIGHTNING_DAMAGE_BUFF    = 195592, // real id, referenced by Crash Lightning's (187874) own tooltip (333964 is a later-expansion remake id)
+    SPELL_SHAMAN_CRASHING_WAVES                 = 197464,
     SPELL_SHAMAN_DELUGE_AURA                    = 200075,
     SPELL_SHAMAN_DELUGE_TALENT                  = 200076,
     SPELL_SHAMAN_EARTH_ELEMENTAL_SUMMON         = 188616,
@@ -83,23 +85,23 @@ enum ShamanSpells
     SPELL_SHAMAN_FERAL_LUNGE_DAMAGE             = 215802,
     SPELL_SHAMAN_FIRE_ELEMENTAL_SUMMON          = 188592,
     SPELL_SHAMAN_FLAME_SHOCK                    = 188389,
+    SPELL_SHAMAN_FLAME_SHOCK_RESTORATION        = 188838,
     SPELL_SHAMAN_FLAMETONGUE_ATTACK             = 10444,
-    SPELL_SHAMAN_FLAMETONGUE_WEAPON_ENCHANT     = 334294,
-    // real id "Flametongue Weapon" buff (319778 doesn't exist under any id); confirmed via
-    // wago.tools SpellEffect data - APPLY_AURA MOD_DAMAGE_DONE + a PROC_TRIGGER_SPELL effect
-    // matching its own tooltip ("increasing magical damage... each hit causes additional Fire
-    // damage"), distinct from SPELL_SHAMAN_FLAMETONGUE_WEAPON_ENCHANT (the enchant grant itself)
-    SPELL_SHAMAN_FLAMETONGUE_WEAPON_AURA        = 160098,
+    // 194084 - the 16 sec weapon buff granted by Flametongue (193796). 160098 "Flametongue Weapon", used here before,
+    // is a creature ability that no player ever has.
+    SPELL_SHAMAN_FLAMETONGUE_AURA               = 194084,
     SPELL_SHAMAN_FROST_SHOCK                    = 196840,
-    SPELL_SHAMAN_FROSTBRAND_WEAPON_ENCHANT      = 196834,
     SPELL_SHAMAN_GATHERING_STORMS               = 198299,
     SPELL_SHAMAN_GATHERING_STORMS_BUFF          = 198300,
     SPELL_SHAMAN_GHOST_WOLF                     = 2645,
-    SPELL_SHAMAN_HAILSTORM_BUFF                 = 210854, // real id, tooltip-linked to 210853 (334196 is a later-expansion remake id)
+    SPELL_SHAMAN_HAILSTORM_DAMAGE               = 210854, // weapon damage spell named by the tooltip of 210853
     SPELL_SHAMAN_HAILSTORM_TALENT               = 210853, // real id "Hailstorm" (334195 is a later-expansion remake id)
     SPELL_SHAMAN_HEALING_RAIN_VISUAL            = 147490,
     SPELL_SHAMAN_HEALING_RAIN                   = 73920,
     SPELL_SHAMAN_HEALING_RAIN_HEAL              = 73921,
+    SPELL_SHAMAN_HEALING_SURGE                  = 8004,
+    SPELL_SHAMAN_HEALING_SURGE_RANK_2           = 190899,
+    SPELL_SHAMAN_HEALING_WAVE                   = 77472,
     SPELL_SHAMAN_ICEFURY                        = 210714,
     SPELL_SHAMAN_ICEFURY_OVERLOAD               = 219271,
     SPELL_SHAMAN_ITEM_LIGHTNING_SHIELD          = 23552,
@@ -116,34 +118,22 @@ enum ShamanSpells
     SPELL_SHAMAN_LIGHTNING_BOLT_OVERLOAD        = 45284,
     SPELL_SHAMAN_LIGHTNING_BOLT_OVERLOAD_ENERGIZE = 214816,
     SPELL_SHAMAN_LIQUID_MAGMA_HIT               = 192231,
-    // real id "Maelstrom Controller" (343725 is a later-expansion remake id); confirmed via
-    // wago.tools SpellEffect data to hold Lightning Bolt's (EFFECT_0) and Lightning Bolt
-    // Overload's (EFFECT_1) energize amounts, each effect's EffectTriggerSpell pointing at a
-    // "Fulmination"/"Fulmination!" helper matching 190493 Fulmination's own real tooltip
-    // ("Damage from your Lightning Bolt and Lava Burst spells generate Maelstrom... Chain
-    // Lightning generates Maelstrom"). Only has 2 effects total - Chain Lightning/Chain Lightning
-    // Overload do NOT use this spell (their EFFECT_4/EFFECT_5 don't exist here); their own
-    // energize spells (195897/218558) are self-contained instead, see spell_sha_chain_lightning_energize
-    // and spell_sha_chain_lightning_overload below.
-    SPELL_SHAMAN_MAELSTROM_CONTROLLER           = 190488,
     SPELL_SHAMAN_MAELSTROM_WEAPON_ENERGIZE      = 187890,
     SPELL_SHAMAN_MASTERY_ELEMENTAL_OVERLOAD     = 168534,
-    // FIXME: 334033 is confirmed absent from Spell.db2 under any id, and no real Legion 7.3.5
-    // equivalent of "Lava Lash spreads Flame Shock to nearby enemies" was found (real Legion Lava
-    // Lash instead has a separate talent, Lashing Flames/238142, doing a different thing - a
-    // damage-amp debuff, not a spread). Left as-is rather than guessed at; the class itself
-    // (spell_sha_molten_assault) stays bound to real Lava Lash (60103) with a correctly-verified
-    // hook, only this gating talent id is unresolved.
-    SPELL_SHAMAN_MOLTEN_ASSAULT                 = 334033,
+    SPELL_SHAMAN_OVERCHARGE                     = 210727,
     SPELL_SHAMAN_PATH_OF_FLAMES_SPREAD          = 210621,
     SPELL_SHAMAN_PATH_OF_FLAMES_TALENT          = 201909,
     SPELL_SHAMAN_POWER_SURGE                    = 40466,
+    SPELL_SHAMAN_RAINFALL                       = 215864,
+    SPELL_SHAMAN_RAINFALL_HEAL                  = 215871,
     SPELL_SHAMAN_RESTORATIVE_MISTS              = 114083,
-    SPELL_SHAMAN_RESTORATIVE_MISTS_INITIAL      = 294020,
+    SPELL_SHAMAN_RESURGENCE_ENERGIZE            = 101033,
     SPELL_SHAMAN_RIPTIDE                        = 61295,
     SPELL_SHAMAN_SPIRIT_LINK_HEAL                = 98021,
+    SPELL_SHAMAN_STATIC_OVERLOAD                = 191634,
+    SPELL_SHAMAN_STORM_ELEMENTAL_SUMMON         = 157299,
+    SPELL_SHAMAN_STORM_TOTEM_AURA               = 210652,
     SPELL_SHAMAN_STORMFLURRY_ARTIFACT           = 198367,
-    SPELL_SHAMAN_STORMKEEPER                    = 191634,
     SPELL_SHAMAN_STORMLASH                      = 195255,
     SPELL_SHAMAN_STORMLASH_BUFF                 = 195222,
     SPELL_SHAMAN_STORMLASH_DAMAGE               = 213307,
@@ -158,6 +148,8 @@ enum ShamanSpells
     SPELL_SHAMAN_TOTEMIC_POWER_MP5              = 28824,
     SPELL_SHAMAN_TOTEMIC_POWER_SPELL_POWER      = 28825,
     SPELL_SHAMAN_UNDULATION_PROC                = 216251,
+    SPELL_SHAMAN_UNLEASH_LIFE                   = 73685,
+    SPELL_SHAMAN_WELLSPRING_MISSILE             = 198117,
     SPELL_SHAMAN_WINDFURY_ATTACK                = 25504,
     // 33757 - Windfury Weapon: self-referential design, confirmed via build-pinned (7.3.5.26972)
     // SpellEffect data - the outer cast spell (33757) has a single EFFECT_0, SPELL_EFFECT_APPLY_AURA
@@ -171,7 +163,7 @@ enum ShamanSpells
     SPELL_SHAMAN_WINDSTRIKE_DAMAGE_MAIN_HAND    = 115357,
     SPELL_SHAMAN_WINDSTRIKE_DAMAGE_OFF_HAND     = 115360,
 
-    // Feral Spirit — integrated from TheLegionPreservationProject
+    // Feral Spirit
     SPELL_SHAMAN_FERAL_SPIRIT                   = 51533,
     SPELL_SHAMAN_FERAL_SPIRIT_SUMMON            = 228562,
     SPELL_SHAMAN_FERAL_SPIRIT_ENERGIZE          = 190185,
@@ -213,7 +205,30 @@ private:
     EventInfoIterator _end;
 };
 
+// Share (0..1) of the optional Maelstrom cost (SpellPower.db2 OptionalCost) that a cast really spent. Earth Shock, Frost
+// Shock, Flame Shock and the Overcharge Lightning Bolt all scale with it.
+static float GetOptionalMaelstromSpentPct(Spell const* spell)
+{
+    int32 baseCost = 0;
+    int32 optionalCost = 0;
+    for (SpellPowerEntry const* power : spell->GetSpellInfo()->PowerCosts)
+    {
+        if (!power || power->PowerType != POWER_MAELSTROM)
+            continue;
+
+        baseCost += power->ManaCost;
+        optionalCost += int32(power->OptionalCost);
+    }
+
+    if (optionalCost <= 0)
+        return 0.0f;
+
+    int32 spent = spell->GetPowerTypeCostAmount(POWER_MAELSTROM).value_or(0) - baseCost;
+    return std::clamp(float(spent) / float(optionalCost), 0.0f, 1.0f);
+}
+
 // 210707 - Aftershock
+// "Your spells refund $s1% of all Maelstrom spent on them." (a flat refund in 7.3.5, not the later chance to refund it all)
 class spell_sha_aftershock : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellEntry*/) override
@@ -221,11 +236,11 @@ class spell_sha_aftershock : public AuraScript
         return ValidateSpellInfo({ SPELL_SHAMAN_AFTERSHOCK_ENERGIZE });
     }
 
-    static bool CheckProc(AuraScript const&, AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
+    static bool CheckProc(AuraScript const&, AuraEffect const* /*aurEff*/, ProcEventInfo const& eventInfo)
     {
         if (Spell const* procSpell = eventInfo.GetProcSpell())
             if (Optional<int32> cost = procSpell->GetPowerTypeCostAmount(POWER_MAELSTROM))
-                return cost > 0 && roll_chance_i(aurEff->GetAmount());
+                return *cost > 0;
 
         return false;
     }
@@ -233,11 +248,15 @@ class spell_sha_aftershock : public AuraScript
     static void HandleEffectProc(AuraScript const&, AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
     {
         Spell const* procSpell = eventInfo.GetProcSpell();
+        int32 refund = CalculatePct(*procSpell->GetPowerTypeCostAmount(POWER_MAELSTROM), aurEff->GetAmount());
+        if (refund <= 0)
+            return;
+
         eventInfo.GetActor()->CastSpell(eventInfo.GetActor(), SPELL_SHAMAN_AFTERSHOCK_ENERGIZE, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
             .TriggeringSpell = procSpell,
             .TriggeringAura = aurEff,
-            .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, *procSpell->GetPowerTypeCostAmount(POWER_MAELSTROM) } }
+            .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, refund } }
         });
     }
 
@@ -270,7 +289,8 @@ class spell_sha_ancestral_guidance : public AuraScript
     void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
     {
         PreventDefaultAction();
-        int32 bp0 = CalculatePct(int32(eventInfo.GetDamageInfo() ? eventInfo.GetDamageInfo()->GetDamage() : eventInfo.GetHealInfo()->GetHeal()), aurEff->GetAmount());
+        int32 amount = int32(eventInfo.GetDamageInfo() ? eventInfo.GetDamageInfo()->GetDamage() : eventInfo.GetHealInfo()->GetHeal());
+        int32 bp0 = CalculatePct(amount, aurEff->GetAmount());
         if (!bp0)
             return;
 
@@ -343,6 +363,9 @@ class spell_sha_artifact_gathering_storms : public SpellScript
 };
 
 // 114052 - Ascendance (Restoration)
+// "Healing you deal is duplicated and distributed evenly among nearby allies": every heal done is stored and released once
+// per second through Restorative Mists (114083). 114052 has two effects only, a transform and the 1 sec periodic dummy, and
+// neither carries a percentage, so the whole heal is duplicated.
 class spell_sha_ascendance_restoration : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -352,12 +375,18 @@ class spell_sha_ascendance_restoration : public AuraScript
 
     static bool CheckProc(AuraScript const&, ProcEventInfo const& procInfo)
     {
-        return procInfo.GetHealInfo() && procInfo.GetHealInfo()->GetOriginalHeal() && procInfo.GetSpellInfo()->Id != SPELL_SHAMAN_RESTORATIVE_MISTS_INITIAL;
+        HealInfo const* healInfo = procInfo.GetHealInfo();
+        if (!healInfo || !healInfo->GetOriginalHeal())
+            return false;
+
+        // the redistributed heal must not feed itself
+        SpellInfo const* spellInfo = procInfo.GetSpellInfo();
+        return !spellInfo || spellInfo->Id != SPELL_SHAMAN_RESTORATIVE_MISTS;
     }
 
-    void OnProcHeal(AuraEffect const* aurEff, ProcEventInfo const& procInfo)
+    void OnProcHeal(AuraEffect const* /*aurEff*/, ProcEventInfo const& procInfo)
     {
-        _healToDistribute += CalculatePct(int32(procInfo.GetHealInfo()->GetOriginalHeal()), aurEff->GetAmount());
+        _healToDistribute += int32(procInfo.GetHealInfo()->GetOriginalHeal());
     }
 
     void HandleEffectPeriodic(AuraEffect const* aurEff)
@@ -373,14 +402,10 @@ class spell_sha_ascendance_restoration : public AuraScript
         _healToDistribute = 0;
     }
 
-    // real Ascendance (Restoration, 114052) only has 2 effects (per wago.tools SpellEffect
-    // data): EFFECT_0 (AuraName 56, not SPELL_AURA_DUMMY - the OnProcHeal hook below has no
-    // confirmed matching effect/aura-type pair, left unresolved) and EFFECT_1 (SPELL_AURA_PERIODIC_DUMMY,
-    // matching the periodic redistribution hook - was wrongly bound to EFFECT_6).
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_sha_ascendance_restoration::CheckProc);
-        OnEffectProc += AuraEffectProcFn(spell_sha_ascendance_restoration::OnProcHeal, EFFECT_8, SPELL_AURA_DUMMY);
+        OnEffectProc += AuraEffectProcFn(spell_sha_ascendance_restoration::OnProcHeal, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_sha_ascendance_restoration::HandleEffectPeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
     }
 
@@ -487,47 +512,7 @@ private:
 };
 
 // 188443 - Chain Lightning
-class spell_sha_chain_lightning_crash_lightning : public SpellScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_SHAMAN_CRASH_LIGHTNING, SPELL_SHAMAN_CRASH_LIGHTNING_DAMAGE_BUFF });
-    }
-
-    bool Load() override
-    {
-        return GetCaster()->HasSpell(SPELL_SHAMAN_CRASH_LIGHTNING);
-    }
-
-    void HandleCooldownReduction(SpellEffIndex /*effIndex*/) const
-    {
-        GetCaster()->GetSpellHistory()->ModifyCooldown(SPELL_SHAMAN_CRASH_LIGHTNING, Milliseconds(-GetEffectValue()) * GetUnitTargetCountForEffect(EFFECT_0));
-    }
-
-    void HandleDamageBuff(SpellEffIndex effIndex) const
-    {
-        int64 targetsHit = GetUnitTargetCountForEffect(effIndex);
-        if (targetsHit > 1)
-            GetCaster()->CastSpell(GetCaster(), SPELL_SHAMAN_CRASH_LIGHTNING_DAMAGE_BUFF, CastSpellExtraArgsInit{
-                .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
-                .SpellValueOverrides = { { SPELLVALUE_AURA_STACK, int32(targetsHit) } }
-            });
-    }
-
-    void Register() override
-    {
-        // real Chain Lightning (188443) only has 2 effects (EFFECT_0/EFFECT_1) - no EFFECT_2
-        OnEffectLaunch += SpellEffectFn(spell_sha_chain_lightning_crash_lightning::HandleCooldownReduction, EFFECT_1, SPELL_EFFECT_DUMMY);
-        OnEffectLaunch += SpellEffectFn(spell_sha_chain_lightning_crash_lightning::HandleDamageBuff, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
-    }
-};
-
-// 188443 - Chain Lightning
-// Same fix as spell_sha_chain_lightning_overload below: real Chain Lightning energize (195897,
-// confirmed via build-pinned 7.3.5.26972 data - "Gaining Maelstrom", a self-contained
-// SPELL_EFFECT_ENERGIZE with its own base points, 6) needs no external MAELSTROM_CONTROLLER
-// (190488) reading - that spell's real EFFECT_4 doesn't exist (only EFFECT_0/EFFECT_1 do, used
-// correctly elsewhere for Lightning Bolt/Lightning Bolt Overload).
+// Generates Maelstrom per target hit through 195897, a plain energize with its own base points (6).
 class spell_sha_chain_lightning_energize : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -555,14 +540,7 @@ class spell_sha_chain_lightning_energize : public SpellScript
 };
 
 // 45297 - Chain Lightning Overload
-// Real Chain Lightning Overload energize (218558, confirmed via build-pinned 7.3.5.26972 data) is
-// a self-contained SPELL_EFFECT_ENERGIZE spell with its own base points (4 Maelstrom) - it needs
-// no external "controller" aura to read a per-target amount from. SPELL_SHAMAN_MAELSTROM_CONTROLLER
-// (190488) was the wrong spell for this: it only has EFFECT_0/EFFECT_1 in real data (not EFFECT_5
-// as this class used to expect), and those two real effects trigger "Fulmination"/"Fulmination!",
-// an unrelated Earth Shock mechanic. Matches Chain Lightning's own base spell (188443), whose
-// tooltip is "Generates X Maelstrom per target hit" - same per-target-flat-amount design, mirrored
-// here for the Overload copy.
+// Generates Maelstrom per target hit through 218558, a plain energize with its own base points (4).
 class spell_sha_chain_lightning_overload : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -615,14 +593,15 @@ private:
 };
 
 // 157504 - Cloudburst Totem (storage effect)
-// While active, stores a percentage (read from 157503's own EFFECT_0, which carries no other use
-// of its own) of the shaman's healing into this aura's own accumulator, then releases the total
-// as a single burst heal via 157503 (which itself splits it across nearby allies) when it ends.
+// While active, stores a percentage of the shaman's healing (157503 EFFECT_1, the "$157503s2%" of the aura tooltip;
+// EFFECT_0 is the heal itself and has no base points) in this aura's own amount, then releases the total as one heal through
+// 157503 (which splits it across nearby allies) when it ends. 157504 is an area aura (SPELL_EFFECT_APPLY_AREA_AURA_PET), so
+// one aura has an application on the totem and one on its owner: the release must happen once, not once per application.
 class spell_sha_cloudburst_effect : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_TOTEM_CLOUDBURST }) && ValidateSpellEffect({ { SPELL_TOTEM_CLOUDBURST, EFFECT_0 } });
+        return ValidateSpellInfo({ SPELL_TOTEM_CLOUDBURST }) && ValidateSpellEffect({ { SPELL_TOTEM_CLOUDBURST, EFFECT_1 } });
     }
 
     void OnProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
@@ -633,17 +612,18 @@ class spell_sha_cloudburst_effect : public AuraScript
         if (!healInfo || !healInfo->GetHeal())
             return;
 
-        int32 storagePct = sSpellMgr->AssertSpellInfo(SPELL_TOTEM_CLOUDBURST, DIFFICULTY_NONE)->GetEffect(EFFECT_0).CalcValue();
+        int32 storagePct = sSpellMgr->AssertSpellInfo(SPELL_TOTEM_CLOUDBURST, DIFFICULTY_NONE)->GetEffect(EFFECT_1).CalcValue();
         aurEff->ChangeAmount(aurEff->GetAmount() + CalculatePct(int32(healInfo->GetHeal()), storagePct));
     }
 
-    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/) const
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
         Unit* owner = GetUnitOwner();
         int32 amount = aurEff->GetAmount();
-        if (!owner || amount <= 0)
+        if (_released || !owner || amount <= 0)
             return;
 
+        _released = true;
         owner->CastSpell(owner, SPELL_TOTEM_CLOUDBURST, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_FULL_MASK,
             .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, amount } }
@@ -655,27 +635,18 @@ class spell_sha_cloudburst_effect : public AuraScript
         OnEffectProc += AuraEffectProcFn(spell_sha_cloudburst_effect::OnProc, EFFECT_0, SPELL_AURA_DUMMY);
         AfterEffectRemove += AuraEffectRemoveFn(spell_sha_cloudburst_effect::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
+
+private:
+    bool _released = false;
 };
 
-// 202192 - Resonance Totem
-class spell_sha_resonance_effect : public AuraScript
-{
-    void HandlePeriodic(AuraEffect const* /*aurEff*/) const
-    {
-        Unit* totem = GetCaster();
-        if (Unit* owner = totem ? totem->GetOwner() : nullptr)
-            owner->ModifyPower(POWER_MAELSTROM, 1);
-    }
+// 202192 - Resonance Totem: no script. Its only effect is SPELL_EFFECT_APPLY_AREA_AURA_OWNER with
+// SPELL_AURA_PERIODIC_ENERGIZE (1 Maelstrom per second), which the engine already ticks on the shaman. The former
+// spell_sha_resonance_effect added one more Maelstrom per tick on top of it.
 
-    void Register() override
-    {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_sha_resonance_effect::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_ENERGIZE);
-    }
-};
-
-// 51485 - Earthgrab Totem
-// The first root a target takes grants a DR-style immunity; while immune, further hits apply
-// Earthbind (a snare) instead of re-rooting them.
+// 64695 - Earthgrab (the root pulsed by Earthgrab Totem)
+// The first root a target takes marks it (116946); a marked target is slowed by Earthbind (116947) instead of being rooted
+// again. It used to be bound to 51485, the totem summon, which hits no unit, so it never ran.
 class spell_sha_earthgrab : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -683,7 +654,7 @@ class spell_sha_earthgrab : public SpellScript
         return ValidateSpellInfo({ SPELL_SHAMAN_EARTHGRAB_IMMUNITY, SPELL_SHAMAN_EARTHBIND_FOR_EARTHGRAB_TOTEM });
     }
 
-    void HandleOnHit() const
+    void HandleRoot(SpellEffIndex /*effIndex*/)
     {
         Unit* caster = GetCaster();
         Unit* target = GetHitUnit();
@@ -691,18 +662,21 @@ class spell_sha_earthgrab : public SpellScript
             return;
 
         if (target->HasAura(SPELL_SHAMAN_EARTHGRAB_IMMUNITY, caster->GetGUID()))
+        {
+            PreventHitAura();
             caster->CastSpell(target, SPELL_SHAMAN_EARTHBIND_FOR_EARTHGRAB_TOTEM, true);
+        }
         else
             caster->CastSpell(target, SPELL_SHAMAN_EARTHGRAB_IMMUNITY, true);
     }
 
     void Register() override
     {
-        OnHit += SpellHitFn(spell_sha_earthgrab::HandleOnHit);
+        OnEffectHitTarget += SpellEffectFn(spell_sha_earthgrab::HandleRoot, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
     }
 };
 
-// 201846 - Stormsurge
+// 201846 - Stormbringer (proc)
 class spell_sha_delayed_stormstrike_mod_charge_drop_proc : public AuraScript
 {
     void DropAura(ProcEventInfo const& /*eventInfo*/) const
@@ -741,29 +715,9 @@ class spell_sha_crash_lightning : public SpellScript
     }
 };
 
-// 197211 - Fury of Air (Enhancement talent): periodic AOE wind damage, draining 5 Maelstrom
-// per tick and cancelling itself once Maelstrom runs out. The damage tick itself is the
-// aura's own SPELL_AURA_PERIODIC_TRIGGER_SPELL effect data, needing no script. Confirmed via
-// two independent reference sources (identical implementations).
-class spell_sha_fury_of_air : public AuraScript
-{
-    void HandlePeriodic(AuraEffect const* /*aurEff*/)
-    {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return;
-
-        if (caster->GetPower(POWER_MAELSTROM) >= 5)
-            caster->ModifyPower(POWER_MAELSTROM, -5);
-        else
-            caster->RemoveAura(SPELL_SHAMAN_FURY_OF_AIR);
-    }
-
-    void Register() override
-    {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_sha_fury_of_air::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
-    }
-};
+// 197211 - Fury of Air: no script. SpellPower.db2 gives it 3 Maelstrom on cast plus 3 per second (ManaPerSecond), which
+// Aura::Update already drains, removing the aura when the shaman cannot pay. The damage tick is its own
+// SPELL_AURA_PERIODIC_TRIGGER_SPELL effect. The former spell_sha_fury_of_air drained 5 more Maelstrom per tick on top.
 
 // 201633 - Earthen Shield Totem (redirect-absorb buff): applied to nearby allies by the
 // totem's own AI (npc_pet_shaman_earthen_shield_totem in pet_shaman.cpp). Confirmed via
@@ -822,7 +776,8 @@ class spell_sha_earthen_shield_absorb : public AuraScript
         }
         else
         {
-            totem->CastSpell(totem, SPELL_SHAMAN_EARTHEN_SHIELD_ABSORB_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, int32(absorbAmount)));
+            totem->CastSpell(totem, SPELL_SHAMAN_EARTHEN_SHIELD_ABSORB_DAMAGE,
+                CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, int32(absorbAmount)));
         }
     }
 
@@ -833,7 +788,8 @@ class spell_sha_earthen_shield_absorb : public AuraScript
     }
 };
 
-// 200076 - Deluge (attached to 77472 - Healing Wave, 8004 - Healing Surge and 1064 - Chain Heal
+// 200076 - Deluge (attached to 1064 - Chain Heal: "Chain Heal heals for an additional $s1% on targets within your Healing
+// Rain or affected by your Riptide"; Healing Wave and Healing Surge are not affected in 7.3.5)
 class spell_sha_deluge : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -875,7 +831,8 @@ class spell_sha_deluge_healing_rain : public AuraScript
 
     void HandleEffectPeriodic(AuraEffect const* /*aurEff*/) const
     {
-        GetCaster()->CastSpell(HealingRain::GetHealingRainPosition(GetAura()), SPELL_SHAMAN_DELUGE_AURA, TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
+        GetCaster()->CastSpell(HealingRain::GetHealingRainPosition(GetAura()), SPELL_SHAMAN_DELUGE_AURA,
+            TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR);
     }
 
     void Register() override
@@ -884,40 +841,22 @@ class spell_sha_deluge_healing_rain : public AuraScript
     }
 };
 
-// 207778 - Downpour
+// 207778 - Gift of the Queen (script name kept from the later "Downpour" reuse of this id, the DB binds it by that name)
+// Heals up to six injured allies and raises their maximum health. In 7.3.5 EFFECT_1 is that health aura, not a cooldown
+// amount: the old cooldown code added its 10 base points as seconds per healed target to the 45 sec cooldown.
 class spell_sha_downpour : public SpellScript
 {
-    bool Validate(SpellInfo const* spellInfo) override
-    {
-        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
-    }
-
     static void FilterTargets(SpellScript const&, std::list<WorldObject*>& targets)
     {
         Trinity::SelectRandomInjuredTargets(targets, 6, true);
     }
 
-    void CountEffectivelyHealedTarget()
-    {
-        // Cooldown increased for each target effectively healed
-        if (GetHitHeal())
-            ++_healedTargets;
-    }
-
-    void HandleCooldown() const
-    {
-        SpellHistory::Duration cooldown = Milliseconds(GetSpellInfo()->RecoveryTime) + Seconds(GetEffectInfo(EFFECT_1).CalcValue() * _healedTargets);
-        GetCaster()->GetSpellHistory()->StartCooldown(GetSpellInfo(), 0, GetSpell(), false, cooldown);
-    }
-
     void Register() override
     {
+        // the same handler on both effects makes them share one target list
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_sha_downpour::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
-        AfterHit += SpellHitFn(spell_sha_downpour::CountEffectivelyHealedTarget);
-        AfterCast += SpellCastFn(spell_sha_downpour::HandleCooldown);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_sha_downpour::FilterTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ALLY);
     }
-
-    int32 _healedTargets = 0;
 };
 
 // 198103 - Earth Elemental
@@ -968,9 +907,10 @@ class spell_sha_earth_shield : public AuraScript
 
     bool CheckProc(ProcEventInfo const& eventInfo) const
     {
-        if (!eventInfo.GetDamageInfo() || !HasEffect(EFFECT_1) || eventInfo.GetDamageInfo()->GetDamage() < GetTarget()->CountPctFromMaxHealth(GetEffect(EFFECT_1)->GetAmount()))
+        if (!eventInfo.GetDamageInfo() || !HasEffect(EFFECT_1))
             return false;
-        return true;
+
+        return eventInfo.GetDamageInfo()->GetDamage() >= GetTarget()->CountPctFromMaxHealth(GetEffect(EFFECT_1)->GetAmount());
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo const& /*eventInfo*/)
@@ -1079,11 +1019,17 @@ struct areatrigger_sha_earthquake : AreaTriggerAI
                 caster->CastSpell(at->GetPosition(), SPELL_SHAMAN_EARTHQUAKE_TICK, CastSpellExtraArgsInit{
                     .TriggerFlags = TRIGGERED_FULL_MASK,
                     .OriginalCaster = at->GetGUID(),
-                    .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, int32(caster->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_NATURE) * 0.213f * _damageMultiplier) } }
+                    .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, CalculateTickDamage(caster) } }
                 });
 
             _refreshTimer += _period;
         }
+    }
+
+    // SpellDescriptionVariables 349 (61882): $damage=${$SPN*0.92*6}, six ticks. It was 0.213, a later expansion's value.
+    int32 CalculateTickDamage(Unit const* caster) const
+    {
+        return int32(caster->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_NATURE) * 0.92f * _damageMultiplier);
     }
 
     // Each target can only be stunned once by each earthquake - keep track of who we already stunned
@@ -1119,7 +1065,8 @@ class spell_sha_earthquake_tick : public SpellScript
                 if (itr != areaTriggers.end())
                     if (areatrigger_sha_earthquake* eq = CAST_AI(areatrigger_sha_earthquake, (*itr)->AI()))
                         if (eq->AddStunnedTarget(target->GetGUID()))
-                            GetCaster()->CastSpell(target, SPELL_SHAMAN_EARTHQUAKE_KNOCKING_DOWN, CastSpellExtraArgsInit{ .TriggerFlags = TRIGGERED_FULL_MASK });
+                            GetCaster()->CastSpell(target, SPELL_SHAMAN_EARTHQUAKE_KNOCKING_DOWN,
+                                CastSpellExtraArgsInit{ .TriggerFlags = TRIGGERED_FULL_MASK });
             }
         }
     }
@@ -1134,7 +1081,10 @@ class spell_sha_earthquake_tick : public SpellScript
 // 120588 - Elemental Blast Overload
 class spell_sha_elemental_blast : public SpellScript
 {
-    static constexpr std::array<uint32, 3> BuffSpells = { SPELL_SHAMAN_ELEMENTAL_BLAST_CRIT, SPELL_SHAMAN_ELEMENTAL_BLAST_HASTE, SPELL_SHAMAN_ELEMENTAL_BLAST_MASTERY };
+    static constexpr std::array<uint32, 3> BuffSpells =
+    {
+        SPELL_SHAMAN_ELEMENTAL_BLAST_CRIT, SPELL_SHAMAN_ELEMENTAL_BLAST_HASTE, SPELL_SHAMAN_ELEMENTAL_BLAST_MASTERY
+    };
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
@@ -1172,77 +1122,85 @@ class spell_sha_elemental_blast : public SpellScript
     }
 };
 
-// 318038 - Flametongue Weapon
-class spell_sha_flametongue_weapon : public SpellScript
+// 194084 - Flametongue
+// "Each of your weapon attacks causes up to ${$<coeff>*$AP} additional Fire damage", based on weapon speed. 194084 is a
+// plain dummy aura, the extra hit (10444, no base points or coefficient of its own) has to be cast from here.
+class spell_sha_flametongue : public AuraScript
 {
+    // SpellDescriptionVariables 346 (193796/194084): $coeff=${0.20}
+    static constexpr float AttackPowerCoefficient = 0.20f;
+    // weapon speed at which an attack deals the full amount
+    static constexpr float FullDamageAttackTime = 2600.0f;
+
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_SHAMAN_FLAMETONGUE_WEAPON_ENCHANT });
+        return ValidateSpellInfo({ SPELL_SHAMAN_FLAMETONGUE_ATTACK, SPELL_SHAMAN_HAILSTORM_DAMAGE });
     }
 
-    bool Load() override
+    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
     {
-        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
-    }
+        if (!eventInfo.GetDamageInfo() || !eventInfo.GetActionTarget())
+            return false;
 
-    void HandleEffectHitTarget(SpellEffIndex /*effIndex*/) const
-    {
-        Player* player = GetCaster()->ToPlayer();
-        uint8 slot = EQUIPMENT_SLOT_MAINHAND;
-        if (player->GetPrimarySpecialization() == ChrSpecialization::ShamanEnhancement)
-            slot = EQUIPMENT_SLOT_OFFHAND;
+        // the extra hits of the weapon imbues are not weapon attacks themselves
+        if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
+            if (spellInfo->Id == SPELL_SHAMAN_FLAMETONGUE_ATTACK || spellInfo->Id == SPELL_SHAMAN_HAILSTORM_DAMAGE)
+                return false;
 
-        Item* targetItem = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-        if (!targetItem || !targetItem->GetTemplate()->IsWeapon())
-            return;
-
-        player->CastSpell(targetItem, SPELL_SHAMAN_FLAMETONGUE_WEAPON_ENCHANT, CastSpellExtraArgsInit{ .TriggerFlags = TRIGGERED_FULL_MASK });
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_sha_flametongue_weapon::HandleEffectHitTarget, EFFECT_0, SPELL_EFFECT_DUMMY);
-    }
-};
-
-// 319778  - Flametongue - SPELL_SHAMAN_FLAMETONGUE_WEAPON_AURA
-class spell_sha_flametongue_weapon_aura : public AuraScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_SHAMAN_FLAMETONGUE_ATTACK });
+        return true;
     }
 
     void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
     {
         PreventDefaultAction();
 
-        eventInfo.GetActor()->CastSpell(eventInfo.GetActionTarget(), SPELL_SHAMAN_FLAMETONGUE_ATTACK, CastSpellExtraArgsInit{
-            .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
-            .TriggeringAura = aurEff
+        Unit* attacker = eventInfo.GetActor();
+        WeaponAttackType attackType = eventInfo.GetDamageInfo()->GetAttackType() == OFF_ATTACK ? OFF_ATTACK : BASE_ATTACK;
+        float speedFactor = std::min(float(attacker->GetBaseAttackTime(attackType)) / FullDamageAttackTime, 1.0f);
+        int32 damage = int32(attacker->GetTotalAttackPowerValue(BASE_ATTACK) * AttackPowerCoefficient * speedFactor);
+        if (damage <= 0)
+            return;
+
+        attacker->CastSpell(eventInfo.GetActionTarget(), SPELL_SHAMAN_FLAMETONGUE_ATTACK, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .TriggeringAura = aurEff,
+            .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, damage } }
         });
     }
 
     void Register() override
     {
-        OnEffectProc += AuraEffectProcFn(spell_sha_flametongue_weapon_aura::HandleEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
+        DoCheckProc += AuraCheckProcFn(spell_sha_flametongue::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_sha_flametongue::HandleEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
 // 196834 - Frostbrand (Hailstorm's proc source, 210853/210854)
+// "Frostbrand now also enhances your weapon's damage, causing each of your weapon attacks to also deal $210854sw1 Frost
+// damage." 210854 is a weapon damage spell with an enemy target: it was cast on the shaman himself.
 class spell_sha_hailstorm : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_SHAMAN_HAILSTORM_TALENT, SPELL_SHAMAN_HAILSTORM_BUFF });
+        return ValidateSpellInfo({ SPELL_SHAMAN_HAILSTORM_TALENT, SPELL_SHAMAN_HAILSTORM_DAMAGE, SPELL_SHAMAN_FLAMETONGUE_ATTACK });
     }
 
-    void HandleProc(ProcEventInfo const& /*eventInfo*/) const
+    void HandleProc(ProcEventInfo const& eventInfo) const
     {
-        if (GetTarget()->HasAura(SPELL_SHAMAN_HAILSTORM_TALENT))
-            GetTarget()->CastSpell(GetTarget(), SPELL_SHAMAN_HAILSTORM_BUFF, CastSpellExtraArgsInit{
-                .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR
-            });
+        Unit* shaman = GetTarget();
+        Unit* victim = eventInfo.GetActionTarget();
+        if (!victim || victim == shaman || !eventInfo.GetDamageInfo() || !shaman->HasAura(SPELL_SHAMAN_HAILSTORM_TALENT))
+            return;
+
+        // the extra hits of the weapon imbues are not weapon attacks themselves
+        if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
+            if (spellInfo->Id == SPELL_SHAMAN_FLAMETONGUE_ATTACK || spellInfo->Id == SPELL_SHAMAN_HAILSTORM_DAMAGE)
+                return;
+
+        shaman->CastSpell(victim, SPELL_SHAMAN_HAILSTORM_DAMAGE, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .TriggeringAura = GetEffect(EFFECT_1)
+        });
     }
 
     void Register() override
@@ -1353,20 +1311,24 @@ class spell_sha_healing_stream_totem_heal : public SpellScript
 };
 
 // 201900 - Hot Hand
+// "Melee attacks with Flametongue active have a chance to ..."
 class spell_sha_hot_hand : public AuraScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHAMAN_FLAMETONGUE_AURA });
+    }
+
     static bool CheckProc(AuraScript const&, AuraEffect const* /*aurEff*/, ProcEventInfo const& eventInfo)
     {
-        return eventInfo.GetActor()->HasAura(SPELL_SHAMAN_FLAMETONGUE_WEAPON_AURA);
+        return eventInfo.GetActor()->HasAura(SPELL_SHAMAN_FLAMETONGUE_AURA);
     }
 
     void Register() override
     {
-        // real Hot Hand (201900) EFFECT_0 is SPELL_AURA_PROC_TRIGGER_SPELL, not SPELL_AURA_DUMMY
         DoCheckEffectProc += AuraCheckEffectProcFn(spell_sha_hot_hand::CheckProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
-
 
 // 210714 - Icefury: removed spell_sha_icefury entirely. Real 210714 has exactly 3 effects
 // (confirmed via build-pinned 7.3.5.26972 SpellEffect data), not the 4 this class's premise
@@ -1597,25 +1559,29 @@ class spell_sha_lava_burst : public SpellScript
     }
 };
 
-// 285452 - Lava Burst damage
-// 285466 - Lava Burst Overload damage
+// 51505 - Lava Burst
+// 77451 - Lava Burst Overload
+// Lava Burst rank 2 (231721): "Lava Burst will always critically strike if the target is affected by Flame Shock."
 class spell_sha_lava_crit_chance : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_SHAMAN_LAVA_BURST_RANK_2, SPELL_SHAMAN_FLAME_SHOCK });
+        return ValidateSpellInfo({ SPELL_SHAMAN_LAVA_BURST_RANK_2, SPELL_SHAMAN_FLAME_SHOCK, SPELL_SHAMAN_FLAME_SHOCK_RESTORATION });
     }
 
     void CalcCritChance(Unit const* victim, float& chance) const
     {
         Unit* caster = GetCaster();
 
-        if (!caster || !victim)
+        if (!caster || !victim || !caster->HasAura(SPELL_SHAMAN_LAVA_BURST_RANK_2))
             return;
 
-        if (caster->HasAura(SPELL_SHAMAN_LAVA_BURST_RANK_2) && victim->HasAura(SPELL_SHAMAN_FLAME_SHOCK, caster->GetGUID()))
-            if (victim->GetTotalAuraModifier(SPELL_AURA_MOD_ATTACKER_SPELL_AND_WEAPON_CRIT_CHANCE) > -100)
-                chance = 100.f;
+        // Elemental and Restoration have their own Flame Shock
+        if (!victim->HasAura(SPELL_SHAMAN_FLAME_SHOCK, caster->GetGUID()) && !victim->HasAura(SPELL_SHAMAN_FLAME_SHOCK_RESTORATION, caster->GetGUID()))
+            return;
+
+        if (victim->GetTotalAuraModifier(SPELL_AURA_MOD_ATTACKER_SPELL_AND_WEAPON_CRIT_CHANCE) > -100)
+            chance = 100.f;
     }
 
     void Register() override
@@ -1624,47 +1590,24 @@ class spell_sha_lava_crit_chance : public SpellScript
     }
 };
 
-// 60103 - Lava Lash
-class spell_sha_lava_lash : public SpellScript
-{
-    bool Validate(SpellInfo const* spellInfo) override
-    {
-        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } })
-            && ValidateSpellInfo({ SPELL_SHAMAN_FLAMETONGUE_WEAPON_AURA });
-    }
-
-    bool Load() override
-    {
-        return GetCaster()->IsPlayer();
-    }
-
-    void AddBonusFlametongueDamage(SpellEffectInfo const& /*effectInfo*/, Unit const* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
-    {
-        Player* caster = GetCaster()->ToPlayer();
-        ObjectGuid offhandItemGuid = Object::GetGUID(caster->GetWeaponForAttack(GetSpellInfo()->GetAttackType()));
-        if (GetCaster()->HasAura(SPELL_SHAMAN_FLAMETONGUE_WEAPON_AURA, ObjectGuid::Empty, offhandItemGuid))
-            AddPct(pctMod, GetSpell()->CalculateDamage(GetEffectInfo(EFFECT_1), victim));
-    }
-
-    void Register() override
-    {
-        CalcDamage += SpellCalcDamageFn(spell_sha_lava_lash::AddBonusFlametongueDamage);
-    }
-};
+// 60103 - Lava Lash: no script. In 7.3.5 it is plain weapon damage; the Flametongue bonus the former spell_sha_lava_lash
+// looked for does not exist (and it tested 160098, an aura players never have).
 
 // 77756 - Lava Surge
 class spell_sha_lava_surge : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_SHAMAN_LAVA_SURGE });
+        return ValidateSpellInfo({ SPELL_SHAMAN_LAVA_SURGE, SPELL_SHAMAN_FLAME_SHOCK, SPELL_SHAMAN_FLAME_SHOCK_RESTORATION });
     }
 
-    // Igneous Potential (a Lava Burst-crit proc-chance bonus to this same roll) doesn't exist
-    // under any id in this build - forward drift from a later expansion's Elemental rework.
-    bool CheckProcChance(AuraEffect const* aurEff, ProcEventInfo const& /*eventInfo*/) const
+    // "Your Flame Shock damage over time has a $h% chance ...": the chance is the aura's own proc chance (10, raised by
+    // Elemental Fusion and the Restoration passive through SpellModOp::ProcChance), the engine rolls it. EFFECT_0 has no
+    // base points in 7.3.5, so rolling them here meant it never procced.
+    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
     {
-        return roll_chance_i(aurEff->GetAmount());
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && (spellInfo->Id == SPELL_SHAMAN_FLAME_SHOCK || spellInfo->Id == SPELL_SHAMAN_FLAME_SHOCK_RESTORATION);
     }
 
     void HandleEffectProc(AuraEffect const* /*aurEff*/, ProcEventInfo const& /*eventInfo*/)
@@ -1675,7 +1618,7 @@ class spell_sha_lava_surge : public AuraScript
 
     void Register() override
     {
-        DoCheckEffectProc += AuraCheckEffectProcFn(spell_sha_lava_surge::CheckProcChance, EFFECT_0, SPELL_AURA_DUMMY);
+        DoCheckProc += AuraCheckProcFn(spell_sha_lava_surge::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_sha_lava_surge::HandleEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
@@ -1705,22 +1648,22 @@ class spell_sha_lava_surge_proc : public SpellScript
 };
 
 // 188196 - Lightning Bolt
+// Generates Maelstrom through 214815, a plain energize with its own base points (8). It used to be cast with the amount of
+// Maelstrom Controller (190488) EFFECT_0, which in 7.3.5 is SPELL_AURA_TRIGGER_SPELL_ON_POWER_PCT with the value 100 (the
+// Fulmination overlay threshold): every Lightning Bolt filled the whole bar.
 class spell_sha_lightning_bolt : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_SHAMAN_LIGHTNING_BOLT_ENERGIZE })
-            && ValidateSpellEffect({ { SPELL_SHAMAN_MAELSTROM_CONTROLLER, EFFECT_0 } });
+        return ValidateSpellInfo({ SPELL_SHAMAN_LIGHTNING_BOLT_ENERGIZE });
     }
 
     void HandleScript(SpellEffIndex /*effIndex*/) const
     {
-        if (AuraEffect const* energizeAmount = GetCaster()->GetAuraEffect(SPELL_SHAMAN_MAELSTROM_CONTROLLER, EFFECT_0))
-            GetCaster()->CastSpell(GetCaster(), SPELL_SHAMAN_LIGHTNING_BOLT_ENERGIZE, CastSpellExtraArgsInit{
-                .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
-                .TriggeringAura = energizeAmount,
-                .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, energizeAmount->GetAmount() } }
-            });
+        GetCaster()->CastSpell(GetCaster(), SPELL_SHAMAN_LIGHTNING_BOLT_ENERGIZE, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+            .TriggeringSpell = GetSpell()
+        });
     }
 
     void Register() override
@@ -1730,22 +1673,20 @@ class spell_sha_lightning_bolt : public SpellScript
 };
 
 // 45284 - Lightning Bolt Overload
+// Generates Maelstrom through 214816, a plain energize with its own base points (6); see spell_sha_lightning_bolt.
 class spell_sha_lightning_bolt_overload : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_SHAMAN_LIGHTNING_BOLT_OVERLOAD_ENERGIZE })
-            && ValidateSpellEffect({ { SPELL_SHAMAN_MAELSTROM_CONTROLLER, EFFECT_1 } });
+        return ValidateSpellInfo({ SPELL_SHAMAN_LIGHTNING_BOLT_OVERLOAD_ENERGIZE });
     }
 
     void HandleScript(SpellEffIndex /*effIndex*/) const
     {
-        if (AuraEffect const* energizeAmount = GetCaster()->GetAuraEffect(SPELL_SHAMAN_MAELSTROM_CONTROLLER, EFFECT_1))
-            GetCaster()->CastSpell(GetCaster(), SPELL_SHAMAN_LIGHTNING_BOLT_OVERLOAD_ENERGIZE, CastSpellExtraArgsInit{
-                .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
-                .TriggeringAura = energizeAmount,
-                .SpellValueOverrides = { { SPELLVALUE_BASE_POINT0, energizeAmount->GetAmount() } }
-            });
+        GetCaster()->CastSpell(GetCaster(), SPELL_SHAMAN_LIGHTNING_BOLT_OVERLOAD_ENERGIZE, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
+            .TriggeringSpell = GetSpell()
+        });
     }
 
     void Register() override
@@ -1835,7 +1776,7 @@ class spell_sha_mastery_elemental_overload : public AuraScript
             SPELL_SHAMAN_LAVA_BURST_OVERLOAD,
             SPELL_SHAMAN_CHAIN_LIGHTNING,
             SPELL_SHAMAN_CHAIN_LIGHTNING_OVERLOAD,
-            SPELL_SHAMAN_STORMKEEPER
+            SPELL_SHAMAN_STATIC_OVERLOAD
         });
     }
 
@@ -1850,12 +1791,26 @@ class spell_sha_mastery_elemental_overload : public AuraScript
 
         float chance = aurEff->GetAmount();   // Mastery % amount
 
+        // Storm Totem (Totem Mastery): "increases the chance for Lightning Bolt and Chain Lightning to trigger Elemental
+        // Overload by $210652s1%" - a dummy area aura on the shaman
+        if (spellInfo->Id == SPELL_SHAMAN_LIGHTNING_BOLT || spellInfo->Id == SPELL_SHAMAN_CHAIN_LIGHTNING)
+            if (AuraEffect const* stormTotem = eventInfo.GetActor()->GetAuraEffect(SPELL_SHAMAN_STORM_TOTEM_AURA, EFFECT_0))
+                chance += stormTotem->GetAmount();
+
         if (spellInfo->Id == SPELL_SHAMAN_CHAIN_LIGHTNING)
             chance /= 3.0f;
 
-        if (Aura* stormkeeper = eventInfo.GetActor()->GetAura(SPELL_SHAMAN_STORMKEEPER))
-            if (eventInfo.GetProcSpell()->m_appliedMods.contains(stormkeeper))
-                chance = 100.0f;
+        // Static Overload (artifact trait): "your next Lightning Bolt or Chain Lightning causes Elemental Overload to trigger
+        // on every target". 191634 is a dummy aura, not a spell mod, so it never shows up in m_appliedMods. It is dropped a
+        // moment later so that every target of the same Chain Lightning still sees it.
+        if (spellInfo->Id == SPELL_SHAMAN_LIGHTNING_BOLT || spellInfo->Id == SPELL_SHAMAN_CHAIN_LIGHTNING)
+        {
+            if (Aura* staticOverload = eventInfo.GetActor()->GetAura(SPELL_SHAMAN_STATIC_OVERLOAD))
+            {
+                staticOverload->DropChargeDelayed(1);
+                return true;
+            }
+        }
 
         return roll_chance_f(chance);
     }
@@ -1906,10 +1861,10 @@ class spell_sha_mastery_elemental_overload : public AuraScript
 
 // 45284 - Lightning Bolt Overload
 // 45297 - Chain Lightning Overload
+// 77451 - Lava Burst Overload
 // 114738 - Lava Beam Overload
 // 120588 - Elemental Blast Overload
 // 219271 - Icefury Overload
-// 285466 - Lava Burst Overload
 class spell_sha_mastery_elemental_overload_proc : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1926,57 +1881,6 @@ class spell_sha_mastery_elemental_overload_proc : public SpellScript
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_sha_mastery_elemental_overload_proc::ApplyDamageModifier, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
-    }
-};
-
-// 334033 - Molten Assault (60103 - Lava Lash)
-class spell_sha_molten_assault : public SpellScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_SHAMAN_FLAME_SHOCK });
-    }
-
-    bool Load() override
-    {
-        return GetCaster()->HasAura(SPELL_SHAMAN_MOLTEN_ASSAULT);
-    }
-
-    void TriggerFlameShocks(SpellEffIndex /*effIndex*/) const
-    {
-        Unit* caster = GetCaster();
-        Unit const* lavaLashTarget = GetHitUnit();
-        if (!lavaLashTarget->HasAura(SPELL_SHAMAN_FLAME_SHOCK, caster->GetGUID()))
-            return;
-
-        float range = 10.0f;
-        std::vector<WorldObject*> targets;
-        Trinity::WorldObjectSpellAreaTargetCheck check(range, lavaLashTarget, caster, caster, sSpellMgr->AssertSpellInfo(SPELL_SHAMAN_FLAME_SHOCK, DIFFICULTY_NONE),
-            TARGET_CHECK_ENEMY, nullptr, TARGET_OBJECT_TYPE_UNIT, Trinity::WorldObjectSpellAreaTargetSearchReason::Area);
-        Trinity::WorldObjectListSearcher searcher(caster, targets, check, GRID_MAP_TYPE_MASK_CREATURE | GRID_MAP_TYPE_MASK_PLAYER);
-        Cell::VisitAllObjects(lavaLashTarget, searcher, range + EXTRA_CELL_SEARCH_RADIUS);
-
-        auto withoutFlameShockItr = std::partition(targets.begin(), targets.end(), Trinity::UnitAuraCheck(true, SPELL_SHAMAN_FLAME_SHOCK, GetCaster()->GetGUID()));
-        std::size_t flameShocksMissing = GetEffectValue() + 1 - std::ranges::distance(targets.begin(), withoutFlameShockItr);
-
-        if (flameShocksMissing)
-            Trinity::Containers::RandomShuffle(withoutFlameShockItr, targets.end());
-
-        CastSpellExtraArgs args;
-        args.SetTriggerFlags(TRIGGERED_IGNORE_GCD | TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD | TRIGGERED_IGNORE_POWER_COST | TRIGGERED_IGNORE_CAST_IN_PROGRESS);
-        args.SetTriggeringSpell(GetSpell());
-
-        // targets that already have flame shock are first in the list (and need to refresh it)
-        for (std::size_t i = 0; i < std::min<std::size_t>(targets.size(), GetEffectValue() + 1); ++i)
-            caster->CastSpell(targets[i], SPELL_SHAMAN_FLAME_SHOCK, args);
-    }
-
-    void Register() override
-    {
-        // real Lava Lash (60103) only has 2 effects, both weapon-damage flavored (EFFECT_0
-        // WEAPON_PERCENT_DAMAGE, EFFECT_1 NORMALIZED_WEAPON_DMG) - no EFFECT_2/DUMMY at all;
-        // rebound to the main weapon-damage effect per wago.tools SpellEffect data
-        OnEffectHitTarget += SpellEffectFn(spell_sha_molten_assault::TriggerFlameShocks, EFFECT_0, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
     }
 };
 
@@ -2017,7 +1921,6 @@ class spell_sha_path_of_flames_spread : public SpellScript
 };
 
 // 114083 - Restorative Mists
-// 294020 - Restorative Mists
 class spell_sha_restorative_mists : public SpellScript
 {
     void HandleHeal(SpellEffIndex effIndex)
@@ -2194,20 +2097,26 @@ class spell_sha_stormlash_buff : public AuraScript
     }
 };
 
-// 201845 - Stormsurge
+// 201845 - Stormbringer (script name kept from the later "Stormsurge" rename, the DB binds it by that name)
+// "Your weapon attacks have a chance to reset the remaining cooldown on Stormstrike, and cause your next Stormstrike to cost
+// less Maelstrom and trigger no cooldown."
 class spell_sha_stormsurge : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_SHAMAN_STORMSURGE_PROC });
+        return ValidateSpellInfo({ SPELL_SHAMAN_STORMSURGE_PROC, SPELL_SHAMAN_STORMSTRIKE });
     }
 
     static void HandleProc(AuraScript const&, AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
     {
-        eventInfo.GetActor()->CastSpell(eventInfo.GetActor(), SPELL_SHAMAN_STORMSURGE_PROC, CastSpellExtraArgsInit{
+        Unit* shaman = eventInfo.GetActor();
+        shaman->CastSpell(shaman, SPELL_SHAMAN_STORMSURGE_PROC, CastSpellExtraArgsInit{
             .TriggerFlags = TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_DONT_REPORT_CAST_ERROR,
             .TriggeringAura = aurEff
         });
+
+        // Stormstrike and Windstrike share one cooldown category, so this resets both
+        shaman->GetSpellHistory()->ResetCooldown(SPELL_SHAMAN_STORMSTRIKE, true);
     }
 
     void Register() override
@@ -2217,6 +2126,9 @@ class spell_sha_stormsurge : public AuraScript
 };
 
 // 51564 - Tidal Waves
+// Chain Heal or Riptide grants one stack of 53390 (two with Crashing Waves on Riptide). The buff is cast with its own base
+// points: 51564 EFFECT_0 has none in 7.3.5, so overriding with it zeroed both bonuses, and Tidal Waves rank 2 (231785)
+// modifies the points of 53390 itself.
 class spell_sha_tidal_waves : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2224,19 +2136,18 @@ class spell_sha_tidal_waves : public AuraScript
         return ValidateSpellInfo({ SPELL_SHAMAN_TIDAL_WAVES });
     }
 
-    void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo const& /*eventInfo*/)
+    void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
     {
         PreventDefaultAction();
 
-        GetTarget()->CastSpell(GetTarget(), SPELL_SHAMAN_TIDAL_WAVES, CastSpellExtraArgsInit{
-            .TriggerFlags = TRIGGERED_FULL_MASK,
-            .TriggeringAura = aurEff,
-            .SpellValueOverrides =
-            {
-                { SPELLVALUE_BASE_POINT0, -aurEff->GetAmount() },
-                { SPELLVALUE_BASE_POINT1, aurEff->GetAmount() }
-            }
-        });
+        Unit* target = GetTarget();
+        SpellInfo const* procSpell = eventInfo.GetSpellInfo();
+        int32 stacks = procSpell && procSpell->Id == SPELL_SHAMAN_RIPTIDE && target->HasAura(SPELL_SHAMAN_CRASHING_WAVES) ? 2 : 1;
+        for (int32 i = 0; i < stacks; ++i)
+            target->CastSpell(target, SPELL_SHAMAN_TIDAL_WAVES, CastSpellExtraArgsInit{
+                .TriggerFlags = TRIGGERED_FULL_MASK,
+                .TriggeringAura = aurEff
+            });
     }
 
     void Register() override
@@ -2588,7 +2499,7 @@ private:
 };
 
 // 51533 - Feral Spirit
-// The spell itself does nothing useful — it needs a script to actually summon
+// The spell itself does nothing useful - it needs a script to actually summon
 // the spirit wolves using the correct summon spell (228562). Without this the
 // cast fires and the spirit wolves never appear.
 class spell_sha_feral_spirit : public SpellScript
@@ -2612,7 +2523,7 @@ class spell_sha_feral_spirit : public SpellScript
 
 // NPC 29264 - Spirit Wolf
 // Each hit from a spirit wolf generates Maelstrom for the shaman owner.
-// The energize dummy aura (231723) on the shaman acts as a "switch" — if the
+// The energize dummy aura (231723) on the shaman acts as a "switch" - if the
 // shaman has it, the wolf triggers the energize cast (190185) on every hit.
 // DB note: creature_template.ScriptName must be 'npc_sha_feral_spirit' for entry 29264.
 struct npc_sha_feral_spirit : public ScriptedAI
@@ -2636,8 +2547,9 @@ class spell_sha_healing_surge : public SpellScript
 {
     int32 CalcCastTime(int32 castTime) override
     {
+        // "$?a190899[ Consumes $s3 Maelstrom, if available, to become instant.][]"
         int32 requiredMaelstrom = GetEffectInfo(EFFECT_2).BasePoints;
-        if (GetCaster()->GetPower(POWER_MAELSTROM) >= requiredMaelstrom)
+        if (GetCaster()->HasAura(SPELL_SHAMAN_HEALING_SURGE_RANK_2) && GetCaster()->GetPower(POWER_MAELSTROM) >= requiredMaelstrom)
         {
             castTime = 0;
             _takenPower = requiredMaelstrom;
@@ -2660,6 +2572,307 @@ private:
     int32 _takenPower = 0;
 };
 
+// Flame Shock and Frost Shock have a base and a maximum duration (SpellDuration.db2): the optional Maelstrom spent moves the
+// applied aura between the two. The engine only does this for combo points (WorldObject::CalcSpellDuration).
+static void ExtendAuraByMaelstromSpent(Spell const* spell, Aura* aura)
+{
+    if (!aura)
+        return;
+
+    SpellInfo const* spellInfo = spell->GetSpellInfo();
+    int32 bonus = int32(float(spellInfo->GetMaxDuration() - spellInfo->GetDuration()) * GetOptionalMaelstromSpentPct(spell));
+    if (bonus <= 0)
+        return;
+
+    aura->SetMaxDuration(aura->GetMaxDuration() + bonus);
+    aura->SetDuration(aura->GetDuration() + bonus);
+}
+
+// 8042 - Earth Shock
+// "Causing up to $s1 Nature damage based on Maelstrom spent": $s1 is the damage at the full cost (10 plus up to 90 optional
+// Maelstrom). Without this every Earth Shock dealt the 100 Maelstrom damage.
+class spell_sha_earth_shock : public SpellScript
+{
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit const* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        Optional<int32> spent = GetSpell()->GetPowerTypeCostAmount(POWER_MAELSTROM);
+        if (!spent)
+            return;
+
+        int32 fullCost = 0;
+        for (SpellPowerEntry const* power : GetSpellInfo()->PowerCosts)
+            if (power && power->PowerType == POWER_MAELSTROM)
+                fullCost += power->ManaCost + int32(power->OptionalCost);
+
+        if (fullCost > 0)
+            pctMod *= std::clamp(float(*spent) / float(fullCost), 0.0f, 1.0f);
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_sha_earth_shock::CalculateDamage);
+    }
+};
+
+// 187837 - Lightning Bolt (Enhancement)
+// Overcharge (210727): "Lightning Bolt now consumes up to $s1 Maelstrom for up to $s2% increased damage". The optional cost
+// itself is SpellPower.db2 data (it requires the talent aura), only the damage has to follow it.
+class spell_sha_enhancement_lightning_bolt : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_SHAMAN_OVERCHARGE, EFFECT_1 } });
+    }
+
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit const* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        if (AuraEffect const* overcharge = GetCaster()->GetAuraEffect(SPELL_SHAMAN_OVERCHARGE, EFFECT_1))
+            AddPct(pctMod, float(overcharge->GetAmount()) * GetOptionalMaelstromSpentPct(GetSpell()));
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_sha_enhancement_lightning_bolt::CalculateDamage);
+    }
+};
+
+// 188389 - Flame Shock (Elemental)
+// Flame Shock rank 2 (232643): "will spend up to $s1 Maelstrom to extend its duration by up to $188389s3%".
+class spell_sha_flame_shock : public SpellScript
+{
+    void ExtendDuration() const
+    {
+        ExtendAuraByMaelstromSpent(GetSpell(), GetHitAura());
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_sha_flame_shock::ExtendDuration);
+    }
+};
+
+// 196840 - Frost Shock
+// "Maelstrom increases damage and duration up to $s3%."
+class spell_sha_frost_shock : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
+    }
+
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit const* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        AddPct(pctMod, float(GetEffectInfo(EFFECT_2).CalcValue(GetCaster())) * GetOptionalMaelstromSpentPct(GetSpell()));
+    }
+
+    void ExtendDuration() const
+    {
+        ExtendAuraByMaelstromSpent(GetSpell(), GetHitAura());
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_sha_frost_shock::CalculateDamage);
+        AfterHit += SpellHitFn(spell_sha_frost_shock::ExtendDuration);
+    }
+};
+
+// 215864 - Rainfall (Aura)
+class spell_sha_rainfall_aura : public AuraScript
+{
+public:
+    void SetDestination(Position const& dest)
+    {
+        _dest = dest;
+        _hasDest = true;
+    }
+
+    // "Stormstrike and Lava Lash extend the duration of Rainfall by $s3 sec, up to a maximum of $s4 sec."
+    void Extend()
+    {
+        Aura* aura = GetAura();
+        int32 maxDuration = aura->GetMaxDuration();
+        int32 extension = GetEffectInfo(EFFECT_2).CalcValue() * IN_MILLISECONDS;
+        int32 limit = GetEffectInfo(EFFECT_3).CalcValue() * IN_MILLISECONDS;
+        int32 newMaxDuration = std::min(maxDuration + extension, limit);
+        if (newMaxDuration <= maxDuration)
+            return;
+
+        aura->SetMaxDuration(newMaxDuration);
+        aura->SetDuration(aura->GetDuration() + newMaxDuration - maxDuration);
+    }
+
+private:
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_SHAMAN_RAINFALL_HEAL }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_3 } });
+    }
+
+    void HandleEffectPeriodic(AuraEffect const* aurEff) const
+    {
+        if (!_hasDest)
+            return;
+
+        GetTarget()->CastSpell(_dest, SPELL_SHAMAN_RAINFALL_HEAL, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .TriggeringAura = aurEff
+        });
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_sha_rainfall_aura::HandleEffectPeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+
+    Position _dest;
+    bool _hasDest = false;
+};
+
+// 215864 - Rainfall
+class spell_sha_rainfall : public SpellScript
+{
+    void StoreDestination() const
+    {
+        Aura* aura = GetHitAura();
+        WorldLocation const* dest = GetExplTargetDest();
+        if (!aura || !dest)
+            return;
+
+        if (spell_sha_rainfall_aura* script = aura->GetScript<spell_sha_rainfall_aura>())
+            script->SetDestination(*dest);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_sha_rainfall::StoreDestination);
+    }
+};
+
+// 17364 - Stormstrike
+// 60103 - Lava Lash
+class spell_sha_rainfall_extend : public SpellScript
+{
+    void ExtendRainfall() const
+    {
+        if (Aura* rainfall = GetCaster()->GetAura(SPELL_SHAMAN_RAINFALL, GetCaster()->GetGUID()))
+            if (spell_sha_rainfall_aura* script = rainfall->GetScript<spell_sha_rainfall_aura>())
+                script->Extend();
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_sha_rainfall_extend::ExtendRainfall);
+    }
+};
+
+// 16196 - Resurgence
+// "Your direct heal criticals refund a percentage of your maximum mana: ${$m1/100}.2% from Healing Wave, ${$m1/100*0.6}.2%
+// from Healing Surge, Unleash Life or Riptide, and ${$m1/100*0.25}.2% from Chain Heal." The energize spell (101033) can
+// only give whole percents, so the amount is computed here and logged under it.
+// Bottomless Depths (197467): "Resurgence always triggers when you heal a target below $s1% health."
+class spell_sha_resurgence : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHAMAN_RESURGENCE_ENERGIZE });
+    }
+
+    static float GetManaShare(uint32 spellId)
+    {
+        switch (spellId)
+        {
+            case SPELL_SHAMAN_HEALING_WAVE:
+                return 1.0f;
+            case SPELL_SHAMAN_HEALING_SURGE:
+            case SPELL_SHAMAN_UNLEASH_LIFE:
+            case SPELL_SHAMAN_RIPTIDE:
+                return 0.6f;
+            case SPELL_SHAMAN_CHAIN_HEAL:
+                return 0.25f;
+            default:
+                break;
+        }
+        return 0.0f;
+    }
+
+    bool CheckProc(ProcEventInfo const& eventInfo) const
+    {
+        HealInfo const* healInfo = eventInfo.GetHealInfo();
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (!healInfo || !spellInfo || GetManaShare(spellInfo->Id) <= 0.0f)
+            return false;
+
+        if (eventInfo.GetHitMask() & PROC_HIT_CRITICAL)
+            return true;
+
+        // the proc comes after the heal: compare the health the target had before it
+        if (AuraEffect const* bottomlessDepths = GetTarget()->GetAuraEffect(SPELL_SHAMAN_BOTTOMLESS_DEPTHS, EFFECT_0))
+            if (Unit const* healed = healInfo->GetTarget())
+                return healed->HealthBelowPctDamaged(bottomlessDepths->GetAmount(), healInfo->GetEffectiveHeal());
+
+        return false;
+    }
+
+    void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo const& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* shaman = GetTarget();
+        float manaPct = float(aurEff->GetAmount()) / 100.0f * GetManaShare(eventInfo.GetSpellInfo()->Id);
+        int32 mana = int32(CalculatePct(float(shaman->GetMaxPower(POWER_MANA)), manaPct));
+        if (mana > 0)
+            shaman->EnergizeBySpell(shaman, sSpellMgr->AssertSpellInfo(SPELL_SHAMAN_RESURGENCE_ENERGIZE, DIFFICULTY_NONE), mana, POWER_MANA);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_sha_resurgence::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_sha_resurgence::HandleEffectProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 192249 - Storm Elemental
+class spell_sha_storm_elemental : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHAMAN_STORM_ELEMENTAL_SUMMON });
+    }
+
+    void HandleSummon(SpellEffIndex /*effIndex*/) const
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_SHAMAN_STORM_ELEMENTAL_SUMMON, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_sha_storm_elemental::HandleSummon, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 197995 - Wellspring
+// The cast only picks the allies in the cone, each of them is then healed by a missile (198117 -> 197997).
+class spell_sha_wellspring : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHAMAN_WELLSPRING_MISSILE });
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/) const
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_SHAMAN_WELLSPRING_MISSILE, CastSpellExtraArgsInit{
+            .TriggerFlags = TRIGGERED_FULL_MASK,
+            .TriggeringSpell = GetSpell()
+        });
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_sha_wellspring::HandleHit, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 void AddSC_shaman_spell_scripts()
 {
     RegisterSpellScript(spell_sha_aftershock);
@@ -2669,15 +2882,12 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_ascendance_restoration);
     RegisterSpellScript(spell_sha_feral_lunge);
     RegisterSpellScript(spell_sha_spirit_link);
-    RegisterSpellScript(spell_sha_chain_lightning_crash_lightning);
     RegisterSpellScript(spell_sha_chain_lightning_energize);
     RegisterSpellScript(spell_sha_chain_lightning_overload);
     RegisterSpellScript(spell_sha_cloudburst);
     RegisterSpellScript(spell_sha_cloudburst_effect);
-    RegisterSpellScript(spell_sha_resonance_effect);
     RegisterSpellScript(spell_sha_earthgrab);
     RegisterSpellScript(spell_sha_crash_lightning);
-    RegisterSpellScript(spell_sha_fury_of_air);
     RegisterSpellScript(spell_sha_earthen_shield_absorb);
     RegisterSpellScript(spell_sha_deluge);
     RegisterSpellScript(spell_sha_deluge_healing_rain);
@@ -2685,15 +2895,18 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_earth_elemental);
     RegisterSpellScript(spell_sha_fire_elemental);
     RegisterSpellScript(spell_sha_earth_shield);
+    RegisterSpellScript(spell_sha_earth_shock);
     RegisterSpellScript(spell_sha_earthen_rage_passive);
     RegisterSpellScript(spell_sha_earthen_rage_proc_aura);
     RegisterAreaTriggerAI(areatrigger_sha_earthquake);
     RegisterSpellScript(spell_sha_earthquake_tick);
     RegisterSpellScript(spell_sha_elemental_blast);
+    RegisterSpellScript(spell_sha_enhancement_lightning_bolt);
     RegisterSpellScript(spell_sha_feral_spirit);
     RegisterCreatureAI(npc_sha_feral_spirit);
-    RegisterSpellScript(spell_sha_flametongue_weapon);
-    RegisterSpellScript(spell_sha_flametongue_weapon_aura);
+    RegisterSpellScript(spell_sha_flame_shock);
+    RegisterSpellScript(spell_sha_flametongue);
+    RegisterSpellScript(spell_sha_frost_shock);
     RegisterSpellScript(spell_sha_hailstorm);
     RegisterSpellAndAuraScriptPair(spell_sha_healing_rain, spell_sha_healing_rain_aura);
     RegisterSpellScript(spell_sha_healing_rain_target_limit);
@@ -2708,7 +2921,6 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_item_t18_elemental_4p_bonus);
     RegisterSpellScript(spell_sha_lava_burst);
     RegisterSpellScript(spell_sha_lava_crit_chance);
-    RegisterSpellScript(spell_sha_lava_lash);
     RegisterSpellScript(spell_sha_lava_surge);
     RegisterSpellScript(spell_sha_lava_surge_proc);
     RegisterSpellScript(spell_sha_lightning_bolt);
@@ -2717,9 +2929,11 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_maelstrom_weapon);
     RegisterSpellScript(spell_sha_mastery_elemental_overload);
     RegisterSpellScript(spell_sha_mastery_elemental_overload_proc);
-    RegisterSpellScript(spell_sha_molten_assault);
     RegisterSpellScript(spell_sha_path_of_flames_spread);
+    RegisterSpellAndAuraScriptPair(spell_sha_rainfall, spell_sha_rainfall_aura);
+    RegisterSpellScript(spell_sha_rainfall_extend);
     RegisterSpellScript(spell_sha_restorative_mists);
+    RegisterSpellScript(spell_sha_resurgence);
     RegisterSpellScriptWithArgs(spell_sha_stormflurry, "spell_sha_artifact_stormflurry_stormstrike",
         SPELL_SHAMAN_STORMFLURRY_ARTIFACT, SPELL_SHAMAN_STORMSTRIKE_DAMAGE_MAIN_HAND, SPELL_SHAMAN_STORMSTRIKE_DAMAGE_OFF_HAND);
     RegisterSpellScriptWithArgs(spell_sha_stormflurry, "spell_sha_artifact_stormflurry_windstrike",
@@ -2727,6 +2941,7 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_stormflurry_damage);
     RegisterSpellScript(spell_sha_stormlash);
     RegisterSpellScript(spell_sha_stormlash_buff);
+    RegisterSpellScript(spell_sha_storm_elemental);
     RegisterSpellScript(spell_sha_stormsurge);
     RegisterSpellScriptWithArgs(spell_sha_delayed_stormstrike_mod_charge_drop_proc, "spell_sha_stormsurge_proc");
     RegisterSpellScript(spell_sha_tidal_waves);
@@ -2737,6 +2952,7 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_t10_elemental_4p_bonus);
     RegisterSpellScript(spell_sha_t10_restoration_4p_bonus);
     RegisterSpellScript(spell_sha_undulation_passive);
+    RegisterSpellScript(spell_sha_wellspring);
     RegisterSpellScript(spell_sha_windfury_weapon_proc);
     RegisterAreaTriggerAI(areatrigger_sha_wind_rush_totem);
 }
