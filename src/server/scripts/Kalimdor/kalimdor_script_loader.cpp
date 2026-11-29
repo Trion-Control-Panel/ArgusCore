@@ -64,6 +64,10 @@ void AddSC_boss_murozond();
 void AddSC_instance_hour_of_twilight();
 // CoT Well of Eternity
 void AddSC_instance_well_of_eternity();
+void AddSC_well_of_eternity();
+void AddSC_boss_perotharn();
+void AddSC_boss_queen_azshara();
+void AddSC_boss_mannoroth();
 // Dire Maul
 void AddSC_instance_dire_maul();
 // Dragon Soul
@@ -227,6 +231,10 @@ void AddKalimdorScripts()
     AddSC_instance_hour_of_twilight();
     // CoT Well of Eternity
     AddSC_instance_well_of_eternity();
+    AddSC_well_of_eternity();
+    AddSC_boss_perotharn();
+    AddSC_boss_queen_azshara();
+    AddSC_boss_mannoroth();
     // Dire Maul
     AddSC_instance_dire_maul();
     // Dragon Soul
