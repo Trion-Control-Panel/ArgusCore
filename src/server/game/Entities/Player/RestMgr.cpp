@@ -20,8 +20,15 @@
 #include "Log.h"
 #include "Player.h"
 #include "Random.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "World.h"
 #include "WorldSession.h"
+
+enum RestMgrSpells
+{
+    SPELL_INNER_PEACE   = 107074
+};
 
 RestMgr::RestMgr(Player* player) : _player(player), _restTime(0), _restFlagMask(0)
 {
@@ -143,7 +150,15 @@ void RestMgr::Update(time_t now)
             _restTime = now;
 
             float bubble = 0.125f * sWorld->getRate(RATE_REST_INGAME);
-            AddRestBonus(REST_TYPE_XP, timeDiff * CalcExtraPerSec(REST_TYPE_XP, bubble));
+            float restBonus = timeDiff * CalcExtraPerSec(REST_TYPE_XP, bubble);
+
+            // Inner Peace (107074, Pandaren racial, a dummy aura with value 100): "You earn twice as much rested
+            // experience". Player::LoadFromDB does the same for the rest earned while offline.
+            if (_player->HasSpell(SPELL_INNER_PEACE))
+                if (SpellInfo const* innerPeace = sSpellMgr->GetSpellInfo(SPELL_INNER_PEACE, DIFFICULTY_NONE))
+                    AddPct(restBonus, innerPeace->GetEffect(EFFECT_0).CalcValue(_player));
+
+            AddRestBonus(REST_TYPE_XP, restBonus);
         }
     }
 }

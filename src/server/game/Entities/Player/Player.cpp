@@ -151,7 +151,8 @@ enum PlayerSpells
     SPELL_EXPERIENCE_ELIMINATED = 206662,
     SPELL_APPRENTICE_RIDING     = 33389,
     SPELL_JOURNEYMAN_RIDING     = 33391,
-    SPELL_BEST_DEALS_ANYWHERE   = 69044
+    SPELL_BEST_DEALS_ANYWHERE   = 69044,
+    SPELL_INNER_PEACE           = 107074
 };
 
 static uint32 copseReclaimDelay[MAX_DEATH_COUNT] = { 30, 60, 120 };
@@ -18114,7 +18115,16 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
             ? bubble1 * sWorld->getRate(RATE_REST_OFFLINE_IN_TAVERN_OR_CITY)
             : bubble0 * sWorld->getRate(RATE_REST_OFFLINE_IN_WILDERNESS);
 
-        _restMgr->AddRestBonus(REST_TYPE_XP, time_diff * _restMgr->CalcExtraPerSec(REST_TYPE_XP, bubble));
+        float restBonus = time_diff * _restMgr->CalcExtraPerSec(REST_TYPE_XP, bubble);
+
+        // Inner Peace (107074, Pandaren racial, a dummy aura with value 100): "You earn twice as much rested experience".
+        // Read from the known spell, not from the aura, so it does not depend on the aura load order. See RestMgr::Update
+        // for the rest earned while online.
+        if (HasSpell(SPELL_INNER_PEACE))
+            if (SpellInfo const* innerPeace = sSpellMgr->GetSpellInfo(SPELL_INNER_PEACE, DIFFICULTY_NONE))
+                AddPct(restBonus, innerPeace->GetEffect(EFFECT_0).CalcValue(this));
+
+        _restMgr->AddRestBonus(REST_TYPE_XP, restBonus);
     }
 
     // Unlock battle pet system if it's enabled in bnet account
