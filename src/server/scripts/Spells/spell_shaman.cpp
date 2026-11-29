@@ -2572,22 +2572,6 @@ private:
     int32 _takenPower = 0;
 };
 
-// Flame Shock and Frost Shock have a base and a maximum duration (SpellDuration.db2): the optional Maelstrom spent moves the
-// applied aura between the two. The engine only does this for combo points (WorldObject::CalcSpellDuration).
-static void ExtendAuraByMaelstromSpent(Spell const* spell, Aura* aura)
-{
-    if (!aura)
-        return;
-
-    SpellInfo const* spellInfo = spell->GetSpellInfo();
-    int32 bonus = int32(float(spellInfo->GetMaxDuration() - spellInfo->GetDuration()) * GetOptionalMaelstromSpentPct(spell));
-    if (bonus <= 0)
-        return;
-
-    aura->SetMaxDuration(aura->GetMaxDuration() + bonus);
-    aura->SetDuration(aura->GetDuration() + bonus);
-}
-
 // 8042 - Earth Shock
 // "Causing up to $s1 Nature damage based on Maelstrom spent": $s1 is the damage at the full cost (10 plus up to 90 optional
 // Maelstrom). Without this every Earth Shock dealt the 100 Maelstrom damage.
@@ -2636,23 +2620,8 @@ class spell_sha_enhancement_lightning_bolt : public SpellScript
     }
 };
 
-// 188389 - Flame Shock (Elemental)
-// Flame Shock rank 2 (232643): "will spend up to $s1 Maelstrom to extend its duration by up to $188389s3%".
-class spell_sha_flame_shock : public SpellScript
-{
-    void ExtendDuration() const
-    {
-        ExtendAuraByMaelstromSpent(GetSpell(), GetHitAura());
-    }
-
-    void Register() override
-    {
-        AfterHit += SpellHitFn(spell_sha_flame_shock::ExtendDuration);
-    }
-};
-
 // 196840 - Frost Shock
-// "Maelstrom increases damage and duration up to $s3%."
+// "Maelstrom increases damage and duration up to $s3%." The duration part is WorldObject::CalcSpellDuration's.
 class spell_sha_frost_shock : public SpellScript
 {
     bool Validate(SpellInfo const* spellInfo) override
@@ -2665,15 +2634,9 @@ class spell_sha_frost_shock : public SpellScript
         AddPct(pctMod, float(GetEffectInfo(EFFECT_2).CalcValue(GetCaster())) * GetOptionalMaelstromSpentPct(GetSpell()));
     }
 
-    void ExtendDuration() const
-    {
-        ExtendAuraByMaelstromSpent(GetSpell(), GetHitAura());
-    }
-
     void Register() override
     {
         CalcDamage += SpellCalcDamageFn(spell_sha_frost_shock::CalculateDamage);
-        AfterHit += SpellHitFn(spell_sha_frost_shock::ExtendDuration);
     }
 };
 
@@ -2904,7 +2867,6 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_enhancement_lightning_bolt);
     RegisterSpellScript(spell_sha_feral_spirit);
     RegisterCreatureAI(npc_sha_feral_spirit);
-    RegisterSpellScript(spell_sha_flame_shock);
     RegisterSpellScript(spell_sha_flametongue);
     RegisterSpellScript(spell_sha_frost_shock);
     RegisterSpellScript(spell_sha_hailstorm);

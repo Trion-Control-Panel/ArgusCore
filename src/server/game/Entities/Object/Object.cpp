@@ -3197,8 +3197,9 @@ double WorldObject::ApplyEffectModifiers(SpellInfo const* spellInfo, uint8 effIn
 
 int32 WorldObject::CalcSpellDuration(SpellInfo const* spellInfo, std::vector<SpellPowerCost> const* powerCosts) const
 {
+    // a 0 minimum with a real maximum is still a per-combo-point duration (Between the Eyes: 0 .. 5 sec)
     int32 minduration = spellInfo->GetDuration();
-    if (minduration <= 0)
+    if (minduration < 0)
         return minduration;
 
     int32 maxduration = spellInfo->GetMaxDuration();
@@ -3212,26 +3213,32 @@ int32 WorldObject::CalcSpellDuration(SpellInfo const* spellInfo, std::vector<Spe
     if (!powerCosts)
         return minduration;
 
-    // we want only baseline cost here
+    // we want only baseline cost here: combo points, or another power the spell may spend an optional amount of
+    // (Flame Shock and Frost Shock: "Maelstrom increases duration")
     auto itr = std::find_if(spellInfo->PowerCosts.begin(), spellInfo->PowerCosts.end(), [=](SpellPowerEntry const* powerEntry)
     {
-        return powerEntry && powerEntry->PowerType == POWER_COMBO_POINTS && (!powerEntry->RequiredAuraSpellID || unit->HasAura(powerEntry->RequiredAuraSpellID));
+        return powerEntry && (powerEntry->PowerType == POWER_COMBO_POINTS || powerEntry->OptionalCost)
+            && (!powerEntry->RequiredAuraSpellID || unit->HasAura(powerEntry->RequiredAuraSpellID));
     });
 
     if (itr == spellInfo->PowerCosts.end())
         return minduration;
 
+    Powers power = Powers((*itr)->PowerType);
     auto consumedItr = std::find_if(powerCosts->begin(), powerCosts->end(),
-        [](SpellPowerCost const& consumed) { return consumed.Power == POWER_COMBO_POINTS; });
+        [power](SpellPowerCost const& consumed) { return consumed.Power == power; });
     if (consumedItr == powerCosts->end())
         return minduration;
 
-    int32 baseComboCost = (*itr)->ManaCost + (*itr)->OptionalCost;
-    if (PowerTypeEntry const* powerTypeEntry = sDB2Manager.GetPowerTypeEntry(POWER_COMBO_POINTS))
-        baseComboCost += int32(CalculatePct(powerTypeEntry->MaxBasePower, (*itr)->PowerCostPct));
+    int32 baseCost = (*itr)->ManaCost + int32((*itr)->OptionalCost);
+    if (PowerTypeEntry const* powerTypeEntry = sDB2Manager.GetPowerTypeEntry(power))
+        baseCost += int32(CalculatePct(powerTypeEntry->MaxBasePower, (*itr)->PowerCostPct));
 
-    float durationPerComboPoint = float(maxduration - minduration) / baseComboCost;
-    return minduration + int32(durationPerComboPoint * consumedItr->Amount);
+    if (baseCost <= 0)
+        return minduration;
+
+    float durationPerPoint = float(maxduration - minduration) / baseCost;
+    return minduration + int32(durationPerPoint * consumedItr->Amount);
 }
 
 int32 WorldObject::ModSpellDuration(SpellInfo const* spellInfo, WorldObject const* target, int32 duration, bool positive, uint32 effectMask) const

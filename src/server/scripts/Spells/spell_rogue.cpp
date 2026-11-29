@@ -633,9 +633,7 @@ class spell_rog_kidney_shot : public SpellScript
 };
 
 // 199804 - Between the Eyes
-// Damage and stun duration (1 sec) per combo point. SpellDuration is [0, 5000] and WorldObject::CalcSpellDuration
-// returns a 0 minimum as is, so the aura arrives with no duration and gets it here, with the same diminishing
-// returns and duration mods the spell would have applied.
+// Damage per combo point. The stun (1 sec per combo point, SpellDuration [0, 5000]) is WorldObject::CalcSpellDuration's.
 class spell_rog_between_the_eyes : public SpellScript
 {
     void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
@@ -643,54 +641,10 @@ class spell_rog_between_the_eyes : public SpellScript
         pctMod *= GetSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0);
     }
 
-    void HandleBeforeHit(SpellMissInfo missInfo)
-    {
-        if (missInfo != SPELL_MISS_NONE)
-            return;
-
-        // the level the spell itself reads right after this hook, before the hit raises it
-        if (Unit* target = GetExplTargetUnit())
-            if (DiminishingGroup group = GetSpellInfo()->GetDiminishingReturnsGroupForSpell())
-                _diminishLevel = target->GetDiminishing(group);
-    }
-
-    void HandleAfterHit()
-    {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
-        if (!target)
-            return;
-
-        Aura* aura = target->GetAura(SPELL_ROGUE_BETWEEN_THE_EYES, caster->GetGUID());
-        if (!aura)
-            return;
-
-        int32 duration = GetSpell()->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0) * IN_MILLISECONDS;
-        // diminishing returns are tracked for players only (Spell::PreprocessSpellHit)
-        if (target->GetTypeId() == TYPEID_PLAYER && !target->ApplyDiminishingToDuration(GetSpellInfo(), duration, caster, _diminishLevel))
-            duration = 0;
-
-        if (duration > 0)
-            duration = caster->ModSpellDuration(GetSpellInfo(), target, duration, false, aura->GetEffectMask());
-
-        if (duration <= 0)
-        {
-            aura->Remove();
-            return;
-        }
-
-        aura->SetMaxDuration(duration);
-        aura->SetDuration(duration);
-    }
-
     void Register() override
     {
         CalcDamage += SpellCalcDamageFn(spell_rog_between_the_eyes::CalculateDamage);
-        BeforeHit += BeforeSpellHitFn(spell_rog_between_the_eyes::HandleBeforeHit);
-        AfterHit += SpellHitFn(spell_rog_between_the_eyes::HandleAfterHit);
     }
-
-    DiminishingLevels _diminishLevel = DIMINISHING_LEVEL_1;
 };
 
 // 195457 - Grappling Hook
