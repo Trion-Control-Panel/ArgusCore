@@ -1860,6 +1860,7 @@ void Map::RemovePlayerFromMap(Player* player, bool remove)
     bool const inWorld = player->IsInWorld();
     player->RemoveFromWorld();
     SendRemoveTransports(player);
+    SendRemoveMapWideObjects(player);
 
     if (!inWorld) // if was in world, RemoveFromWorld() called DestroyForNearbyPlayers()
         player->UpdateObjectVisibilityOnDestroy();
@@ -2967,6 +2968,153 @@ void Map::SendRemoveTransports(Player* player)
 
     WorldPacket packet;
     transData.BuildPacket(&packet);
+    player->SendDirectMessage(&packet);
+}
+
+void Map::LoadMapWideGameObjects()
+{
+    std::vector<ObjectGuid::LowType> const* spawnIds = sObjectMgr->GetMapWideGameObjectSpawns(GetId());
+    if (!spawnIds)
+        return;
+
+    // the grid load spawns them; being active they keep that grid loaded
+    for (ObjectGuid::LowType spawnId : *spawnIds)
+        if (GameObjectData const* data = sObjectMgr->GetGameObjectData(spawnId))
+            LoadGrid(data->spawnPoint.GetPositionX(), data->spawnPoint.GetPositionY());
+}
+
+void Map::AddMapWideGameObject(GameObject* gameObject)
+{
+    {
+        std::unique_lock<std::shared_mutex> lock(_mapWideGameObjectsLock);
+        if (!_mapWideGameObjects.insert(gameObject).second)
+            return;
+    }
+
+    // Sending it writes every player's set: on a fan-out worker that waits for the serial barrier, where the object is
+    // found again by GUID (it may have left the world by then)
+    auto sendToPlayers = [guid = gameObject->GetGUID()](Map* map)
+    {
+        GameObject* mapWide = map->GetGameObject(guid);
+        if (!mapWide || !mapWide->IsInWorld())
+            return;
+
+        for (MapReference const& playerReference : map->GetPlayers())
+        {
+            Player* player = playerReference.GetSource();
+            if (!player->IsInWorld() || !player->CanSeeOrDetect(mapWide, { .DistanceCheck = false }))
+                continue;
+
+            if (!player->InsertVisibleMapWideObject(guid))
+                continue;
+
+            UpdateData data(map->GetId());
+            mapWide->BuildCreateUpdateBlockForPlayer(&data, player);
+            WorldPacket packet;
+            data.BuildPacket(&packet);
+            player->SendDirectMessage(&packet);
+        }
+    };
+
+    if (IsAnyFanOutInProgressOnThisThread())
+        AddFarSpellCallback(std::move(sendToPlayers));
+    else
+        sendToPlayers(this);
+}
+
+void Map::RemoveMapWideGameObject(GameObject* gameObject)
+{
+    {
+        std::unique_lock<std::shared_mutex> lock(_mapWideGameObjectsLock);
+        if (!_mapWideGameObjects.erase(gameObject))
+            return;
+    }
+
+    UpdateData data(GetId());
+    if (gameObject->IsDestroyedObject())
+        gameObject->BuildDestroyUpdateBlock(&data);
+    else
+        gameObject->BuildOutOfRangeUpdateBlock(&data);
+
+    WorldPacket packet;
+    data.BuildPacket(&packet);
+
+    // As for the add: other players' sets are written at the serial barrier; the object may be gone by then, so the
+    // packet is built now and only its GUID is kept
+    auto removeFromPlayers = [guid = gameObject->GetGUID(), packet = std::move(packet)](Map* map)
+    {
+        for (MapReference const& playerReference : map->GetPlayers())
+            if (playerReference.GetSource()->EraseVisibleMapWideObject(guid))
+                playerReference.GetSource()->SendDirectMessage(&packet);
+    };
+
+    if (IsAnyFanOutInProgressOnThisThread())
+        AddFarSpellCallback(std::move(removeFromPlayers));
+    else
+        removeFromPlayers(this);
+}
+
+bool Map::HasMapWideGameObjects() const
+{
+    std::shared_lock<std::shared_mutex> lock(_mapWideGameObjectsLock);
+    return !_mapWideGameObjects.empty();
+}
+
+// Runs in the player's own visibility pass and only writes the player's own set
+void Map::SendUpdateMapWideVisibility(Player* player)
+{
+    UpdateData data(GetId());
+    {
+        std::shared_lock<std::shared_mutex> lock(_mapWideGameObjectsLock);
+        for (GameObject* gameObject : _mapWideGameObjects)
+        {
+            if (!gameObject->IsInWorld())
+                continue;
+
+            // no distance check, but phasing and visibility conditions (conditions source 32) still apply
+            if (player->CanSeeOrDetect(gameObject, { .DistanceCheck = false }))
+            {
+                if (player->InsertVisibleMapWideObject(gameObject->GetGUID()))
+                    gameObject->BuildCreateUpdateBlockForPlayer(&data, player);
+            }
+            else if (player->EraseVisibleMapWideObject(gameObject->GetGUID()))
+                gameObject->BuildOutOfRangeUpdateBlock(&data);
+        }
+    }
+
+    if (!data.HasData())
+        return;
+
+    WorldPacket packet;
+    data.BuildPacket(&packet);
+    player->SendDirectMessage(&packet);
+}
+
+void Map::SendRemoveMapWideObjects(Player* player)
+{
+    // A layer migration keeps the client's objects (see AddPlayerToMap): forget them here without telling the client,
+    // so the object is not taken from under the player, and the new layer's forced visibility pass sends them again
+    if (player->GetTeleportOptions() & TELE_TO_LAYER_MIGRATION)
+    {
+        player->ClearVisibleMapWideObjects();
+        return;
+    }
+
+    UpdateData data(player->GetMapId());
+    {
+        std::shared_lock<std::shared_mutex> lock(_mapWideGameObjectsLock);
+        for (GameObject* gameObject : _mapWideGameObjects)
+            if (player->EraseVisibleMapWideObject(gameObject->GetGUID()))
+                gameObject->BuildOutOfRangeUpdateBlock(&data);
+    }
+
+    player->ClearVisibleMapWideObjects();
+
+    if (!data.HasData())
+        return;
+
+    WorldPacket packet;
+    data.BuildPacket(&packet);
     player->SendDirectMessage(&packet);
 }
 

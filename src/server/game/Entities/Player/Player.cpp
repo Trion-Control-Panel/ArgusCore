@@ -23438,10 +23438,41 @@ bool Player::HaveAtClient(Object const* u) const
     if (Map::IsAnyFanOutInProgressOnThisThread())
     {
         std::shared_lock<std::shared_mutex> guard(*Trinity::GetClientGuidsLockForFanOut(this));
-        return m_clientGUIDs.find(u->GetGUID()) != m_clientGUIDs.end();
+        return m_clientGUIDs.find(u->GetGUID()) != m_clientGUIDs.end()
+            || m_visibleMapWideObjects.find(u->GetGUID()) != m_visibleMapWideObjects.end();
     }
 
-    return m_clientGUIDs.find(u->GetGUID()) != m_clientGUIDs.end();
+    return m_clientGUIDs.find(u->GetGUID()) != m_clientGUIDs.end()
+        || m_visibleMapWideObjects.find(u->GetGUID()) != m_visibleMapWideObjects.end();
+}
+
+// Map-wide gameobjects at the client (Map::SendUpdateMapWideVisibility and friends). The set is read by HaveAtClient
+// on other fan-out workers, so it takes the same MP-014 lock as m_clientGUIDs while a fan-out runs on this thread.
+bool Player::InsertVisibleMapWideObject(ObjectGuid const& guid)
+{
+    std::unique_lock<std::shared_mutex> guard;
+    if (std::shared_mutex* lock = Trinity::GetClientGuidsLockForFanOut(this))
+        guard = std::unique_lock<std::shared_mutex>(*lock);
+
+    return m_visibleMapWideObjects.insert(guid).second;
+}
+
+bool Player::EraseVisibleMapWideObject(ObjectGuid const& guid)
+{
+    std::unique_lock<std::shared_mutex> guard;
+    if (std::shared_mutex* lock = Trinity::GetClientGuidsLockForFanOut(this))
+        guard = std::unique_lock<std::shared_mutex>(*lock);
+
+    return m_visibleMapWideObjects.erase(guid) != 0;
+}
+
+void Player::ClearVisibleMapWideObjects()
+{
+    std::unique_lock<std::shared_mutex> guard;
+    if (std::shared_mutex* lock = Trinity::GetClientGuidsLockForFanOut(this))
+        guard = std::unique_lock<std::shared_mutex>(*lock);
+
+    m_visibleMapWideObjects.clear();
 }
 
 namespace
@@ -23639,8 +23670,18 @@ void Player::UpdateVisibilityOf(Trinity::IteratorPair<WorldObject**> targets)
         SendInitialVisiblePackets(visibleUnit);
 }
 
+// Map-wide gameobjects are sent and removed by Map (SendUpdateMapWideVisibility), never by range
+static bool IsMapWideGameObject(WorldObject const* target)
+{
+    GameObject const* gameObject = target->ToGameObject();
+    return gameObject && gameObject->IsMapWide();
+}
+
 void Player::UpdateVisibilityOf(WorldObject* target)
 {
+    if (IsMapWideGameObject(target))
+        return;
+
     if (HaveAtClient(target))
     {
         if (!CanSeeOrDetect(target, { .DistanceCheck = true }))
@@ -23767,6 +23808,9 @@ void Player::SendInitialVisiblePackets(WorldObject* target) const
 template<class T>
 void Player::UpdateVisibilityOf(T* target, UpdateData& data, std::set<WorldObject*>& visibleNow)
 {
+    if (IsMapWideGameObject(target))
+        return;
+
     if (HaveAtClient(target))
     {
         if (!CanSeeOrDetect(target, { .DistanceCheck = true }))

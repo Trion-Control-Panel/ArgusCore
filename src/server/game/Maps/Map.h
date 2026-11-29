@@ -928,6 +928,15 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         void SendInitTransports(Player* player);
         void SendRemoveTransports(Player* player);
         void SendUpdateTransportVisibility(Player* player);
+
+        // Map-wide gameobjects (gameobject_addon flag GAMEOBJECT_ADDON_FLAG_MAP_WIDE): sent to every player on the map
+        // who can see them regardless of distance, tracked in Player::m_visibleMapWideObjects instead of m_clientGUIDs
+        void LoadMapWideGameObjects();
+        void AddMapWideGameObject(GameObject* gameObject);
+        void RemoveMapWideGameObject(GameObject* gameObject);
+        bool HasMapWideGameObjects() const;
+        void SendUpdateMapWideVisibility(Player* player);
+        void SendRemoveMapWideObjects(Player* player);
         void SendZoneDynamicInfo(uint32 zoneId, Player* player) const;
         void SendZoneWeather(uint32 zoneId, Player* player) const;
         void SendZoneWeather(ZoneDynamicInfo const& zoneDynamicInfo, Player* player) const;
@@ -1123,6 +1132,11 @@ class TC_GAME_API Map : public GridRefManager<NGridType>
         using TransportsContainer = std::set<Transport*>;
         TransportsContainer _transports;
         TransportsContainer::iterator _transportsUpdateIter;
+
+        // Map Partitioning: a map-wide gameobject enters or leaves the world on the worker that owns it, while every
+        // player's visibility pass reads the set; readers hold the lock shared for as long as they use the pointers
+        std::unordered_set<GameObject*> _mapWideGameObjects;
+        mutable std::shared_mutex _mapWideGameObjectsLock;
 
     private:
         Player* _GetScriptPlayerSourceOrTarget(Object* source, Object* target, ScriptInfo const* scriptInfo) const;
