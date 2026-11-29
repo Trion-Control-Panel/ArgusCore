@@ -1,4 +1,4 @@
- /*
+/*
  * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
  *
  * This program is free software; you can redistribute it and/or modify it
@@ -17,8 +17,14 @@
 
 #include "ScriptMgr.h"
 #include "SpellAuraEffects.h"
+#include "SpellAuras.h"
 #include "SpellScript.h"
 #include "Unit.h"
+
+enum SFKTrashSpells
+{
+    SPELL_SHIELD_OF_BONES_TRIGGERED = 91631
+};
 
 // 7057 - Haunting Spirits
 class spell_shadowfang_keep_haunting_spirits : public AuraScript
@@ -47,7 +53,31 @@ class spell_shadowfang_keep_haunting_spirits : public AuraScript
     }
 };
 
+// 91629 - Shield of Bones (Spitebone Guardian)
+class spell_sfk_shield_of_bones : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHIELD_OF_BONES_TRIGGERED });
+    }
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // The shield bursts into a damaging nova once it has been broken by damage
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_ENEMY_SPELL)
+            return;
+
+        GetTarget()->CastSpell(GetTarget(), SPELL_SHIELD_OF_BONES_TRIGGERED, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_sfk_shield_of_bones::AfterRemove, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 void AddSC_shadowfang_keep()
 {
     RegisterSpellScript(spell_shadowfang_keep_haunting_spirits);
+    RegisterSpellScript(spell_sfk_shield_of_bones);
 }
