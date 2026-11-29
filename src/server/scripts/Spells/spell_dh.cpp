@@ -2892,61 +2892,9 @@ class spell_dh_metamorphosis_immunity_AuraScript : public AuraScript
     }
 };
 
-// 162264 - Metamorphosis (Havoc buffs)
-// Adds Leech while transformed, boosted further if Soul Rending is talented.
-// NOTE: real 162264 EFFECT_3 is SPELL_AURA_MOD_LEECH (443), confirmed matching this hook exactly -
-// but SPELL_AURA_MOD_LEECH is bound to AuraEffect::HandleNULL in ArgusCore's own
-// AuraEffectHandler[] array (SpellAuraEffects.cpp), i.e. genuinely unimplemented at the engine
-// level. CalcAmount here computes the correct bonus, but nothing currently applies it - the Leech
-// stat itself never changes. Left as-is rather than invent a lifesteal mechanism; needs a real
-// HandleModLeech engine implementation, out of scope for a script-level fix. Same gap affects
-// spell_dh_metamorphosis_buffs_veng below (EFFECT_2, same aura type).
-class spell_dh_metamorphosis_buffs : public AuraScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_DH_METAMORPHOSIS_TRANSFORM });
-    }
-
-    void CalcLeech(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
-    {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return;
-
-        amount += caster->HasAura(SPELL_DH_SOUL_RENDING) ? 100 : 30;
-    }
-
-    void Register() override
-    {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dh_metamorphosis_buffs::CalcLeech, EFFECT_3, SPELL_AURA_MOD_LEECH);
-    }
-};
-
-// 187827 - Metamorphosis (Vengeance buffs)
-// Adds Leech while transformed if Soul Rending is talented.
-class spell_dh_metamorphosis_buffs_veng : public AuraScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_DH_METAMORPHOSIS_VENGEANCE_TRANSFORM });
-    }
-
-    void CalcLeech(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
-    {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return;
-
-        if (caster->HasAura(SPELL_DH_SOUL_RENDING_VENGEANCE))
-            amount += 50;
-    }
-
-    void Register() override
-    {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dh_metamorphosis_buffs_veng::CalcLeech, EFFECT_2, SPELL_AURA_MOD_LEECH);
-    }
-};
+// 162264 / 187827 - Metamorphosis (Havoc / Vengeance buffs)
+// No script: the Leech effect (162264 EFFECT_3 = 30, 187827 EFFECT_2 = 0) is SPELL_AURA_MOD_LEECH, which the engine
+// applies, and Soul Rending (204909 +70, 217996 +50) raises it through its own flat spell modifier on that effect.
 
 // 200166 - Metamorphosis (Havoc impact damage)
 // Filters players from the AoE knockback - players hit by Metamorphosis receive a different spell.
@@ -3084,7 +3032,5 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(spell_dh_fueled_by_pain);
     RegisterSpellScript(spell_dh_metamorphosis);
     RegisterSpellAndAuraScriptPair(spell_dh_metamorphosis_immunity, spell_dh_metamorphosis_immunity_AuraScript);
-    RegisterSpellScript(spell_dh_metamorphosis_buffs);
-    RegisterSpellScript(spell_dh_metamorphosis_buffs_veng);
     RegisterSpellScript(spell_dh_metamorphosis_impact);
 }

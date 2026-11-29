@@ -936,6 +936,35 @@ void ApplyLegacyScaling(Unit const* attacker, Unit const* victim, uint32& damage
     return effects;
 }
 
+// Leech: SPELL_AURA_MOD_LEECH plus the Leech rating of a player return that percentage of the damage and healing
+// the unit does as healing (143924 - Leech, "Health leeched"). The caller has already proven that the unit may be
+// touched by this thread.
+static void ApplyLeech(Unit* unit, uint32 amountDone)
+{
+    static constexpr uint32 SPELL_LEECH_HEAL = 143924;
+
+    if (!amountDone || !unit->IsAlive())
+        return;
+
+    float leechPct = float(unit->GetTotalAuraModifier(SPELL_AURA_MOD_LEECH));
+    if (Player const* player = unit->ToPlayer())
+        leechPct += player->GetRatingBonusValue(CR_LIFESTEAL);
+
+    if (leechPct <= 0.0f)
+        return;
+
+    SpellInfo const* leechSpell = sSpellMgr->GetSpellInfo(SPELL_LEECH_HEAL, DIFFICULTY_NONE);
+    if (!leechSpell)
+        return;
+
+    uint32 const heal = uint32(std::min<uint64>(uint64(amountDone * double(leechPct) / 100.0), std::numeric_limits<uint32>::max()));
+    if (!heal)
+        return;
+
+    HealInfo healInfo(unit, unit, heal, leechSpell, leechSpell->GetSchoolMask());
+    unit->HealBySpell(healInfo, false, /*bypassPartitionGuard=*/true);
+}
+
 /*static*/ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage const* cleanDamage, DamageEffectType damagetype, SpellSchoolMask damageSchoolMask, SpellInfo const* spellProto, bool durabilityLoss, bool bypassPartitionGuard)
 {
     // Cross-partition guard (Piece 5, ARGUSCORE_FIXES.md) - true top, before any of the
@@ -1157,6 +1186,8 @@ void ApplyLegacyScaling(Unit const* attacker, Unit const* victim, uint32& damage
             killer->UpdateCriteria(CriteriaType::DamageDealt, health > damageDone ? damageDone : health, 0, 0, victim);
             killer->UpdateCriteria(CriteriaType::HighestDamageDone, damageDone);
         }
+
+        ApplyLeech(attacker, health > damageDone ? damageDone : health);
     }
 
     if (victim->GetTypeId() == TYPEID_PLAYER)
@@ -7465,6 +7496,10 @@ void Unit::SetCharm(Unit* charm, bool apply, bool bypassPartitionGuard /*= false
 
     if (gain)
         healInfo.SetEffectiveHeal(gain > 0 ? static_cast<uint32>(gain) : 0UL);
+
+    // Leech from healing done; the Leech heal itself (143924) gives none
+    if (healer && gain > 0 && (!healInfo.GetSpellInfo() || healInfo.GetSpellInfo()->Id != 143924))
+        ApplyLeech(healer, uint32(gain));
 }
 
 bool Unit::IsMagnet() const

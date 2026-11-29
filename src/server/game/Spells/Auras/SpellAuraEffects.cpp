@@ -513,7 +513,7 @@ NonDefaultConstructible<pAuraEffectHandler> AuraEffectHandler[TOTAL_AURAS]=
     &AuraEffect::HandleNULL,                                      //440 SPELL_AURA_MOD_MULTISTRIKE_DAMAGE
     &AuraEffect::HandleNULL,                                      //441 SPELL_AURA_MOD_MULTISTRIKE_CHANCE
     &AuraEffect::HandleNULL,                                      //442 SPELL_AURA_MOD_READINESS
-    &AuraEffect::HandleNULL,                                      //443 SPELL_AURA_MOD_LEECH
+    &AuraEffect::HandleModLeech,                                  //443 SPELL_AURA_MOD_LEECH healing implemented in Unit::DealDamage and Unit::DealHeal
     &AuraEffect::HandleNULL,                                      //444
     &AuraEffect::HandleNULL,                                      //445
     &AuraEffect::HandleNULL,                                      //446
@@ -4140,6 +4140,16 @@ void AuraEffect::HandleAuraModParryPercent(AuraApplication const* aurApp, uint8 
         return;
 
     target->ToPlayer()->UpdateParryPercentage();
+}
+
+void AuraEffect::HandleModLeech(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
+{
+    if (!(mode & (AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK | AURA_EFFECT_HANDLE_STAT)))
+        return;
+
+    // the healing reads the aura when it happens, only the value shown on the character sheet is kept here
+    if (Player* player = aurApp->GetTarget()->ToPlayer())
+        player->SetFloatValue(PLAYER_LIFESTEAL, float(player->GetTotalAuraModifier(SPELL_AURA_MOD_LEECH)) + player->GetRatingBonusValue(CR_LIFESTEAL));
 }
 
 void AuraEffect::HandleAuraModDodgePercent(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
