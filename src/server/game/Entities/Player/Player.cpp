@@ -150,7 +150,8 @@ enum PlayerSpells
 {
     SPELL_EXPERIENCE_ELIMINATED = 206662,
     SPELL_APPRENTICE_RIDING     = 33389,
-    SPELL_JOURNEYMAN_RIDING     = 33391
+    SPELL_JOURNEYMAN_RIDING     = 33391,
+    SPELL_BEST_DEALS_ANYWHERE   = 69044
 };
 
 static uint32 copseReclaimDelay[MAX_DEATH_COUNT] = { 30, 60, 120 };
@@ -24896,6 +24897,12 @@ float Player::GetReputationPriceDiscount(FactionTemplateEntry const* factionTemp
         return 1.0f;
 
     ReputationRank rank = GetReputationRank(factionTemplate->Faction);
+
+    // Best Deals Anywhere (69044, Goblin racial, a dummy aura without a value): "Always receive the best possible gold
+    // discount, regardless of faction" - the discount of the highest reputation rank
+    if (HasAura(SPELL_BEST_DEALS_ANYWHERE))
+        rank = REP_EXALTED;
+
     if (rank <= REP_NEUTRAL)
         return 1.0f;
 
