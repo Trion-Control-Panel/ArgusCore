@@ -119,6 +119,7 @@ void AddSC_instance_vortex_pinnacle();
 void AddSC_vortex_pinnacle();
 // Wailing caverns
 void AddSC_wailing_caverns();
+void AddSC_boss_kresh();
 void AddSC_instance_wailing_caverns();
 // Zul'Farrak
 void AddSC_boss_zum_rah();
@@ -265,6 +266,7 @@ void AddKalimdorScripts()
     AddSC_vortex_pinnacle();
     // Wailing caverns
     AddSC_wailing_caverns();
+    AddSC_boss_kresh();
     AddSC_instance_wailing_caverns();
     // Zul'Farrak
     AddSC_boss_zum_rah();
