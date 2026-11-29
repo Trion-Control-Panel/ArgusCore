@@ -14504,14 +14504,20 @@ int32 Unit::RewardRage(uint32 baseRage, bool attacker)
     }
     else
     {
-        // Rage from damage taken is the Protection warrior's Defensive Stance (71) only. Nobody else gains Rage
-        // for being hit (Bristling Fur 155835 grants its Rage from its own script).
-        Player const* player = ToPlayer();
-        if (!player || player->GetPrimarySpecialization() != ChrSpecialization::WarriorProtection)
+        // Rage from damage taken: the Protection warrior's Defensive Stance (71), and a druid in Bear Form. Nobody
+        // else gains Rage for being hit (Bristling Fur 155835 grants its Rage from its own script).
+        float coefficient = 0.0f;
+        if (Player const* player = ToPlayer(); player && player->GetPrimarySpecialization() == ChrSpecialization::WarriorProtection)
+            coefficient = 50.0f;
+        // Bear Form Passive (1178) EFFECT_3 is a dummy with the value 50, the constant of the same formula
+        else if (AuraEffect const* bearForm = GetAuraEffect(1178, EFFECT_3))
+            coefficient = float(bearForm->GetAmount());
+
+        if (coefficient <= 0.0f)
             return 0;
 
         // TODO: use expected max health, not actual
-        addRage = 50.0f * baseRage / static_cast<float>(GetMaxHealth());
+        addRage = coefficient * baseRage / static_cast<float>(GetMaxHealth());
     }
 
     addRage *= sWorld->getRate(RATE_POWER_RAGE_INCOME);
