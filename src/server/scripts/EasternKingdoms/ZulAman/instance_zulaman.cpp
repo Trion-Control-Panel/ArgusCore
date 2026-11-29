@@ -33,6 +33,12 @@ DungeonEncounterData const encounters[] =
     { DATA_DAAKARA, {{ 1194 }} }
 };
 
+DoorData const doorData[] =
+{
+    { GO_DOODAD_ZULAMAN_WIND_DOOR, DATA_AKILZON, EncounterDoorBehavior::OpenWhenNotInProgress },
+    { 0,                           0,            EncounterDoorBehavior::OpenWhenNotInProgress } // END
+};
+
 class instance_zulaman : public InstanceMapScript
 {
     public:
@@ -46,6 +52,7 @@ class instance_zulaman : public InstanceMapScript
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
                 LoadDungeonEncounterData(encounters);
+                LoadDoorData(doorData);
 
                 SpeedRunTimer           = 15;
                 ZulAmanBossCount        = 0;
@@ -79,6 +86,12 @@ class instance_zulaman : public InstanceMapScript
                     case NPC_HEXLORD_TRIGGER:
                         HexLordTriggerGUID = creature->GetGUID();
                         break;
+                    case NPC_AMANI_DRAGONHAWK_HATCHLING:
+                        // Hatchlings are summoned by the eggs; hand them to Jan'alai so they join the fight and despawn with it
+                        if (Creature* janalai = instance->GetCreature(JanalaiGUID))
+                            if (janalai->IsAIEnabled() && janalai->IsAlive())
+                                janalai->AI()->JustSummoned(creature);
+                        break;
                     default:
                         break;
                 }
@@ -97,6 +110,9 @@ class instance_zulaman : public InstanceMapScript
                         if (ZulAmanState != NOT_STARTED)
                             go->SetGoState(GO_STATE_ACTIVE);
                         break;
+                    case GO_DOODAD_ZULAMAN_WIND_DOOR:
+                        AddDoor(go, true);
+                        break;
                     default:
                         break;
                 }
@@ -107,6 +123,7 @@ class instance_zulaman : public InstanceMapScript
                 switch (go->GetEntry())
                 {
                     case GO_MASSIVE_GATE:
+                    case GO_DOODAD_ZULAMAN_WIND_DOOR:
                         AddDoor(go, false);
                         break;
                     default:

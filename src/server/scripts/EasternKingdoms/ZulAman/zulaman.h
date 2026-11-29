@@ -54,13 +54,26 @@ enum ZACreatureIds
     NPC_DAAKARA                 = 23863,
 
     NPC_VOLJIN                  = 52924,
-    NPC_HEXLORD_TRIGGER         = 24363
+    NPC_HEXLORD_TRIGGER         = 24363,
+
+    // Akil'zon
+    NPC_SOARING_EAGLE           = 24858,
+    NPC_AMANI_KIDNAPPER         = 52638,
+
+    // Jan'alai
+    NPC_FIRE_BOMB               = 23920,
+    NPC_WORLD_TRIGGER_NOT_IMMUNE_PC = 21252,
+    NPC_AMANISHI_HATCHER_1      = 23818,
+    NPC_AMANISHI_HATCHER_2      = 24504,
+    NPC_AMANI_DRAGONHAWK_HATCHLING = 23598,
+    NPC_DRAGONHAWK_EGG          = 23817
 };
 
 enum ZAGameObjectIds
 {
     GO_STRANGE_GONG             = 187359,
     GO_MASSIVE_GATE             = 186728,
+    GO_DOODAD_ZULAMAN_WIND_DOOR = 186858
 };
 
 enum ZAEvents
@@ -85,5 +98,7 @@ inline AI* GetZulAmanAI(T* obj)
 {
     return GetInstanceAI<AI>(obj, ZulamanScriptName);
 }
+
+#define RegisterZulAmanCreatureAI(ai_name) RegisterCreatureAIWithFactory(ai_name, GetZulAmanAI)
 
 #endif
