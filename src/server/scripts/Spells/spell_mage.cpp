@@ -152,7 +152,49 @@ enum MageSpells
     SPELL_MAGE_TOUCH_OF_THE_MAGI                 = 210725,
     SPELL_MAGE_TOUCH_OF_THE_MAGI_EXPLODE         = 210833,
     SPELL_MAGE_WATER_JET                         = 135029,
-    SPELL_MAGE_WINTERS_CHILL                     = 228358
+    SPELL_MAGE_WINTERS_CHILL                     = 228358,
+    SPELL_MAGE_AEGWYNNS_ASCENDANCE               = 187680,
+    SPELL_MAGE_AEGWYNNS_ASCENDANCE_DAMAGE        = 187677,
+    SPELL_MAGE_AFTERSHOCKS                       = 194431,
+    SPELL_MAGE_AFTERSHOCKS_DAMAGE                = 194432,
+    SPELL_MAGE_ALUNETHS_AVARICE                  = 238090,
+    SPELL_MAGE_ARCANE_ORB                        = 153626,
+    SPELL_MAGE_ARCANE_ORB_DAMAGE                 = 153640,
+    SPELL_MAGE_ARCANE_POWER                      = 12042,
+    SPELL_MAGE_ARCANE_REBOUND                    = 188006,
+    SPELL_MAGE_ARCANE_REBOUND_DAMAGE             = 210817,
+    SPELL_MAGE_BLACK_ICE                         = 195615,
+    SPELL_MAGE_BONE_CHILLING                     = 205027,
+    SPELL_MAGE_CAUTERIZING_BLINK                 = 194318,
+    SPELL_MAGE_CAUTERIZING_BLINK_HEAL            = 194316,
+    SPELL_MAGE_CHILLED_TO_THE_BONE               = 198126,
+    SPELL_MAGE_CHILLED_TO_THE_BONE_DAMAGE        = 198127,
+    SPELL_MAGE_CINDERSTORM_DAMAGE                = 198928,
+    SPELL_MAGE_CONFLAGRATION                     = 205023,
+    SPELL_MAGE_CONFLAGRATION_FLARE_UP            = 205345,
+    SPELL_MAGE_DEEP_SHATTER                      = 198123,
+    SPELL_MAGE_FIRESTARTER_HONOR_TALENT          = 203283,
+    SPELL_MAGE_FLARE_UP                          = 203282,
+    SPELL_MAGE_GLACIAL_ERUPTION                  = 238128,
+    SPELL_MAGE_GLACIAL_ERUPTION_DAMAGE           = 242851,
+    SPELL_MAGE_GLACIAL_SPIKE                     = 199786,
+    SPELL_MAGE_GLACIAL_SPIKE_DAMAGE              = 228600,
+    SPELL_MAGE_GLACIAL_SPIKE_USABLE              = 199844,
+    SPELL_MAGE_ICE_NINE                          = 214664,
+    SPELL_MAGE_ICICLE_DAMAGE                     = 148022,
+    SPELL_MAGE_ICICLE_PERIODIC                   = 148023,
+    SPELL_MAGE_ICICLES_STORED                    = 205473,
+    SPELL_MAGE_MANA_SHIELD                       = 235463,
+    SPELL_MAGE_MARK_OF_ALUNETH_DAMAGE            = 211088,
+    SPELL_MAGE_MARK_OF_ALUNETH_DETONATE          = 211076,
+    SPELL_MAGE_NETHER_TEMPEST_DAMAGE             = 114954,
+    SPELL_MAGE_OBSIDIAN_LANCE                    = 238056,
+    SPELL_MAGE_PHOENIX_FLAMES_SPLASH             = 224637,
+    SPELL_MAGE_PHOENIX_REBORN_DAMAGE             = 215775,
+    SPELL_MAGE_SCORCHED_EARTH                    = 227481,
+    SPELL_MAGE_SCORCHED_EARTH_BUFF               = 227482,
+    SPELL_MAGE_SPLITTING_ICE                     = 56377,
+    SPELL_MAGE_WORDS_OF_POWER                    = 205035
 };
 
 // Alter Time (spell_mage_alter_time_aura/spell_mage_alter_time_active) removed: confirmed via
@@ -173,33 +215,10 @@ static int32 CalculateMageBarrierAmount(Unit const* caster, SpellInfo const* spe
     return amount;
 }
 
-// 30451 - Arcane Blast
-// Consumes a Presence of Mind charge on cast (2 charges granted, makes Arcane Blast instant and
-// free of its Arcane Charge mana-cost scaling until both are consumed). The base Arcane
-// Charge-stacking mechanic itself needs no script here - it's handled by the spell's own
-// generic self-buff-stacking effect data.
-class spell_mage_arcane_blast : public SpellScript
-{
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_MAGE_PRESENCE_OF_MIND });
-    }
-
-    void HandleHit(SpellEffIndex /*effIndex*/) const
-    {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return;
-
-        if (Aura* presenceOfMind = caster->GetAura(SPELL_MAGE_PRESENCE_OF_MIND))
-            presenceOfMind->ModCharges(-1);
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_mage_arcane_blast::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
-    }
-};
+// spell_mage_arcane_blast (30451) removed: all it did was take a charge of Presence of Mind (205025) when Arcane
+// Blast hit. Presence of Mind is a cast time spell mod with two charges, and the engine already spends one charge
+// for every cast that used the mod (spell_proc row of 205025, PROC_ATTR_REQ_SPELLMOD at PROC_SPELL_PHASE_CAST), so
+// each Arcane Blast took two and the buff was gone after one cast.
 
 // 235450 - Prismatic Barrier
 // This header previously mislabeled the real id as "Arcane Barrier" - confirmed via its own
@@ -218,9 +237,18 @@ class spell_mage_arcane_barrier : public AuraScript
             amount += CalculateMageBarrierAmount(caster, GetSpellInfo(), 7.0f);
     }
 
+    // Mana Shield (235463): "...your mana is drained by $s1% of the damage it absorbs"
+    void DrainMana(AuraEffect* /*aurEff*/, DamageInfo& /*dmgInfo*/, uint32& absorbAmount)
+    {
+        Unit* target = GetTarget();
+        if (AuraEffect const* manaShield = target->GetAuraEffect(SPELL_MAGE_MANA_SHIELD, EFFECT_0))
+            target->ModifyPower(POWER_MANA, -int32(CalculatePct(absorbAmount, manaShield->GetAmount())));
+    }
+
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_mage_arcane_barrier::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        AfterEffectAbsorb += AuraEffectAbsorbFn(spell_mage_arcane_barrier::DrainMana, EFFECT_0);
     }
 };
 
@@ -232,7 +260,8 @@ class spell_mage_arcane_barrage : public SpellScript
 {
     bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_RESONANCE }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+        return ValidateSpellInfo({ SPELL_MAGE_RESONANCE, SPELL_MAGE_ARCANE_REBOUND, SPELL_MAGE_ARCANE_REBOUND_DAMAGE })
+            && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
     }
 
     void ConsumeArcaneCharges()
@@ -254,6 +283,11 @@ class spell_mage_arcane_barrage : public SpellScript
             AddPct(damage, resonance->GetAmount() * int32(GetUnitTargetCountForEffect(EFFECT_0)));
 
         SetHitDamage(damage);
+
+        // Arcane Rebound: "When Arcane Barrage hits more than two targets, it explodes for $210817s1 additional
+        // Arcane damage to all enemies within $210817A1 yds of the primary target."
+        if (GetHitUnit() == GetExplTargetUnit() && GetUnitTargetCountForEffect(EFFECT_0) > 2 && GetCaster()->HasAura(SPELL_MAGE_ARCANE_REBOUND))
+            GetCaster()->CastSpell(GetHitUnit(), SPELL_MAGE_ARCANE_REBOUND_DAMAGE, true);
     }
 
     void Register() override
@@ -391,20 +425,52 @@ class spell_mage_arcane_missiles_damage : public SpellScript
     }
 };
 
-// 79684 - Clearcasting (Arcane Missiles proc)
-// Prevents Arcane Missiles' own cast/damage from re-triggering Clearcasting, avoiding an
-// infinite free-cast feedback loop.
+// 79684 - Arcane Missiles (proc)
+// "Each damaging spell cast has a $79684s1% chance to activate Arcane Missiles. Chance doubled for Arcane Blast."
+// (tooltip of 5143). The aura itself carries a proc chance of 100, the real chance is the amount of its effect, so
+// it is rolled here. Arcane Missiles' own cast and damage are left out, they would feed themselves.
+// Words of Power (205035): "Grants $s1% increased chance to trigger Arcane Missiles per $s2% of your mana you have
+// unspent."
 class spell_mage_arcane_missiles_proc : public AuraScript
 {
-    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_ARCANE_BLAST, SPELL_MAGE_ARCANE_ORB })
+            && ValidateSpellEffect({ { SPELL_MAGE_WORDS_OF_POWER, EFFECT_1 } });
+    }
+
+    static bool IsDamagingSpell(SpellInfo const* spellInfo)
+    {
+        return spellInfo->HasEffect(SPELL_EFFECT_SCHOOL_DAMAGE) || spellInfo->HasAura(SPELL_AURA_PERIODIC_DAMAGE)
+            || spellInfo->Id == SPELL_MAGE_ARCANE_ORB;
+    }
+
+    bool CheckProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
         SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
-        return !spellInfo || (spellInfo->Id != SPELL_MAGE_ARCANE_MISSILES && spellInfo->Id != SPELL_MAGE_ARCANE_MISSILES_DAMAGE);
+        if (!spellInfo || spellInfo->Id == SPELL_MAGE_ARCANE_MISSILES || spellInfo->Id == SPELL_MAGE_ARCANE_MISSILES_DAMAGE)
+            return false;
+
+        if (!IsDamagingSpell(spellInfo))
+            return false;
+
+        Unit const* mage = GetTarget();
+        int32 chance = aurEff->GetAmount();
+
+        AuraEffect const* wordsOfPowerChance = mage->GetAuraEffect(SPELL_MAGE_WORDS_OF_POWER, EFFECT_0);
+        AuraEffect const* wordsOfPowerStep = mage->GetAuraEffect(SPELL_MAGE_WORDS_OF_POWER, EFFECT_1);
+        if (wordsOfPowerChance && wordsOfPowerStep && wordsOfPowerStep->GetAmount() > 0)
+            chance += wordsOfPowerChance->GetAmount() * (int32(mage->GetPowerPct(POWER_MANA)) / wordsOfPowerStep->GetAmount());
+
+        if (spellInfo->Id == SPELL_MAGE_ARCANE_BLAST)
+            chance *= 2;
+
+        return roll_chance_i(chance);
     }
 
     void Register() override
     {
-        DoCheckProc += AuraCheckProcFn(spell_mage_arcane_missiles_proc::CheckProc);
+        DoCheckEffectProc += AuraCheckEffectProcFn(spell_mage_arcane_missiles_proc::CheckProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 
@@ -464,6 +530,256 @@ class spell_mage_arcane_missiles_charges : public AuraScript
     {
         AfterEffectApply += AuraEffectApplyFn(spell_mage_arcane_missiles_charges::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
         AfterEffectRemove += AuraEffectRemoveFn(spell_mage_arcane_missiles_charges::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 153626 - Arcane Orb
+// AreaTrigger Create Properties - 1612
+// "Launches an Arcane Orb forward from your position, traveling up to 40 yards, dealing $153640s1 Arcane damage to
+// enemies it passes through. Grants 1 Arcane Charge when cast and every time it deals damage." The charge is the
+// second effect of 153640. The 7.3.5 path is a straight line of 40 yards; it is plotted here so that it ends at
+// the first obstacle, at the speed of the create properties.
+struct at_mage_arcane_orb : AreaTriggerAI
+{
+    using AreaTriggerAI::AreaTriggerAI;
+
+    static constexpr float TRAVEL_DISTANCE = 40.0f;
+
+    void OnInitialize() override
+    {
+        Position destination = at->GetPosition();
+        at->MovePositionToFirstCollision(destination, TRAVEL_DISTANCE, 0.0f);
+        if (at->GetExactDist(&destination) < 1.0f)
+            return;
+
+        std::vector<G3D::Vector3> path;
+        path.emplace_back(at->GetPositionX(), at->GetPositionY(), at->GetPositionZ());
+        path.emplace_back(destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ());
+        at->InitSplines(path);
+    }
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        if (Unit* caster = at->GetCaster())
+            if (caster->IsValidAttackTarget(unit))
+                caster->CastSpell(unit, SPELL_MAGE_ARCANE_ORB_DAMAGE, true);
+    }
+};
+
+// 12051 - Evocation
+// Aegwynn's Ascendance (187680): "When Evocation completes, it explodes for Arcane damage equal to $s1% of the
+// mana it restored."
+class spell_mage_evocation : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_AEGWYNNS_ASCENDANCE, SPELL_MAGE_AEGWYNNS_ASCENDANCE_DAMAGE });
+    }
+
+    void RememberMana(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        _manaAtStart = GetTarget()->GetPower(POWER_MANA);
+    }
+
+    void Explode(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+
+        Unit* target = GetTarget();
+        AuraEffect const* aegwynnsAscendance = target->GetAuraEffect(SPELL_MAGE_AEGWYNNS_ASCENDANCE, EFFECT_0);
+        int32 restored = target->GetPower(POWER_MANA) - _manaAtStart;
+        if (!aegwynnsAscendance || restored <= 0)
+            return;
+
+        target->CastSpell(target, SPELL_MAGE_AEGWYNNS_ASCENDANCE_DAMAGE,
+            CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_BASE_POINT0, CalculatePct(restored, aegwynnsAscendance->GetAmount())));
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_mage_evocation::RememberMana, EFFECT_0, SPELL_AURA_OBS_MOD_POWER, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_mage_evocation::Explode, EFFECT_0, SPELL_AURA_OBS_MOD_POWER, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    int32 _manaAtStart = 0;
+};
+
+// 224968 - Mark of Aluneth
+// "...inflicting ${$211088s1*6} Arcane damage over $d to all enemies within $211088A1 yds, and then detonating for
+// Arcane damage equal to $s1% of your maximum mana." The aura only carries a periodic dummy: the pulses (211088)
+// and the detonation (211076) have to be cast from it.
+class spell_mage_mark_of_aluneth : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_MARK_OF_ALUNETH_DAMAGE, SPELL_MAGE_MARK_OF_ALUNETH_DETONATE });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget()->GetPosition(), SPELL_MAGE_MARK_OF_ALUNETH_DAMAGE, aurEff);
+    }
+
+    void Detonate(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        caster->CastSpell(GetTarget()->GetPosition(), SPELL_MAGE_MARK_OF_ALUNETH_DETONATE,
+            CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_BASE_POINT0, caster->CountPctFromMaxPower(POWER_MANA, aurEff->GetAmount())));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_mage_mark_of_aluneth::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_mage_mark_of_aluneth::Detonate, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 211076 - Mark of Aluneth (detonation)
+// Aluneth's Avarice (238090): "Mark of Aluneth restores $211076s2% maximum mana when it detonates." Without the
+// trait the detonation restores nothing.
+class spell_mage_mark_of_aluneth_detonate : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_ALUNETHS_AVARICE });
+    }
+
+    void HandleEnergize(SpellEffIndex effIndex)
+    {
+        if (!GetCaster()->HasAura(SPELL_MAGE_ALUNETHS_AVARICE))
+            PreventHitDefaultEffect(effIndex);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_mage_mark_of_aluneth_detonate::HandleEnergize, EFFECT_1, SPELL_EFFECT_ENERGIZE_PCT);
+    }
+};
+
+// 114923 - Nether Tempest
+// "...deals $114923o1 Arcane damage over $114923d to the target and ${$114954m1*12/$t1} to all enemies within 10
+// yards. Damage increased by $36032s1% per Arcane Charge." The periodic effect triggers nothing, so the area spell
+// (114954) is cast from each tick. The Arcane Charge aura (36032) has no spell mod for either spell: the charges
+// the mage holds when Nether Tempest is applied or refreshed count for all of its ticks.
+class spell_mage_nether_tempest : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_NETHER_TEMPEST_DAMAGE }) && ValidateSpellEffect({ { SPELL_MAGE_ARCANE_CHARGE, EFFECT_0 } });
+    }
+
+    void SnapshotArcaneCharges(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        _damageBonus = 0;
+        if (Unit const* caster = GetCaster())
+            _damageBonus = caster->GetPower(POWER_ARCANE_CHARGES)
+                * sSpellMgr->AssertSpellInfo(SPELL_MAGE_ARCANE_CHARGE, DIFFICULTY_NONE)->GetEffect(EFFECT_0).CalcValue(caster);
+    }
+
+    void CalcDamage(AuraEffect const* /*aurEff*/, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        AddPct(pctMod, _damageBonus);
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), SPELL_MAGE_NETHER_TEMPEST_DAMAGE, CastSpellExtraArgs(aurEff).SetCustomArg(_damageBonus));
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_mage_nether_tempest::SnapshotArcaneCharges, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE,
+            AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        DoEffectCalcDamageAndHealing += AuraEffectCalcDamageFn(spell_mage_nether_tempest::CalcDamage, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_mage_nether_tempest::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+
+    int32 _damageBonus = 0;
+};
+
+// 114954 - Nether Tempest (area damage)
+// The target of Nether Tempest itself takes the periodic damage, the area spell is for the enemies around it.
+class spell_mage_nether_tempest_damage : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets) const
+    {
+        targets.remove(GetExplTargetUnit());
+    }
+
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        if (int32 const* damageBonus = std::any_cast<int32>(&GetSpell()->m_customArg))
+            AddPct(pctMod, *damageBonus);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_mage_nether_tempest_damage::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+        CalcDamage += SpellCalcDamageFn(spell_mage_nether_tempest_damage::CalculateDamage);
+    }
+};
+
+// 210805 - Time Anomaly (honor talent)
+// "Every $t1 sec you have a $h% random chance to gain $m2 Arcane Charges and Arcane Power for $m1 sec regardless
+// of its current cooldown."
+class spell_mage_time_anomaly : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_ARCANE_POWER }) && ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        if (!roll_chance_i(int32(GetSpellInfo()->ProcChance)))
+            return;
+
+        Unit* target = GetTarget();
+        target->CastSpell(target, SPELL_MAGE_ARCANE_POWER, CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_DURATION, aurEff->GetAmount() * IN_MILLISECONDS));
+        target->ModifyPower(POWER_ARCANE_CHARGES, GetEffectInfo(EFFECT_1).CalcValue(target));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_mage_time_anomaly::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 236788 - Dampened Magic (honor talent)
+// "Magical damage over time effects deal $s2% less damage to you." EFFECT_0 is an absorb aura without a real
+// amount: it takes $s2% of every periodic magic hit and never runs out.
+class spell_mage_dampened_magic : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_1 } });
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = -1;
+    }
+
+    void Absorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        absorbAmount = 0;
+        if (dmgInfo.GetDamageType() == DOT)
+            absorbAmount = CalculatePct(dmgInfo.GetDamage(), GetEffectInfo(EFFECT_1).CalcValue());
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_mage_dampened_magic::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_mage_dampened_magic::Absorb, EFFECT_0);
     }
 };
 
@@ -1039,7 +1355,7 @@ class spell_mage_fire_blast : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_FIRE_BLAST_RANK_2 });
+        return ValidateSpellInfo({ SPELL_MAGE_FIRE_BLAST_RANK_2, SPELL_MAGE_FLARE_UP, SPELL_MAGE_IGNITE });
     }
 
     void CalcCritChance(Unit const* /*victim*/, float& critChance)
@@ -1048,9 +1364,41 @@ class spell_mage_fire_blast : public SpellScript
             critChance = 100.0f;
     }
 
+    // Flare Up (honor talent, 203282): "Using Fire Blast on a target not afflicted by your Ignite will refund a
+    // charge." Checked at launch, before this Fire Blast applies its own Ignite.
+    void HandleFlareUp(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_MAGE_FLARE_UP) && !GetHitUnit()->HasAura(SPELL_MAGE_IGNITE, caster->GetGUID()))
+            caster->GetSpellHistory()->RestoreCharge(GetSpellInfo()->ChargeCategoryId);
+    }
+
     void Register() override
     {
         OnCalcCritChance += SpellOnCalcCritChanceFn(spell_mage_fire_blast::CalcCritChance);
+        OnEffectLaunchTarget += SpellEffectFn(spell_mage_fire_blast::HandleFlareUp, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 133 - Fireball
+// Firestarter (honor talent, 203283): "Your Fireball reduces the cooldown of your Combustion by $m1 sec."
+class spell_mage_fireball : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_FIRESTARTER_HONOR_TALENT, SPELL_MAGE_COMBUSTION });
+    }
+
+    void HandleFirestarter() const
+    {
+        Unit* caster = GetCaster();
+        if (AuraEffect const* firestarter = caster->GetAuraEffect(SPELL_MAGE_FIRESTARTER_HONOR_TALENT, EFFECT_0))
+            caster->GetSpellHistory()->ModifyCooldown(SPELL_MAGE_COMBUSTION, -Seconds(firestarter->GetAmount()));
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_mage_fireball::HandleFirestarter);
     }
 };
 
@@ -1573,6 +1921,327 @@ class spell_mage_nova_talent : public SpellScript
     ObjectGuid _explicitTargetGUID;
 };
 
+// Mastery: Icicles (76613)
+// "When you damage enemies with Frostbolt, $m1% of the damage done is stored as an Icicle for $148012d. Casting Ice
+// Lance causes any Icicles stored to begin launching at the target. Up to $s2 Icicles can be stored. Excess Icicles
+// will automatically be launched."
+// Each of the five slots has an aura holding the stored damage (148012 - 148016), which triggers the aura of the
+// icicle floating around the mage (214130 - 214124), and a launch visual (148017 - 148021). 205473 counts the
+// stored icicles for the client, 199844 allows Glacial Spike once all five are held.
+static constexpr uint32 MAX_ICICLES = 5;
+static constexpr uint32 IcicleStorageSpells[MAX_ICICLES] = { 148012, 148013, 148014, 148015, 148016 };
+static constexpr uint32 IcicleVisualAuras[MAX_ICICLES] = { 214130, 214127, 214126, 214125, 214124 };
+static constexpr uint32 IcicleLaunchVisuals[MAX_ICICLES] = { 148017, 148018, 148019, 148020, 148021 };
+
+static uint32 CountStoredIcicles(Unit const* mage)
+{
+    uint32 count = 0;
+    for (uint32 storageSpell : IcicleStorageSpells)
+        if (mage->HasAura(storageSpell))
+            ++count;
+
+    return count;
+}
+
+// Slot of the stored icicle that runs out first (the oldest one), MAX_ICICLES if none is stored.
+static uint32 GetOldestIcicle(Unit const* mage)
+{
+    uint32 oldest = MAX_ICICLES;
+    int32 minDuration = 0;
+    for (uint32 slot = 0; slot < MAX_ICICLES; ++slot)
+    {
+        Aura const* icicle = mage->GetAura(IcicleStorageSpells[slot]);
+        if (icicle && (oldest == MAX_ICICLES || icicle->GetDuration() < minDuration))
+        {
+            oldest = slot;
+            minDuration = icicle->GetDuration();
+        }
+    }
+
+    return oldest;
+}
+
+// Brings the counter aura and the "Glacial Spike!" aura in line with the icicles that are stored.
+static void UpdateIcicleCounter(Unit* mage)
+{
+    uint32 count = CountStoredIcicles(mage);
+    if (!count)
+        mage->RemoveAurasDueToSpell(SPELL_MAGE_ICICLES_STORED);
+    else
+    {
+        if (!mage->HasAura(SPELL_MAGE_ICICLES_STORED))
+            mage->CastSpell(mage, SPELL_MAGE_ICICLES_STORED, true);
+
+        if (Aura* counter = mage->GetAura(SPELL_MAGE_ICICLES_STORED))
+        {
+            if (counter->GetStackAmount() != count)
+                counter->SetStackAmount(uint8(count));
+
+            counter->RefreshDuration();
+        }
+    }
+
+    if (count >= MAX_ICICLES && mage->HasSpell(SPELL_MAGE_GLACIAL_SPIKE))
+    {
+        if (!mage->HasAura(SPELL_MAGE_GLACIAL_SPIKE_USABLE))
+            mage->CastSpell(mage, SPELL_MAGE_GLACIAL_SPIKE_USABLE, true);
+    }
+    else
+        mage->RemoveAurasDueToSpell(SPELL_MAGE_GLACIAL_SPIKE_USABLE);
+}
+
+// Removes the icicle of a slot and returns the damage it held.
+static int32 TakeIcicle(Unit* mage, uint32 slot)
+{
+    AuraEffect const* stored = mage->GetAuraEffect(IcicleStorageSpells[slot], EFFECT_0);
+    int32 damage = stored ? stored->GetAmount() : 0;
+    mage->RemoveAurasDueToSpell(IcicleStorageSpells[slot]);
+    return damage;
+}
+
+// Black Ice (Frost artifact trait, 195615): "Ebonchill has a chance to empower Icicles, increasing damage done by
+// $s1%." The chance is not in the client data; 20% is what both reference cores use.
+static void LaunchIcicle(Unit* mage, Unit* target, uint32 slot)
+{
+    int32 damage = TakeIcicle(mage, slot);
+    if (damage <= 0)
+        return;
+
+    if (AuraEffect const* blackIce = mage->GetAuraEffect(SPELL_MAGE_BLACK_ICE, EFFECT_0))
+        if (roll_chance_i(20))
+            AddPct(damage, blackIce->GetAmount());
+
+    mage->CastSpell(target, IcicleLaunchVisuals[slot], true);
+    mage->CastSpell(target, SPELL_MAGE_ICICLE_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, damage));
+}
+
+static void StoreIcicle(Unit* mage, Unit* target, int32 damage)
+{
+    uint32 slot = 0;
+    while (slot < MAX_ICICLES && mage->HasAura(IcicleStorageSpells[slot]))
+        ++slot;
+
+    // all five are held: the oldest one is launched to make room
+    if (slot == MAX_ICICLES)
+    {
+        slot = GetOldestIcicle(mage);
+        if (slot == MAX_ICICLES)
+            return;
+
+        LaunchIcicle(mage, target, slot);
+    }
+
+    mage->CastSpell(mage, IcicleStorageSpells[slot], CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT0, damage));
+}
+
+// 76613 - Mastery: Icicles
+// Ice Nine (Frost artifact trait, 214664): "Frostbolt has a chance to generate $s1 Icicles." As for Black Ice, the
+// chance is not in the client data and 20% is what both reference cores use.
+class spell_mage_mastery_icicles : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(IcicleStorageSpells) && ValidateSpellInfo(IcicleVisualAuras) && ValidateSpellInfo(IcicleLaunchVisuals)
+            && ValidateSpellInfo({ SPELL_MAGE_ICICLE_DAMAGE, SPELL_MAGE_ICICLES_STORED, SPELL_MAGE_GLACIAL_SPIKE_USABLE, SPELL_MAGE_FROSTBOLT_TRIGGER });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return spellInfo && spellInfo->Id == SPELL_MAGE_FROSTBOLT_TRIGGER && damageInfo && eventInfo.GetActionTarget()
+            && damageInfo->GetDamage() + damageInfo->GetAbsorb() > 0;
+    }
+
+    void HandleProc(ProcEventInfo& eventInfo)
+    {
+        Unit* mage = GetTarget();
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+
+        // $m1 is the mastery value scaled by the coefficient of EFFECT_0; the aura effect only keeps its integer part
+        float pct = 0.0f;
+        if (AuraEffect const* mastery = GetEffect(EFFECT_0))
+            pct = float(mastery->GetAmount());
+        if (Player const* player = mage->ToPlayer())
+            if (GetEffectInfo(EFFECT_0).BonusCoefficient > 0.0f)
+                pct = player->GetFloatValue(PLAYER_MASTERY) * GetEffectInfo(EFFECT_0).BonusCoefficient;
+
+        int32 damage = int32(CalculatePct(float(damageInfo->GetDamage() + damageInfo->GetAbsorb()), pct));
+        if (damage <= 0)
+            return;
+
+        int32 icicles = 1;
+        if (AuraEffect const* iceNine = mage->GetAuraEffect(SPELL_MAGE_ICE_NINE, EFFECT_0))
+            if (roll_chance_i(20))
+                icicles = std::max(iceNine->GetAmount(), 1);
+
+        for (int32 i = 0; i < icicles; ++i)
+            StoreIcicle(mage, eventInfo.GetActionTarget(), damage);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_mage_mastery_icicles::CheckProc);
+        OnProc += AuraProcFn(spell_mage_mastery_icicles::HandleProc);
+    }
+};
+
+// 148012, 148013, 148014, 148015, 148016 - Icicle (stored damage)
+class spell_mage_icicle_storage : public AuraScript
+{
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        UpdateIcicleCounter(GetTarget());
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        for (uint32 slot = 0; slot < MAX_ICICLES; ++slot)
+            if (IcicleStorageSpells[slot] == GetId())
+                GetTarget()->RemoveAurasDueToSpell(IcicleVisualAuras[slot]);
+
+        UpdateIcicleCounter(GetTarget());
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_mage_icicle_storage::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_mage_icicle_storage::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 148023 - Icicle (periodic launch)
+// "Launching an Icicle every $t1 sec.", oldest first, at the target of the Ice Lance that started it.
+class spell_mage_icicle_periodic : public AuraScript
+{
+public:
+    void SetIcicleTarget(ObjectGuid const& target) { _target = target; }
+
+private:
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        Unit* mage = GetTarget();
+        Unit* target = ObjectAccessor::GetUnit(*mage, _target);
+        uint32 slot = GetOldestIcicle(mage);
+        if (!target || !target->IsAlive() || slot == MAX_ICICLES || !mage->IsValidAttackTarget(target))
+        {
+            Remove();
+            return;
+        }
+
+        LaunchIcicle(mage, target, slot);
+
+        if (!CountStoredIcicles(mage))
+            Remove();
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_mage_icicle_periodic::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+
+    ObjectGuid _target;
+};
+
+// Splitting Ice (56377): "Your Ice Lance and Icicles ... hit a second nearby target for $s2% of their damage. Your
+// Glacial Spike also hits a second nearby target for $s2% of its damage." The extra target is a spell mod of the
+// talent; $s2 is its EFFECT_1, a plain dummy effect.
+static int32 GetSplittingIceDamagePct(Unit const* mage)
+{
+    if (!mage->HasAura(SPELL_MAGE_SPLITTING_ICE))
+        return 100;
+
+    return sSpellMgr->AssertSpellInfo(SPELL_MAGE_SPLITTING_ICE, DIFFICULTY_NONE)->GetEffect(EFFECT_1).CalcValue(mage);
+}
+
+// 148022 - Icicle (damage)
+class spell_mage_icicle_damage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_MAGE_SPLITTING_ICE, EFFECT_1 } });
+    }
+
+    void HandleDamage(SpellEffIndex /*effIndex*/)
+    {
+        if (GetHitUnit() != GetExplTargetUnit())
+            SetHitDamage(CalculatePct(GetHitDamage(), GetSplittingIceDamagePct(GetCaster())));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_mage_icicle_damage::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+struct GlacialSpikeDamage
+{
+    int32 IcicleDamage = 0;
+    bool SecondaryTarget = false;
+};
+
+// 199786 - Glacial Spike
+// "Conjures a massive spike of ice, and merges your current Icicles into it. It impales your target, dealing
+// $228600s1 damage plus the damage stored in your Icicles..." The spell itself is a dummy: the icicles are taken
+// when the cast goes off and the damage spell (228600) is cast on each target the spike reaches.
+class spell_mage_glacial_spike : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_GLACIAL_SPIKE_DAMAGE, SPELL_MAGE_GLACIAL_SPIKE_USABLE, SPELL_MAGE_ICICLES_STORED });
+    }
+
+    void MergeIcicles()
+    {
+        Unit* caster = GetCaster();
+        for (uint32 slot = 0; slot < MAX_ICICLES; ++slot)
+            _icicleDamage += TakeIcicle(caster, slot);
+    }
+
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        GlacialSpikeDamage damage;
+        damage.IcicleDamage = _icicleDamage;
+        damage.SecondaryTarget = GetHitUnit() != GetExplTargetUnit();
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_MAGE_GLACIAL_SPIKE_DAMAGE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetCustomArg(damage));
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_mage_glacial_spike::MergeIcicles);
+        OnEffectHitTarget += SpellEffectFn(spell_mage_glacial_spike::HandleHit, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+
+    int32 _icicleDamage = 0;
+};
+
+// 228600 - Glacial Spike (damage)
+class spell_mage_glacial_spike_damage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_MAGE_SPLITTING_ICE, EFFECT_1 } });
+    }
+
+    void HandleDamage(SpellEffIndex /*effIndex*/)
+    {
+        GlacialSpikeDamage const* glacialSpike = std::any_cast<GlacialSpikeDamage>(&GetSpell()->m_customArg);
+        if (!glacialSpike)
+            return;
+
+        int32 damage = GetHitDamage() + glacialSpike->IcicleDamage;
+        if (glacialSpike->SecondaryTarget)
+            damage = CalculatePct(damage, GetSplittingIceDamagePct(GetCaster()));
+
+        SetHitDamage(damage);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_mage_glacial_spike_damage::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
 // 30455 - Ice Lance
 // Fingers of Frost (44544) makes the cast count as against a frozen target and is spent by it, one charge per
 // cast. The charge is taken once the last target has been resolved, so every damage spell of this cast (two with
@@ -1589,7 +2258,8 @@ class spell_mage_ice_lance : public SpellScript
             SPELL_MAGE_FINGERS_OF_FROST,
             SPELL_MAGE_FINGERS_OF_FROST_VISUAL_UI,
             SPELL_MAGE_FROST_BOMB_AURA,
-            SPELL_MAGE_FROST_BOMB_TRIGGERED
+            SPELL_MAGE_FROST_BOMB_TRIGGERED,
+            SPELL_MAGE_ICICLE_PERIODIC
         });
     }
 
@@ -1620,6 +2290,16 @@ class spell_mage_ice_lance : public SpellScript
             // Frost Bomb: "Your Ice Lances that benefit from Shatter will trigger the release of a wave of freezing ice"
             if (target->HasAura(SPELL_MAGE_FROST_BOMB_AURA, caster->GetGUID()))
                 caster->CastSpell(target, SPELL_MAGE_FROST_BOMB_TRIGGERED, true);
+        }
+
+        // Mastery: Icicles: "Casting Ice Lance causes any Icicles stored to begin launching at the target."
+        // Glacial Spike: "Ice Lance no longer launches Icicles."
+        if (index == 0 && CountStoredIcicles(caster) && !caster->HasSpell(SPELL_MAGE_GLACIAL_SPIKE))
+        {
+            caster->CastSpell(caster, SPELL_MAGE_ICICLE_PERIODIC, true);
+            if (Aura* launching = caster->GetAura(SPELL_MAGE_ICICLE_PERIODIC))
+                if (spell_mage_icicle_periodic* script = launching->GetScript<spell_mage_icicle_periodic>())
+                    script->SetIcicleTarget(target->GetGUID());
         }
 
         // put target index for chain value multiplier into EFFECT_1 base points, otherwise triggered spell doesn't know which damage multiplier to apply
@@ -1683,6 +2363,223 @@ class spell_mage_frost_bomb_damage : public SpellScript
     }
 };
 
+// 205027 - Bone Chilling
+// "Whenever you attempt to chill a target, you gain Bone Chilling..." The chilling effects are Chilled (205708:
+// Frostbolt, Frozen Orb, Blizzard, Ice Barrier) and the slow of Cone of Cold (212792); both are triggered casts
+// (see spell_proc). The buff is the aura's own trigger spell.
+// 198120 - Frostbite (honor talent)
+// "Gives your Chill effects a $h% chance to freeze the target for $198121d." Same events; chance and trigger spell
+// are the aura's own.
+class spell_mage_bone_chilling : public AuraScript
+{
+    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && (spellInfo->Id == SPELL_MAGE_CHILLED || spellInfo->Id == SPELL_MAGE_CONE_OF_COLD_SLOW);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_mage_bone_chilling::CheckProc);
+    }
+};
+
+// 205766 - Bone Chilling (buff)
+// "...increasing Frost damage you deal by ${$m1/10}.1%..., stacking up to $205766u times": half a percent per
+// stack ($m1 of the talent is 5), while the buff's own points are 1 per stack. An aura amount is a whole number,
+// so the total is set to half the stack count, rounded up.
+class spell_mage_bone_chilling_buff : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_MAGE_BONE_CHILLING, EFFECT_0 } });
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& /*amount*/, bool& canBeRecalculated)
+    {
+        canBeRecalculated = false;
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        int32 tenthsPerStack = sSpellMgr->AssertSpellInfo(SPELL_MAGE_BONE_CHILLING, DIFFICULTY_NONE)->GetEffect(EFFECT_0).CalcValue(GetCaster());
+        if (AuraEffect* damageBonus = GetEffect(EFFECT_0))
+            damageBonus->ChangeAmount((GetStackAmount() * tenthsPerStack + 5) / 10);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_mage_bone_chilling_buff::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE);
+        AfterEffectApply += AuraEffectApplyFn(spell_mage_bone_chilling_buff::HandleApply, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE,
+            AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+    }
+};
+
+// 206431 - Burst of Cold (honor talent)
+// "Your Frost Nova instantly resets the cooldown of your Cone of Cold and increases its damage by $206432m1% for
+// $206432d." The damage buff is the aura's trigger spell.
+class spell_mage_burst_of_cold : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_FROST_NOVA, SPELL_MAGE_CONE_OF_COLD });
+    }
+
+    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && spellInfo->Id == SPELL_MAGE_FROST_NOVA;
+    }
+
+    void HandleProc(AuraEffect* /*aurEff*/, ProcEventInfo& /*eventInfo*/)
+    {
+        GetTarget()->GetSpellHistory()->ResetCooldown(SPELL_MAGE_CONE_OF_COLD, true);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_mage_burst_of_cold::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_mage_burst_of_cold::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 198064 - Prismatic Cloak (honor talent)
+// "After you Blink / Shimmer, you take $198065s1% less magical damage for $198065d." The buff is the aura's
+// trigger spell.
+class spell_mage_prismatic_cloak : public AuraScript
+{
+    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && (spellInfo->Id == SPELL_MAGE_BLINK || spellInfo->Id == SPELL_MAGE_SHIMMER);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_mage_prismatic_cloak::CheckProc);
+    }
+};
+
+// 122 - Frost Nova
+// 33395 - Freeze (Water Elemental)
+// Chilled to the Bone (honor talent, 198126): "Your Frost Nova and your Water Elemental's Freeze deals $198127m1
+// Frost damage when the effect ends. Damage is doubled if Frost Nova or Freeze are dispelled."
+class spell_mage_chilled_to_the_bone : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_CHILLED_TO_THE_BONE, SPELL_MAGE_CHILLED_TO_THE_BONE_DAMAGE });
+    }
+
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        AuraRemoveMode removeMode = GetTargetApplication()->GetRemoveMode();
+        if (removeMode == AURA_REMOVE_BY_DEATH)
+            return;
+
+        Unit* caster = GetCaster();
+        Unit* mage = caster ? caster->GetCharmerOrOwnerOrSelf() : nullptr;
+        if (!mage || !mage->HasAura(SPELL_MAGE_CHILLED_TO_THE_BONE))
+            return;
+
+        mage->CastSpell(GetTarget(), SPELL_MAGE_CHILLED_TO_THE_BONE_DAMAGE, CastSpellExtraArgs(aurEff).SetCustomArg(removeMode == AURA_REMOVE_BY_ENEMY_SPELL));
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_mage_chilled_to_the_bone::HandleRemove, EFFECT_FIRST_FOUND, SPELL_AURA_MOD_ROOT_2,
+            AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 198127 - Chilled to the Bone (damage)
+class spell_mage_chilled_to_the_bone_damage : public SpellScript
+{
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* /*victim*/, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        bool const* dispelled = std::any_cast<bool>(&GetSpell()->m_customArg);
+        if (dispelled && *dispelled)
+            pctMod *= 2.0f;
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_mage_chilled_to_the_bone_damage::CalculateDamage);
+    }
+};
+
+// 228597 - Frostbolt (damage)
+// Deep Shatter (honor talent, 198123): "Your Frostbolt deals $m1% additional damage to Frozen targets."
+class spell_mage_deep_shatter : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_DEEP_SHATTER });
+    }
+
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        Unit* caster = GetCaster();
+        if (AuraEffect const* deepShatter = caster->GetAuraEffect(SPELL_MAGE_DEEP_SHATTER, EFFECT_0))
+            if (victim->HasAuraState(AURA_STATE_FROZEN, GetSpellInfo(), caster))
+                AddPct(pctMod, deepShatter->GetAmount());
+    }
+
+    void Register() override
+    {
+        CalcDamage += SpellCalcDamageFn(spell_mage_deep_shatter::CalculateDamage);
+    }
+};
+
+// 214634 - Ebonbolt (Frost artifact ability)
+// "Deals $228599s1 Shadowfrost damage and causes Brain Freeze."
+class spell_mage_ebonbolt : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_BRAIN_FREEZE_AURA });
+    }
+
+    void HandleAfterCast() const
+    {
+        GetCaster()->CastSpell(GetCaster(), SPELL_MAGE_BRAIN_FREEZE_AURA, true);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_mage_ebonbolt::HandleAfterCast);
+    }
+};
+
+// 228599 - Ebonbolt (damage)
+// Glacial Eruption (Frost artifact trait, 238128): "When Ebonbolt damages a target, a pillar of ice bursts from the
+// ground at that location after $s1 sec, dealing $242851s1 Shadowfrost damage."
+class spell_mage_ebonbolt_damage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_GLACIAL_ERUPTION, SPELL_MAGE_GLACIAL_ERUPTION_DAMAGE });
+    }
+
+    void HandleGlacialEruption(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        AuraEffect const* glacialEruption = caster->GetAuraEffect(SPELL_MAGE_GLACIAL_ERUPTION, EFFECT_0);
+        if (!glacialEruption)
+            return;
+
+        caster->m_Events.AddEventAtOffset([caster, position = GetHitUnit()->GetPosition()]()
+        {
+            caster->CastSpell(position, SPELL_MAGE_GLACIAL_ERUPTION_DAMAGE, true);
+        }, Seconds(glacialEruption->GetAmount()));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_mage_ebonbolt_damage::HandleGlacialEruption, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
 // 195448 - Chilled to the Core
 class spell_mage_chilled_to_the_core : public AuraScript
 {
@@ -1715,9 +2612,21 @@ class spell_mage_ice_lance_damage : public SpellScript
         }
     }
 
+    // Obsidian Lance (Frost artifact trait, 238056): "Increases the damage of Ice Lance against frozen targets by
+    // $s1%." Fingers of Frost makes the target count as frozen and is still up while the damage spells of the
+    // cast are calculated.
+    void CalculateDamage(SpellEffectInfo const& /*spellEffectInfo*/, Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod) const
+    {
+        Unit* caster = GetCaster();
+        if (AuraEffect const* obsidianLance = caster->GetAuraEffect(SPELL_MAGE_OBSIDIAN_LANCE, EFFECT_0))
+            if (victim->HasAuraState(AURA_STATE_FROZEN, GetSpellInfo(), caster) || caster->HasAura(SPELL_MAGE_FINGERS_OF_FROST))
+                AddPct(pctMod, obsidianLance->GetAmount());
+    }
+
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_mage_ice_lance_damage::ApplyDamageMultiplier, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        CalcDamage += SpellCalcDamageFn(spell_mage_ice_lance_damage::CalculateDamage);
     }
 };
 
@@ -1793,6 +2702,21 @@ class spell_mage_kindling : public AuraScript
     }
 };
 
+// 198929 - Cinderstorm
+// AreaTrigger Create Properties - 5487, 5489, 5490, 5491, 5492, 5493 (one per cinder)
+// "Throws a spread of 6 cinders that travel in an arc, each dealing $198928s1 Fire damage to enemies it hits."
+struct at_mage_cinderstorm : AreaTriggerAI
+{
+    using AreaTriggerAI::AreaTriggerAI;
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        if (Unit* caster = at->GetCaster())
+            if (caster->IsValidAttackTarget(unit))
+                caster->CastSpell(unit, SPELL_MAGE_CINDERSTORM_DAMAGE, true);
+    }
+};
+
 // 198928 - Cinderstorm (damage)
 // "Damage increased by $s1% if the target is affected by your Ignite": $s1 belongs to the talent spell (198929),
 // EFFECT_0 of this damage spell is the damage itself.
@@ -1821,6 +2745,38 @@ class spell_mage_cinderstorm : public SpellScript
     }
 };
 
+// Tag put on a Pyroblast or Flamestrike cast that spent Hot Streak (Spell::m_customArg), read back by the Ignite
+// proc of that cast.
+struct HotStreakCast { };
+
+// Conflagration (205023): "Enemies affected by either Conflagration or Ignite have a $s1% chance to flare up and
+// deal $205345s1 Fire damage to nearby enemies." Rolled on each tick of either effect.
+// 12654 - Ignite
+// 226757 - Conflagration
+class spell_mage_conflagration_flare_up : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_CONFLAGRATION, SPELL_MAGE_CONFLAGRATION_FLARE_UP });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        AuraEffect const* conflagration = caster->GetAuraEffect(SPELL_MAGE_CONFLAGRATION, EFFECT_0);
+        if (conflagration && roll_chance_i(conflagration->GetAmount()))
+            caster->CastSpell(GetTarget(), SPELL_MAGE_CONFLAGRATION_FLARE_UP, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_mage_conflagration_flare_up::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
 // 12846 - Ignite
 class spell_mage_ignite : public AuraScript
 {
@@ -1840,6 +2796,12 @@ class spell_mage_ignite : public AuraScript
 
         SpellInfo const* igniteDot = sSpellMgr->AssertSpellInfo(SPELL_MAGE_IGNITE, GetCastDifficulty());
         int32 pct = aurEff->GetAmount();
+
+        // Hot Streak: "...your next Pyroblast or Flamestrike spell [is] instant cast, and cause[s] double the normal
+        // Ignite damage"
+        if (Spell const* procSpell = eventInfo.GetProcSpell())
+            if (std::any_cast<HotStreakCast>(&procSpell->m_customArg))
+                pct *= 2;
 
         ASSERT(igniteDot->GetMaxTicks() > 0);
         int32 amount = int32(CalculatePct(eventInfo.GetDamageInfo()->GetDamage(), pct) / igniteDot->GetMaxTicks());
@@ -1941,12 +2903,14 @@ class spell_mage_pyroblast_clearcasting_driver : public AuraScript
 // Spends Hot Streak for a Pyroblast or Flamestrike cast.
 // Pyromaniac: "Casting Pyroblast or Flamestrike while Hot Streak is active has a $s1% chance to instantly
 // reactivate Hot Streak."
-static void ConsumeHotStreak(Unit* caster)
+static void ConsumeHotStreak(Spell* spell, Unit* caster)
 {
     if (!caster->HasAura(SPELL_MAGE_HOT_STREAK))
         return;
 
     caster->RemoveAurasDueToSpell(SPELL_MAGE_HOT_STREAK);
+    if (!spell->m_customArg.has_value())
+        spell->m_customArg = HotStreakCast();
 
     AuraEffect const* pyromaniac = caster->GetAuraEffect(SPELL_MAGE_PYROMANIAC, EFFECT_0);
     if (pyromaniac && roll_chance_i(pyromaniac->GetAmount()))
@@ -1957,8 +2921,8 @@ static void ConsumeHotStreak(Unit* caster)
 }
 
 // 11366 - Pyroblast
-// Consumes Hot Streak on cast; without this the aura would never be removed and Hot Streak
-// would grant unlimited free instant Pyroblasts instead of just the one it earned.
+// Spends Hot Streak when the cast goes off. It used to be spent when the missile landed, which left the buff up
+// for a second instant Pyroblast while the first was still in the air.
 class spell_mage_pyroblast : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1966,36 +2930,222 @@ class spell_mage_pyroblast : public SpellScript
         return ValidateSpellInfo({ SPELL_MAGE_HOT_STREAK, SPELL_MAGE_HEATING_UP, SPELL_MAGE_PYROMANIAC });
     }
 
-    void HandleHotStreak(SpellEffIndex /*effIndex*/)
+    void HandleHotStreak()
     {
-        if (Unit* caster = GetCaster())
-            ConsumeHotStreak(caster);
+        ConsumeHotStreak(GetSpell(), GetCaster());
     }
 
     void Register() override
     {
-        OnEffectHit += SpellEffectFn(spell_mage_pyroblast::HandleHotStreak, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnCast += SpellCastFn(spell_mage_pyroblast::HandleHotStreak);
     }
 };
 
 // 2120 - Flamestrike
 // Same Hot Streak consumption as Pyroblast above.
+// Aftershocks (194431): "Flamestrike calls down $m1 additional pillar of fire each time it is cast." The pillar
+// (194432) carries a cast time of its own, used here as the delay after the Flamestrike.
 class spell_mage_flamestrike : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MAGE_HOT_STREAK, SPELL_MAGE_HEATING_UP, SPELL_MAGE_PYROMANIAC });
+        return ValidateSpellInfo({ SPELL_MAGE_HOT_STREAK, SPELL_MAGE_HEATING_UP, SPELL_MAGE_PYROMANIAC,
+            SPELL_MAGE_AFTERSHOCKS, SPELL_MAGE_AFTERSHOCKS_DAMAGE });
     }
 
-    void HandleHotStreak(SpellEffIndex /*effIndex*/)
+    void HandleHotStreak()
     {
-        if (Unit* caster = GetCaster())
-            ConsumeHotStreak(caster);
+        ConsumeHotStreak(GetSpell(), GetCaster());
+    }
+
+    void HandleAftershocks() const
+    {
+        Unit* caster = GetCaster();
+        WorldLocation const* dest = GetExplTargetDest();
+        AuraEffect const* aftershocks = caster->GetAuraEffect(SPELL_MAGE_AFTERSHOCKS, EFFECT_0);
+        if (!dest || !aftershocks)
+            return;
+
+        Milliseconds delay(sSpellMgr->AssertSpellInfo(SPELL_MAGE_AFTERSHOCKS_DAMAGE, GetCastDifficulty())->CalcCastTime());
+        for (int32 i = 0; i < aftershocks->GetAmount(); ++i)
+        {
+            caster->m_Events.AddEventAtOffset([caster, position = dest->GetPosition()]()
+            {
+                caster->CastSpell(position, SPELL_MAGE_AFTERSHOCKS_DAMAGE, true);
+            }, delay);
+        }
     }
 
     void Register() override
     {
-        OnEffectHit += SpellEffectFn(spell_mage_flamestrike::HandleHotStreak, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnCast += SpellCastFn(spell_mage_flamestrike::HandleHotStreak);
+        AfterCast += SpellCastFn(spell_mage_flamestrike::HandleAftershocks);
+    }
+};
+
+// 203286 - Greater Pyroblast (honor talent)
+// "Hurls an immense fiery boulder that causes $s3% of the target's total health in Fire damage."
+class spell_mage_greater_pyroblast : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
+    }
+
+    void HandleDamage(SpellEffIndex /*effIndex*/)
+    {
+        SetHitDamage(int32(GetHitUnit()->CountPctFromMaxHealth(GetEffectInfo(EFFECT_2).CalcValue(GetCaster()))));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_mage_greater_pyroblast::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+// 194466 - Phoenix's Flames
+// "...causes $s1 Fire damage to the target and splashes $224637s2 Fire damage to other nearby enemies. This damage
+// is always a critical strike." Nothing casts the splash (224637) unless the script effect does.
+class spell_mage_phoenixs_flames : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_PHOENIX_FLAMES_SPLASH });
+    }
+
+    void HandleSplash(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_MAGE_PHOENIX_FLAMES_SPLASH, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
+    }
+
+    void CalcCritChance(Unit const* /*victim*/, float& critChance)
+    {
+        critChance = 100.0f;
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_mage_phoenixs_flames::HandleSplash, EFFECT_1, SPELL_EFFECT_SCRIPT_EFFECT);
+        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_mage_phoenixs_flames::CalcCritChance);
+    }
+};
+
+// 224637 - Phoenix's Flames (splash)
+class spell_mage_phoenixs_flames_splash : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets) const
+    {
+        targets.remove(GetExplTargetUnit());
+    }
+
+    void CalcCritChance(Unit const* /*victim*/, float& critChance)
+    {
+        critChance = 100.0f;
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_mage_phoenixs_flames_splash::FilterTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ENEMY);
+        OnCalcCritChance += SpellOnCalcCritChanceFn(spell_mage_phoenixs_flames_splash::CalcCritChance);
+    }
+};
+
+// 215773 - Phoenix Reborn (Fire artifact trait)
+// "Targets affected by your Ignite have a chance to erupt in flame, taking $215775m1 additional Fire damage and
+// reducing the remaining cooldown on Phoenix's Flames by $s1 sec." Chance and internal cooldown are the aura's own
+// proc data; the proc comes from Ignite's ticks (see spell_proc).
+class spell_mage_phoenix_reborn : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_IGNITE, SPELL_MAGE_PHOENIX_REBORN_DAMAGE, SPELL_MAGE_PHOENIX_FLAMES });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && spellInfo->Id == SPELL_MAGE_IGNITE && eventInfo.GetActionTarget();
+    }
+
+    void HandleProc(AuraEffect* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* mage = GetTarget();
+        mage->CastSpell(eventInfo.GetActionTarget(), SPELL_MAGE_PHOENIX_REBORN_DAMAGE, aurEff);
+        mage->GetSpellHistory()->ModifyChargeRecoveryTime(sSpellMgr->AssertSpellInfo(SPELL_MAGE_PHOENIX_FLAMES, DIFFICULTY_NONE)->ChargeCategoryId,
+            -Seconds(aurEff->GetAmount()));
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_mage_phoenix_reborn::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_mage_phoenix_reborn::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 238091 - Warmth of the Phoenix (Fire artifact trait)
+// "Phoenix's Flames has a $h% chance to grant $240671s1 Critical Strike..." The trigger and its chance are in the
+// aura, the script only limits it to Phoenix's Flames.
+class spell_mage_warmth_of_the_phoenix : public AuraScript
+{
+    static bool CheckProc(AuraScript const&, ProcEventInfo const& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && spellInfo->Id == SPELL_MAGE_PHOENIX_FLAMES;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_mage_warmth_of_the_phoenix::CheckProc);
+    }
+};
+
+// 2948 - Scorch
+// Scorched Earth (Fire artifact trait, 227481): "Casting Scorch grants you $s1% movement speed, stacking up to
+// $227482u times."
+class spell_mage_scorched_earth : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_SCORCHED_EARTH, SPELL_MAGE_SCORCHED_EARTH_BUFF });
+    }
+
+    void HandleAfterCast() const
+    {
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_MAGE_SCORCHED_EARTH))
+            caster->CastSpell(caster, SPELL_MAGE_SCORCHED_EARTH_BUFF, true);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_mage_scorched_earth::HandleAfterCast);
+    }
+};
+
+// 1953 - Blink
+// 212653 - Shimmer
+// Cauterizing Blink (Fire artifact trait, 194318): "Activating Blink heals you for ${$m1*6}% of your maximum health
+// over $194316d." 194316 is a flat periodic heal with six ticks, so each tick is $m1% of maximum health.
+class spell_mage_cauterizing_blink : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_CAUTERIZING_BLINK, SPELL_MAGE_CAUTERIZING_BLINK_HEAL });
+    }
+
+    void HandleAfterCast() const
+    {
+        Unit* caster = GetCaster();
+        if (AuraEffect const* cauterizingBlink = caster->GetAuraEffect(SPELL_MAGE_CAUTERIZING_BLINK, EFFECT_0))
+            caster->CastSpell(caster, SPELL_MAGE_CAUTERIZING_BLINK_HEAL, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+                .AddSpellMod(SPELLVALUE_BASE_POINT0, int32(caster->CountPctFromMaxHealth(cauterizingBlink->GetAmount()))));
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_mage_cauterizing_blink::HandleAfterCast);
     }
 };
 
@@ -2637,7 +3787,6 @@ void AddSC_mage_spell_scripts()
     RegisterSpellScript(spell_mage_arcane_barrage);
     RegisterSpellScript(spell_mage_chrono_shift);
     RegisterSpellScript(spell_mage_arcane_barrier);
-    RegisterSpellScript(spell_mage_arcane_blast);
     RegisterSpellScript(spell_mage_arcane_missiles);
     RegisterSpellScript(spell_mage_arcane_missiles_damage);
     RegisterSpellScript(spell_mage_arcane_missiles_proc);
@@ -2713,4 +3862,38 @@ void AddSC_mage_spell_scripts()
     RegisterSpellScript(spell_mage_supernova);
     RegisterSpellScript(spell_mage_touch_of_the_magi_aura);
     RegisterSpellScript(spell_mage_water_elemental_freeze);
+    RegisterAreaTriggerAI(at_mage_arcane_orb);
+    RegisterAreaTriggerAI(at_mage_cinderstorm);
+    RegisterSpellScript(spell_mage_bone_chilling);
+    RegisterSpellScript(spell_mage_bone_chilling_buff);
+    RegisterSpellScript(spell_mage_burst_of_cold);
+    RegisterSpellScript(spell_mage_cauterizing_blink);
+    RegisterSpellScript(spell_mage_chilled_to_the_bone);
+    RegisterSpellScript(spell_mage_chilled_to_the_bone_damage);
+    RegisterSpellScript(spell_mage_conflagration_flare_up);
+    RegisterSpellScript(spell_mage_dampened_magic);
+    RegisterSpellScript(spell_mage_deep_shatter);
+    RegisterSpellScript(spell_mage_ebonbolt);
+    RegisterSpellScript(spell_mage_ebonbolt_damage);
+    RegisterSpellScript(spell_mage_evocation);
+    RegisterSpellScript(spell_mage_fireball);
+    RegisterSpellScriptWithArgs(spell_mage_bone_chilling, "spell_mage_frostbite");
+    RegisterSpellScript(spell_mage_glacial_spike);
+    RegisterSpellScript(spell_mage_glacial_spike_damage);
+    RegisterSpellScript(spell_mage_greater_pyroblast);
+    RegisterSpellScript(spell_mage_icicle_damage);
+    RegisterSpellScript(spell_mage_icicle_periodic);
+    RegisterSpellScript(spell_mage_icicle_storage);
+    RegisterSpellScript(spell_mage_mark_of_aluneth);
+    RegisterSpellScript(spell_mage_mark_of_aluneth_detonate);
+    RegisterSpellScript(spell_mage_mastery_icicles);
+    RegisterSpellScript(spell_mage_nether_tempest);
+    RegisterSpellScript(spell_mage_nether_tempest_damage);
+    RegisterSpellScript(spell_mage_phoenix_reborn);
+    RegisterSpellScript(spell_mage_phoenixs_flames);
+    RegisterSpellScript(spell_mage_phoenixs_flames_splash);
+    RegisterSpellScript(spell_mage_prismatic_cloak);
+    RegisterSpellScript(spell_mage_scorched_earth);
+    RegisterSpellScript(spell_mage_time_anomaly);
+    RegisterSpellScript(spell_mage_warmth_of_the_phoenix);
 }

@@ -26,6 +26,7 @@
 #include "GridNotifiersImpl.h"
 #include "MotionMaster.h"
 #include "Pet.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 
 enum MageSpells
@@ -33,12 +34,8 @@ enum MageSpells
     SPELL_MAGE_CLONE_ME                 = 45204,
     SPELL_MAGE_MASTERS_THREAT_LIST      = 58838,
     SPELL_MAGE_FROST_BOLT               = 59638,
-    SPELL_MAGE_FIRE_BLAST               = 59637
-};
-
-enum MirrorImageTimers
-{
-    TIMER_MIRROR_IMAGE_FIRE_BLAST       = 6500
+    SPELL_MAGE_FIREBALL                 = 88082,
+    SPELL_MAGE_ARCANE_BLAST             = 88084
 };
 
 struct npc_pet_mage_mirror_image : ScriptedAI
@@ -57,6 +54,23 @@ struct npc_pet_mage_mirror_image : ScriptedAI
         // here should be auras (not present in client dbc): 35657, 35658, 35659, 35660 selfcast by mirror images (stats related?)
         // Clone Me!
         owner->CastSpell(me, SPELL_MAGE_CLONE_ME, true);
+
+        // The images cast the spell of their owner's specialization. Fire Blast (59637), which they used to weave
+        // in every 6.5 sec, does not exist in 7.3.5.
+        if (Player const* player = owner->ToPlayer())
+        {
+            switch (player->GetPrimarySpecialization())
+            {
+                case ChrSpecialization::MageArcane:
+                    _spellId = SPELL_MAGE_ARCANE_BLAST;
+                    break;
+                case ChrSpecialization::MageFire:
+                    _spellId = SPELL_MAGE_FIREBALL;
+                    break;
+                default:
+                    break;
+            }
+        }
     }
 
     // custom UpdateVictim implementation to handle special target selection
@@ -133,7 +147,7 @@ struct npc_pet_mage_mirror_image : ScriptedAI
         return true;
     }
 
-    void UpdateAI(uint32 diff) override
+    void UpdateAI(uint32 /*diff*/) override
     {
         Unit* owner = me->GetOwner();
         if (!owner)
@@ -142,27 +156,13 @@ struct npc_pet_mage_mirror_image : ScriptedAI
             return;
         }
 
-        if (_fireBlastTimer)
-        {
-            if (_fireBlastTimer <= diff)
-                _fireBlastTimer = 0;
-            else
-                _fireBlastTimer -= diff;
-        }
-
         if (!UpdateVictim())
             return;
 
         if (me->HasUnitState(UNIT_STATE_CASTING))
             return;
 
-        if (!_fireBlastTimer)
-        {
-            DoCastVictim(SPELL_MAGE_FIRE_BLAST);
-            _fireBlastTimer = TIMER_MIRROR_IMAGE_FIRE_BLAST;
-        }
-        else
-            DoCastVictim(SPELL_MAGE_FROST_BOLT);
+        DoCastVictim(_spellId);
     }
 
     bool CanAIAttack(Unit const* who) const override
@@ -189,7 +189,7 @@ struct npc_pet_mage_mirror_image : ScriptedAI
         }
     }
 
-    uint32 _fireBlastTimer = 0;
+    uint32 _spellId = SPELL_MAGE_FROST_BOLT;
 };
 
 void AddSC_mage_pet_scripts()
