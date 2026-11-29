@@ -79,6 +79,13 @@ void AddSC_boss_tsulong();
 void AddSC_boss_lei_shi();
 void AddSC_boss_sha_of_fear();
 void AddSC_terrace_of_endless_spring();
+// Siege of Orgrimmar
+void AddSC_instance_siege_of_orgrimmar();
+void AddSC_siege_of_orgrimmar();
+void AddSC_boss_immerseus();
+void AddSC_boss_fallen_protectors();
+void AddSC_boss_norushen();
+void AddSC_boss_sha_of_pride();
 
 // The name of this function should match:
 // void Add${NameOfDirectory}Scripts()
@@ -147,4 +154,11 @@ void AddPandariaScripts()
     AddSC_boss_lei_shi();
     AddSC_boss_sha_of_fear();
     AddSC_terrace_of_endless_spring();
+    // Siege of Orgrimmar
+    AddSC_instance_siege_of_orgrimmar();
+    AddSC_siege_of_orgrimmar();
+    AddSC_boss_immerseus();
+    AddSC_boss_fallen_protectors();
+    AddSC_boss_norushen();
+    AddSC_boss_sha_of_pride();
 }
