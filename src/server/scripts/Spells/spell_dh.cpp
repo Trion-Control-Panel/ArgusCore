@@ -1845,8 +1845,10 @@ class spell_dh_fel_barrage : public AuraScript
         SpellHistory* history = caster->GetSpellHistory();
         uint32 chargeCategoryId = GetSpellInfo()->ChargeCategoryId;
 
+        // bounded: ConsumeCharge does nothing when the category has no recovery time, and HasCharge then stays true
         _charges = 0;
-        while (history->HasCharge(chargeCategoryId))
+        int32 maxCharges = history->GetMaxCharges(chargeCategoryId);
+        while (_charges < maxCharges && history->HasCharge(chargeCategoryId))
         {
             history->ConsumeCharge(chargeCategoryId);
             ++_charges;
