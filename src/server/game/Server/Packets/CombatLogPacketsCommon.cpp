@@ -71,7 +71,7 @@ bool SandboxScalingData::GenerateDataForUnits<Creature, Player>(Creature* attack
     PlayerLevelDelta = target->GetInt32Value(PLAYER_FIELD_SCALING_PLAYER_LEVEL_DELTA);
     PlayerItemLevel = target->GetAverageItemLevel();
     TargetLevel = target->GetLevel();
-    Expansion = creatureDifficulty->HealthScalingExpansion;
+    Expansion = creatureDifficulty->GetHealthScalingExpansion(); // never the raw -1 (EXPANSION_LEVEL_CURRENT): the client indexes a table with it
     Class = creatureTemplate->unit_class;
     TargetMinScalingLevel = uint8(creatureDifficulty->LevelScalingMin);
     TargetMaxScalingLevel = uint8(creatureDifficulty->LevelScalingMax);
@@ -89,7 +89,7 @@ bool SandboxScalingData::GenerateDataForUnits<Player, Creature>(Player* attacker
     PlayerLevelDelta = attacker->GetInt32Value(PLAYER_FIELD_SCALING_PLAYER_LEVEL_DELTA);
     PlayerItemLevel = attacker->GetAverageItemLevel();
     TargetLevel = target->GetLevel();
-    Expansion = creatureDifficulty->HealthScalingExpansion;
+    Expansion = creatureDifficulty->GetHealthScalingExpansion(); // never the raw -1 (EXPANSION_LEVEL_CURRENT): the client indexes a table with it
     Class = creatureTemplate->unit_class;
     TargetMinScalingLevel = uint8(creatureDifficulty->LevelScalingMin);
     TargetMaxScalingLevel = uint8(creatureDifficulty->LevelScalingMax);
@@ -108,7 +108,7 @@ bool SandboxScalingData::GenerateDataForUnits<Creature, Creature>(Creature* atta
     PlayerLevelDelta = 0;
     PlayerItemLevel = 0;
     TargetLevel = target->GetLevel();
-    Expansion = creatureDifficulty->HealthScalingExpansion;
+    Expansion = creatureDifficulty->GetHealthScalingExpansion(); // never the raw -1 (EXPANSION_LEVEL_CURRENT): the client indexes a table with it
     Class = creatureTemplate->unit_class;
     TargetMinScalingLevel = uint8(creatureDifficulty->LevelScalingMin);
     TargetMaxScalingLevel = uint8(creatureDifficulty->LevelScalingMax);
