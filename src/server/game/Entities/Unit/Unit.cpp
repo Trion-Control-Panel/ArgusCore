@@ -6229,6 +6229,14 @@ Powers Unit::CalculateDisplayPowerType() const
                 }
                 else if (IsHunterPet())
                     displayPower = POWER_FOCUS;
+                else if (IsPet())
+                {
+                    // every warlock demon ability costs Energy in 7.3.5 (SpellPower.db2), but the demons' templates have
+                    // unit_class warrior / paladin / mage, which would give them rage or mana and nothing to cast with
+                    if (Unit const* owner = GetOwner())
+                        if (owner->GetClass() == CLASS_WARLOCK)
+                            displayPower = POWER_ENERGY;
+                }
             }
             break;
         }
