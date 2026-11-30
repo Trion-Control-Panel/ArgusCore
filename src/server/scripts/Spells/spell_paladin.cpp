@@ -2852,7 +2852,7 @@ class spell_pal_last_defender : public AuraScript
 
     void CountEnemies()
     {
-        Unit* target = GetTarget();
+        Unit* target = GetUnitOwner();
         if (!target->IsInWorld())
             return;
 
@@ -2991,7 +2991,7 @@ class spell_pal_devotion_aura : public AuraScript
 
     void UpdateAllies()
     {
-        Unit* paladin = GetTarget();
+        Unit* paladin = GetUnitOwner();
         if (!paladin->IsInWorld())
             return;
 
@@ -3046,7 +3046,7 @@ class spell_pal_devotion_aura_buff : public AuraScript
         if (paladin && paladin->IsAlive() && paladin->HasAura(SPELL_PALADIN_DEVOTION_AURA))
         {
             float radius = float(sSpellMgr->AssertSpellInfo(SPELL_PALADIN_DEVOTION_AURA, DIFFICULTY_NONE)->GetEffect(EFFECT_1).CalcValue(paladin));
-            if (paladin == GetTarget() || (GetTarget()->IsWithinDist(paladin, radius, false) && GetTarget()->IsInRaidWith(paladin)))
+            if (paladin == GetUnitOwner() || (GetUnitOwner()->IsWithinDist(paladin, radius, false) && GetUnitOwner()->IsInRaidWith(paladin)))
                 return;
         }
 
@@ -3073,7 +3073,7 @@ class spell_pal_aegis_of_light : public AuraScript
 
     void ProtectAllies()
     {
-        Unit* paladin = GetTarget();
+        Unit* paladin = GetUnitOwner();
         if (!paladin->IsInWorld())
             return;
 

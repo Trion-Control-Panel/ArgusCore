@@ -5533,7 +5533,7 @@ class spell_gen_touch_of_elune : public AuraScript
 
     void HandleHeartbeat() const
     {
-        Unit* target = GetTarget();
+        Unit* target = GetUnitOwner();
         uint32 spellId = GetBonusSpellId();
         if (!target->IsAlive() || target->HasAura(spellId))
             return;

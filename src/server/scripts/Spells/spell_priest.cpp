@@ -1693,7 +1693,7 @@ class spell_pri_mania : public AuraScript
 
     void HandleHeartbeat() const
     {
-        UpdateSpeed(GetTarget());
+        UpdateSpeed(GetUnitOwner());
     }
 
     void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/) const
