@@ -6233,7 +6233,9 @@ Powers Unit::CalculateDisplayPowerType() const
                 {
                     // every warlock demon ability costs Energy in 7.3.5 (SpellPower.db2), but the demons' templates have
                     // unit_class warrior / paladin / mage, which would give them rage or mana and nothing to cast with
-                    if (Unit const* owner = GetOwner())
+                    // the owner pointer the pet was created with: this runs from InitStatsForLevel, before
+                    // SetMinion has stored the owner guid that WorldObject::GetOwner resolves
+                    if (Unit const* owner = static_cast<Minion const*>(this)->GetOwner())
                         if (owner->GetClass() == CLASS_WARLOCK)
                             displayPower = POWER_ENERGY;
                 }
