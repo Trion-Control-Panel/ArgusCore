@@ -198,7 +198,8 @@ public:
 
     void CloseSocket()
     {
-        if ((_openState.fetch_or(OpenState_Closed) & OpenState_Closed) == 0)
+        // fetch_or returns the previous state: leave only when the socket was already closed
+        if ((_openState.fetch_or(OpenState_Closed) & OpenState_Closed) != 0)
             return;
 
         boost::system::error_code shutdownError;
