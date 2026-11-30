@@ -314,9 +314,14 @@ enum Northshire
     EVENT_NORTHSHIRE_WORG_GROWL      = 2,
     EVENT_NORTHSHIRE_INFANTRY_CLEAVE = 3,
 
+    POINT_NORTHSHIRE_WORG_CONTACT    = 1,
+
     SPELL_WORG_GROWL            = 2649,  // cosmetic snarl on victim
     SPELL_INFANTRY_CLEAVE       = 16044, // melee cleave used by Kalimdor warrior-type humanoids
 };
+
+// how far in front of its infantry a paired worg stands
+static constexpr float NORTHSHIRE_WORG_CONTACT_DIST = 2.5f;
 
 // 49869 - Stormwind Infantry
 struct npc_stormwind_infantry_northshire : public ScriptedAI
@@ -455,6 +460,17 @@ struct npc_blackrock_battle_worg : public ScriptedAI
                     AttackStart(target);
                     if (target->IsAIEnabled())
                         target->AI()->AttackStart(me);
+
+                    // Neither side chases, and the worg has wandered since it spawned (spawn MovementType 1): without
+                    // this the swings fail the melee range and facing checks and the pair just stands there.
+                    // The infantry spawns face the spot their worg belongs to.
+                    Position contact = target->GetPosition();
+                    contact.m_positionX += NORTHSHIRE_WORG_CONTACT_DIST * std::cos(target->GetOrientation());
+                    contact.m_positionY += NORTHSHIRE_WORG_CONTACT_DIST * std::sin(target->GetOrientation());
+                    if (me->GetExactDist2d(&contact) > 0.5f)
+                        me->GetMotionMaster()->MovePoint(POINT_NORTHSHIRE_WORG_CONTACT, contact, false);
+                    else
+                        FaceEachOther();
                     break;
                 }
                 case EVENT_NORTHSHIRE_WORG_GROWL:
@@ -488,7 +504,26 @@ struct npc_blackrock_battle_worg : public ScriptedAI
         me->DoMeleeAttackIfReady();
     }
 
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type == POINT_MOTION_TYPE && pointId == POINT_NORTHSHIRE_WORG_CONTACT && _isAttackingInfantry)
+            FaceEachOther();
+    }
+
 private:
+    void FaceEachOther()
+    {
+        Creature* infantry = ObjectAccessor::GetCreature(*me, _infantryGUID);
+        if (!infantry)
+            return;
+
+        ElwynnDoWithPair(me, infantry, [](WorldObject* worg, WorldObject* soldier)
+        {
+            worg->ToCreature()->SetFacingToObject(soldier);
+            soldier->ToCreature()->SetFacingToObject(worg);
+        });
+    }
+
     EventMap _events;
     ObjectGuid _infantryGUID;
     bool _isAttackingInfantry;
