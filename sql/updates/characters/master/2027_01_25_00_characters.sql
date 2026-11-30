@@ -9,6 +9,6 @@ CREATE TABLE IF NOT EXISTS `guild_member_profession` (
   `skillId` smallint unsigned NOT NULL DEFAULT '0' COMMENT 'SkillLine.db2 id',
   `skillRank` smallint unsigned NOT NULL DEFAULT '0' COMMENT 'skill value at the last update',
   `skillStep` smallint unsigned NOT NULL DEFAULT '0',
-  `recipes` binary(300) NOT NULL COMMENT 'known recipes, one bit per SkillLineAbility.db2 UniqueBit',
+  `recipes` varbinary(300) NOT NULL COMMENT 'known recipes, one bit per SkillLineAbility.db2 UniqueBit',
   PRIMARY KEY (`guid`,`slot`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Guild member professions and known recipes';
