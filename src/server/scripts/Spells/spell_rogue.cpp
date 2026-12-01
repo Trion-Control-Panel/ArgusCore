@@ -81,8 +81,6 @@ enum RogueSpells
     SPELL_ROGUE_NIGHTBLADE_SLOW                     = 206760, // "Night Terrors", the snare Nightblade's own tooltip refers to
     SPELL_ROGUE_NIGHTSTALKER                        = 14062,
     SPELL_ROGUE_NIGHTSTALKER_BUFF                   = 130493,
-    SPELL_ROGUE_NUMBING_POISON                      = 5761,
-    SPELL_ROGUE_NUMBING_POISON_DEBUFF               = 5760,
     SPELL_ROGUE_PREMEDITATION_PASSIVE               = 196979, // real id "Premeditation" Passive (343160 is a later-expansion remake id)
     SPELL_ROGUE_PREMEDITATION_AURA                  = 235777, // real id, tooltip-linked to 196979 (343173 is a later-expansion remake id)
     SPELL_ROGUE_RELENTLESS_STRIKES                  = 58423,
@@ -211,12 +209,13 @@ enum RogueSpells
     SPELL_ROGUE_VEIL_OF_MIDNIGHT_BUFF               = 199027,
 };
 
-static constexpr std::array<std::pair<uint32 /*poisonAura*/, uint32 /*triggeredPoisonSpell*/>, 4> PoisonAuraToDebuff
+// Numbing Poison (5761 -> 5760) is not listed: neither spell exists in 7.3.5 client data, and validating them
+// made spell_rog_poisoned_knife fail Validate() so the script was never attached.
+static constexpr std::array<std::pair<uint32 /*poisonAura*/, uint32 /*triggeredPoisonSpell*/>, 3> PoisonAuraToDebuff
 {{
     { SPELL_ROGUE_WOUND_POISON,      SPELL_ROGUE_WOUND_POISON_DEBUFF      },
     { SPELL_ROGUE_DEADLY_POISON,     SPELL_ROGUE_DEADLY_POISON_DEBUFF     },
-    { SPELL_ROGUE_CRIPPLING_POISON,  SPELL_ROGUE_CRIPPLING_POISON_DEBUFF  },
-    { SPELL_ROGUE_NUMBING_POISON,    SPELL_ROGUE_NUMBING_POISON_DEBUFF    }
+    { SPELL_ROGUE_CRIPPLING_POISON,  SPELL_ROGUE_CRIPPLING_POISON_DEBUFF  }
 }};
 
 /* Returns true if the spell is a finishing move.
@@ -1127,9 +1126,7 @@ class spell_rog_poisoned_knife : public SpellScript
             SPELL_ROGUE_DEADLY_POISON,
             SPELL_ROGUE_DEADLY_POISON_DEBUFF,
             SPELL_ROGUE_CRIPPLING_POISON,
-            SPELL_ROGUE_CRIPPLING_POISON_DEBUFF,
-            SPELL_ROGUE_NUMBING_POISON,
-            SPELL_ROGUE_NUMBING_POISON_DEBUFF
+            SPELL_ROGUE_CRIPPLING_POISON_DEBUFF
         });
     }
 
