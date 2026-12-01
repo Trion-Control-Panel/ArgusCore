@@ -5224,12 +5224,27 @@ class spell_gen_major_healing_cooldown_modifier : public SpellScript
     }
 };
 
+enum RandomAggroTauntSpells
+{
+    SPELL_LOCKMAW_SCENT_OF_BLOOD = 81690
+};
+
 // 50230 - Random Aggro (Taunt)
+// 81690 - Scent of Blood
+// In 7.3.5.26972 only 50230 still has the SPELL_EFFECT_SCRIPT_EFFECT whose base points are the taunt spell
+// (50231). 81690 became a plain periodic damage aura on TARGET_UNIT_SRC_AREA_ENEMY: its base points are the
+// damage (301), not a spell id, so for it only the random single target selection applies.
 class spell_gen_random_aggro_taunt : public SpellScript
 {
     bool Validate(SpellInfo const* spellInfo) override
     {
-        return ValidateSpellEffect({ { spellInfo->Id, EFFECT_0 } }) && ValidateSpellInfo({ static_cast<uint32>(spellInfo->GetEffect(EFFECT_0).BasePoints) });
+        if (!ValidateSpellEffect({ { spellInfo->Id, EFFECT_0 } }))
+            return false;
+
+        if (spellInfo->Id == SPELL_LOCKMAW_SCENT_OF_BLOOD)
+            return true;
+
+        return ValidateSpellInfo({ static_cast<uint32>(spellInfo->GetEffect(EFFECT_0).BasePoints) });
     }
 
     void SelectRandomTarget(std::list<WorldObject*>& targets)
@@ -5248,7 +5263,8 @@ class spell_gen_random_aggro_taunt : public SpellScript
     void Register() override
     {
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_gen_random_aggro_taunt::SelectRandomTarget, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
-        OnEffectHitTarget += SpellEffectFn(spell_gen_random_aggro_taunt::HandleTauntEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+        if (m_scriptSpellId != SPELL_LOCKMAW_SCENT_OF_BLOOD)
+            OnEffectHitTarget += SpellEffectFn(spell_gen_random_aggro_taunt::HandleTauntEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
     }
 };
 
