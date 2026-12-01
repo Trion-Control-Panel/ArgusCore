@@ -47,6 +47,7 @@ class FollowMovementGenerator : public MovementGenerator, public AbstractFollowe
 
     private:
         static constexpr uint32 CHECK_INTERVAL = 100;
+        static constexpr uint32 RELAUNCH_INTERVAL = 200; // shortest time (ms) between two path launches while moving
 
         void UpdatePetSpeed(Unit* owner);
 
@@ -55,6 +56,7 @@ class FollowMovementGenerator : public MovementGenerator, public AbstractFollowe
         bool _ignoreTargetWalk;
 
         TimeTracker _checkTimer;
+        TimeTracker _relaunchTimer;
         Optional<TimeTracker> _duration;
         std::unique_ptr<PathGenerator> _path;
         Optional<Position> _lastTargetPosition;

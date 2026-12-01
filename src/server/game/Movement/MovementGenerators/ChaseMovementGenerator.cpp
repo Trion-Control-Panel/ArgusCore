@@ -165,9 +165,14 @@ bool ChaseMovementGenerator::Update(Unit* owner, uint32 diff)
         DoMovementInform(owner, target);
     }
 
-    // if the target moved, we have to consider whether to adjust
-    if (!_lastTargetPosition || target->GetPosition() != _lastTargetPosition.value() || mutualChase != _mutualChase)
+    // if the target moved, we have to consider whether to adjust.
+    // While already moving, re-aim at most every RELAUNCH_INTERVAL: the target's position changes on every map tick
+    // while it moves, and each re-aim is a full path calculation plus a new SMSG_ON_MONSTER_MOVE.
+    _relaunchTimer.Update(diff);
+    if ((!_lastTargetPosition || target->GetPosition() != _lastTargetPosition.value() || mutualChase != _mutualChase)
+        && (!owner->HasUnitState(UNIT_STATE_CHASE_MOVE) || _relaunchTimer.Passed()))
     {
+        _relaunchTimer.Reset(RELAUNCH_INTERVAL);
         _lastTargetPosition = target->GetPosition();
         _mutualChase = mutualChase;
         if (owner->HasUnitState(UNIT_STATE_CHASE_MOVE) || !PositionOkay(owner, target, minRange, maxRange, angle))

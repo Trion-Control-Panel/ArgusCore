@@ -45,6 +45,7 @@ class ChaseMovementGenerator : public MovementGenerator, public AbstractFollower
 
     private:
         static constexpr uint32 RANGE_CHECK_INTERVAL = 100; // time (ms) until we attempt to recalculate
+        static constexpr uint32 RELAUNCH_INTERVAL    = 200; // shortest time (ms) between two path launches while moving
         static constexpr float  JUMP_SPEED_Z          = 8.5f;  // vertical launch speed for obstacle jumps (~1.9y peak)
 
         Optional<ChaseRange> const _range;
@@ -54,6 +55,7 @@ class ChaseMovementGenerator : public MovementGenerator, public AbstractFollower
         Optional<Position> _lastTargetPosition;
         Optional<Position> _pendingJumpDest; // set while approaching a jumpable obstacle
         TimeTracker _rangeCheckTimer;
+        TimeTracker _relaunchTimer;
         bool _movingTowards = true;
         bool _mutualChase = true;
 };

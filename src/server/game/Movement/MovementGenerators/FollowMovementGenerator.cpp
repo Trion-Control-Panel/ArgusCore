@@ -132,8 +132,14 @@ bool FollowMovementGenerator::Update(Unit* owner, uint32 diff)
         DoMovementInform(owner, target);
     }
 
-    if (!_lastTargetPosition || _lastTargetPosition->GetExactDistSq(target->GetPosition()) > 0.0f)
+    // While already moving, re-aim at most every RELAUNCH_INTERVAL: the target's position changes on every map tick
+    // while it moves (and a pet's catch-up speed change resets _lastTargetPosition), and each re-aim is a full path
+    // calculation plus a new SMSG_ON_MONSTER_MOVE.
+    _relaunchTimer.Update(diff);
+    if ((!_lastTargetPosition || _lastTargetPosition->GetExactDistSq(target->GetPosition()) > 0.0f)
+        && (!owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE) || _relaunchTimer.Passed()))
     {
+        _relaunchTimer.Reset(RELAUNCH_INTERVAL);
         _lastTargetPosition = target->GetPosition();
         if (owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE) || !PositionOkay(owner, target, range + FOLLOW_RANGE_TOLERANCE))
         {
