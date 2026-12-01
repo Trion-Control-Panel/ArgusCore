@@ -28877,6 +28877,10 @@ Pet* Player::SummonPet(uint32 entry, Optional<PetSaveMode> slot, float x, float 
 
     SetMinion(pet, true);
 
+    // a new pet starts on Defensive (its CharmInfo put it on Passive); a stance the player picks later is saved
+    // with the pet and restored by Pet::LoadPetFromDB
+    pet->SetReactState(REACT_DEFENSIVE);
+
     // this enables pet details window (Shift+P)
     pet->GetCharmInfo()->SetPetNumber(pet_number, true);
     pet->SetClass(CLASS_MAGE);

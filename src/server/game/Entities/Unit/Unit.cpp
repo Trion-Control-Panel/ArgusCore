@@ -11900,6 +11900,8 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
     PhasingHandler::InheritPhaseShift(pet, this);
 
     pet->GetCharmInfo()->SetPetNumber(sObjectMgr->GeneratePetNumber(), true);
+    // a newly tamed pet starts on Defensive (its CharmInfo put it on Passive)
+    pet->SetReactState(REACT_DEFENSIVE);
     // this enables pet details window (Shift+P)
     pet->InitPetCreateSpells();
     //pet->InitLevelupSpellsForLevel();
