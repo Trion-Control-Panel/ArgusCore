@@ -1,0 +1,13 @@
+-- Eight spell_proc rows from the base dump that can never trigger: the row has no ProcFlags and the spell has no proc
+-- data in 7.3.5 client data to fall back to, so SpellMgr::LoadSpellProcs reported each of them at every startup.
+-- They were written for later versions of these spells; what the 7.3.5 versions do is handled elsewhere or needs no proc.
+-- Removal approved by the user (2026-12-01).
+--   64129  Body and Soul        (applied by the Power Word: Shield / Leap of Faith scripts)
+--   157299 Storm Elemental      (summon spell; the row was for a later Wind Gust proc)
+--   157319 Storm Elemental      (same)
+--   190493 Fulmination          (two dummy auras, no script uses a proc)
+--   193063 Masochism            (handled in the Shadow Mend script)
+--   194878 Icy Talons           (scripted from Frost Strike)
+--   202296 Endless Rage         (passive, no proc)
+--   227327 Gluttony             (handled in the Demon Hunter script)
+DELETE FROM `spell_proc` WHERE `SpellId` IN (64129, 157299, 157319, 190493, 193063, 194878, 202296, 227327) AND `ProcFlags` = 0;
