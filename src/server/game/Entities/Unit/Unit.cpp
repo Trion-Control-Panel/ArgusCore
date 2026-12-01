@@ -6229,10 +6229,11 @@ Powers Unit::CalculateDisplayPowerType() const
                 }
                 else if (IsHunterPet())
                     displayPower = POWER_FOCUS;
-                else if (IsPet())
+                else if (IsGuardian() && GetCreatureType() == CREATURE_TYPE_DEMON)
                 {
                     // every warlock demon ability costs Energy in 7.3.5 (SpellPower.db2), but the demons' templates have
-                    // unit_class warrior / paladin / mage, which would give them rage or mana and nothing to cast with
+                    // unit_class warrior / paladin / mage, which would give them rage or mana and nothing to cast with.
+                    // Guardians too: the Doomguard's Doom Bolt (85692) costs 35 Energy
                     // the owner pointer the pet was created with: this runs from InitStatsForLevel, before
                     // SetMinion has stored the owner guid that WorldObject::GetOwner resolves
                     if (Unit const* owner = static_cast<Minion const*>(this)->GetOwner())
