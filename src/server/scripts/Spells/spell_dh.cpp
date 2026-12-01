@@ -1421,8 +1421,11 @@ class spell_dh_fel_rush_dash : public SpellScript
         // self-only spell since the caster is its own sole target). OnEffectHit hooks
         // SPELL_EFFECT_HANDLE_HIT, a mode EffectTriggerSpell never even checks - dead code, not
         // actually preventing anything. Need both LAUNCH and LAUNCH_TARGET covered.
-        OnEffectLaunch += SpellEffectFn(spell_dh_fel_rush_dash::PreventTrigger, EFFECT_6, SPELL_EFFECT_TRIGGER_SPELL);
-        OnEffectLaunchTarget += SpellEffectFn(spell_dh_fel_rush_dash::PreventTrigger, EFFECT_6, SPELL_EFFECT_TRIGGER_SPELL);
+        if (m_scriptSpellId == SPELL_DH_FEL_RUSH_WATER_AIR)
+        {
+            OnEffectLaunch += SpellEffectFn(spell_dh_fel_rush_dash::PreventTrigger, EFFECT_6, SPELL_EFFECT_TRIGGER_SPELL);
+            OnEffectLaunchTarget += SpellEffectFn(spell_dh_fel_rush_dash::PreventTrigger, EFFECT_6, SPELL_EFFECT_TRIGGER_SPELL);
+        }
     }
 };
 
@@ -1456,7 +1459,9 @@ class spell_dh_fel_rush_dash_AuraScript : public AuraScript
         // EFFECT_9 (SPELL_AURA_MOD_MINIMUM_SPEED_RATE) only exists on 197923 (air/water) - this
         // never fires for 197922 (ground), which never disabled gravity in the first place.
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dh_fel_rush_dash_AuraScript::CalcSpeed, EFFECT_3, SPELL_AURA_MOD_MINIMUM_SPEED);
-        AfterEffectRemove += AuraEffectRemoveFn(spell_dh_fel_rush_dash_AuraScript::AfterRemove, EFFECT_9, SPELL_AURA_MOD_MINIMUM_SPEED_RATE, AURA_EFFECT_HANDLE_SEND_FOR_CLIENT_MASK);
+        if (m_scriptSpellId == SPELL_DH_FEL_RUSH_WATER_AIR)
+            AfterEffectRemove += AuraEffectRemoveFn(spell_dh_fel_rush_dash_AuraScript::AfterRemove, EFFECT_9, SPELL_AURA_MOD_MINIMUM_SPEED_RATE,
+                AURA_EFFECT_HANDLE_SEND_FOR_CLIENT_MASK);
     }
 };
 
