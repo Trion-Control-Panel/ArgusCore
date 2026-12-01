@@ -552,6 +552,11 @@ void WorldSession::HandleBattlemasterJoinArena(WorldPackets::Battleground::Battl
 
     ObjectGuid errorGuid;
     GroupJoinBattlegroundResult err = grp->CanJoinBattlegroundQueue(bgTemplate, bgQueueTypeId, arenatype, arenatype, true, packet.TeamSizeIndex, errorGuid);
+
+    // checked before the group is queued: failing after AddGroup would leave a queued group with no member registered
+    if (!err && !_player->CanJoinToBattleground(bgTemplate))
+        err = ERR_BATTLEGROUND_JOIN_FAILED;
+
     if (!err)
     {
         TC_LOG_DEBUG("bg.battleground", "Battleground: leader {} queued with matchmaker rating {} for type {}", _player->GetName(), matchmakerRating, arenatype);
@@ -569,14 +574,6 @@ void WorldSession::HandleBattlemasterJoinArena(WorldPackets::Battleground::Battl
             BattlegroundMgr::BuildBattlegroundStatusFailed(&battlefieldStatus, bgQueueTypeId, _player, 0, err, &errorGuid);
             member->SendDirectMessage(battlefieldStatus.Write());
             continue;
-        }
-
-        if (!_player->CanJoinToBattleground(bgTemplate))
-        {
-            WorldPackets::Battleground::BattlefieldStatusFailed battlefieldStatus;
-            BattlegroundMgr::BuildBattlegroundStatusFailed(&battlefieldStatus, bgQueueTypeId, _player, 0, ERR_BATTLEGROUND_JOIN_FAILED, &errorGuid);
-            member->SendDirectMessage(battlefieldStatus.Write());
-            return;
         }
 
         // add to queue
