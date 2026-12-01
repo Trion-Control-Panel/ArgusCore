@@ -3107,7 +3107,10 @@ class spell_dru_soul_of_the_forest_restoration_bonus : public SpellScript
     void Register() override
     {
         OnCast += SpellCastFn(spell_dru_soul_of_the_forest_restoration_bonus::HandleOnCast);
-        CalcHealing += SpellCalcHealingFn(spell_dru_soul_of_the_forest_restoration_bonus::CalculateHealing);
+        // only Regrowth has a direct heal (SPELL_EFFECT_HEAL); Rejuvenation, Germination and Wild Growth are pure
+        // heal over time effects whose bonus is applied on every tick by spell_dru_soul_of_the_forest_restoration_bonus_aura
+        if (m_scriptSpellId == SPELL_DRUID_REGROWTH)
+            CalcHealing += SpellCalcHealingFn(spell_dru_soul_of_the_forest_restoration_bonus::CalculateHealing);
         AfterHit += SpellHitFn(spell_dru_soul_of_the_forest_restoration_bonus::HandleAfterHit);
     }
 
