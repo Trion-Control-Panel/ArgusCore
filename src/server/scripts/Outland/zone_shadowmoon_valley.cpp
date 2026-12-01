@@ -1583,7 +1583,8 @@ enum DissensionAmongstTheRanks
 {
     SPELL_ILLIDARI_DISGUISE_MALE          = 38225,
     SPELL_ILLIDARI_DISGUISE_FEMALE        = 38227,
-    SPELL_KILL_CREDIT_CRAZED_COLOSSUS     = 38228
+    SPELL_KILL_CREDIT_CRAZED_COLOSSUS     = 38228,
+    SPELL_ILLIDARI_AGENT_ILLUSION         = 38224
 };
 
 // 38224 - Illidari Agent Illusion
@@ -1616,13 +1617,17 @@ class spell_shadowmoon_illidari_agent_illusion : public AuraScript
 };
 
 // 38223 - Quest Credit: Crazed Colossus
+// The credit is only given to a player wearing the Illidari disguise. Older data carried the disguise spell id in
+// EFFECT_0's base points; in 7.3.5 that value is 132372, which is not a spell, so the script failed Validate() and was
+// never attached. 38224 is the disguise this file scripts above; using it here is an inference (approved by the user),
+// not a value read from client data.
 class spell_shadowmoon_quest_credit_crazed_colossus : public SpellScript
 {
-    bool Validate(SpellInfo const* spellInfo) override
+    bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo(
         {
-            uint32(spellInfo->GetEffect(EFFECT_0).CalcValue()),
+            SPELL_ILLIDARI_AGENT_ILLUSION,
             SPELL_KILL_CREDIT_CRAZED_COLOSSUS
         });
     }
@@ -1630,7 +1635,7 @@ class spell_shadowmoon_quest_credit_crazed_colossus : public SpellScript
     void HandleScript(SpellEffIndex /*effIndex*/)
     {
         Unit* target = GetHitUnit();
-        if (target->HasAura(uint32(GetEffectValue())))
+        if (target->HasAura(SPELL_ILLIDARI_AGENT_ILLUSION))
             target->CastSpell(target, SPELL_KILL_CREDIT_CRAZED_COLOSSUS);
     }
 
