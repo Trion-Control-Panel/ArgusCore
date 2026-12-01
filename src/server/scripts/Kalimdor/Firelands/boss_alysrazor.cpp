@@ -2214,7 +2214,8 @@ class spell_alysrazor_harsh_winds : public SpellScript
 
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_alysrazor_harsh_winds::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        // 100640 EFFECT_0 targets TARGET_SRC_CASTER / TARGET_UNIT_SRC_AREA_ENTRY (SpellEffect.db2, 7.3.5.26972)
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_alysrazor_harsh_winds::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
     }
 
 private:
@@ -2329,7 +2330,8 @@ class spell_alysrazor_firestorm : public SpellScript
 
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_alysrazor_firestorm::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        // 100745 EFFECT_0 targets TARGET_SRC_CASTER / TARGET_UNIT_SRC_AREA_ENTRY (SpellEffect.db2, 7.3.5.26972)
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_alysrazor_firestorm::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
     }
 
 private:
