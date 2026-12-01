@@ -316,6 +316,8 @@ enum Northshire
 
     POINT_NORTHSHIRE_WORG_CONTACT    = 1,
 
+    SAY_INFANTRY_NEED_HEAL           = 0,     // "I could use a heal, brother!" and three more
+
     SPELL_WORG_GROWL            = 2649,  // cosmetic snarl on victim
     SPELL_INFANTRY_CLEAVE       = 16044, // melee cleave used by Kalimdor warrior-type humanoids
 };
@@ -588,6 +590,15 @@ struct npc_brother_paxton : public ScriptedAI
 
             if (!_talkCooldown && roll_chance_i(30))
             {
+                // the infantry asks first; its lines were bound to per-spawn SmartAI rows that never load because
+                // the template uses a C++ script
+                if (Creature* infantry = target->ToCreature())
+                    ElwynnDoWithPair(me, infantry, [](WorldObject* /*paxton*/, WorldObject* soldier)
+                    {
+                        if (soldier->ToCreature()->IsAIEnabled())
+                            soldier->ToCreature()->AI()->Talk(SAY_INFANTRY_NEED_HEAL);
+                    });
+
                 Talk(SAY_PAXTON_HEAL, target);
                 _talkCooldown = 15 * IN_MILLISECONDS;
             }
