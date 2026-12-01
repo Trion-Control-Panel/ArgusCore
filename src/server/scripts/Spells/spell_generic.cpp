@@ -994,16 +994,29 @@ class spell_gen_clone_weapon_aura : public AuraScript
         }
     }
 
-    // This scriptname is shared across 6 differently-shaped "copy weapon" spells: most (Offhand/
-    // Offhand 2/Ranged) real EFFECT_0 is SPELL_AURA_PERIODIC_DUMMY, but Weapon/Weapon 2/Weapon 3
-    // (41054/63418/69893) are SPELL_AURA_MOD_DISARM instead - registering both means whichever
-    // type a given bound spell actually has still fires, without breaking the others.
+    // This scriptname is shared across 6 differently-shaped "copy weapon" spells. Per SpellEffect.db2
+    // (7.3.5.26972) EFFECT_0 is SPELL_AURA_MOD_DISARM for 41054 and 69893 and SPELL_AURA_PERIODIC_DUMMY
+    // for 45205, 57594, 63418 and 69896. The hooks are registered per spell id, because registering
+    // both aura types for every binding logs a "did not match dbc effect data" error for the half
+    // that cannot match.
     void Register() override
     {
-        OnEffectApply += AuraEffectApplyFn(spell_gen_clone_weapon_aura::OnApply, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
-        OnEffectRemove += AuraEffectRemoveFn(spell_gen_clone_weapon_aura::OnRemove, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
-        OnEffectApply += AuraEffectApplyFn(spell_gen_clone_weapon_aura::OnApply, EFFECT_0, SPELL_AURA_MOD_DISARM, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
-        OnEffectRemove += AuraEffectRemoveFn(spell_gen_clone_weapon_aura::OnRemove, EFFECT_0, SPELL_AURA_MOD_DISARM, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        switch (m_scriptSpellId)
+        {
+            case SPELL_COPY_WEAPON_AURA:
+            case SPELL_COPY_WEAPON_3_AURA:
+                OnEffectApply += AuraEffectApplyFn(spell_gen_clone_weapon_aura::OnApply,
+                    EFFECT_0, SPELL_AURA_MOD_DISARM, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+                OnEffectRemove += AuraEffectRemoveFn(spell_gen_clone_weapon_aura::OnRemove,
+                    EFFECT_0, SPELL_AURA_MOD_DISARM, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+                break;
+            default:
+                OnEffectApply += AuraEffectApplyFn(spell_gen_clone_weapon_aura::OnApply,
+                    EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+                OnEffectRemove += AuraEffectRemoveFn(spell_gen_clone_weapon_aura::OnRemove, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY,
+                    AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+                break;
+        }
     }
 
     uint32 prevItem = 0;
@@ -1639,6 +1652,11 @@ class spell_gen_feign_death_all_flags : public AuraScript
     }
 };
 
+enum FeignDeathAllFlagsUninteractibleSpells
+{
+    SPELL_PERMANENT_FEIGN_DEATH_UNINTERACTIBLE = 141502
+};
+
 class spell_gen_feign_death_all_flags_uninteractible : public AuraScript
 {
     void HandleEffectApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
@@ -1669,13 +1687,24 @@ class spell_gen_feign_death_all_flags_uninteractible : public AuraScript
 
     // Bound to 6 spells (spell_script_names); 5 of them (80636, 146587, 151020, 153277, 155184)
     // have a plain SPELL_AURA_DUMMY at EFFECT_0, but 141502 uniquely has SPELL_AURA_FEIGN_DEATH
-    // there instead (confirmed via SpellEffect.db2) - register both so every bound spell fires.
+    // there instead (confirmed via SpellEffect.db2). The hooks are registered per spell id, because
+    // registering both aura types for every binding logs a "did not match dbc effect data" error
+    // for the one that cannot match.
     void Register() override
     {
-        OnEffectApply += AuraEffectApplyFn(spell_gen_feign_death_all_flags_uninteractible::HandleEffectApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-        OnEffectRemove += AuraEffectRemoveFn(spell_gen_feign_death_all_flags_uninteractible::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-        OnEffectApply += AuraEffectApplyFn(spell_gen_feign_death_all_flags_uninteractible::HandleEffectApply, EFFECT_0, SPELL_AURA_FEIGN_DEATH, AURA_EFFECT_HANDLE_REAL);
-        OnEffectRemove += AuraEffectRemoveFn(spell_gen_feign_death_all_flags_uninteractible::OnRemove, EFFECT_0, SPELL_AURA_FEIGN_DEATH, AURA_EFFECT_HANDLE_REAL);
+        if (m_scriptSpellId == SPELL_PERMANENT_FEIGN_DEATH_UNINTERACTIBLE)
+        {
+            OnEffectApply += AuraEffectApplyFn(spell_gen_feign_death_all_flags_uninteractible::HandleEffectApply,
+                EFFECT_0, SPELL_AURA_FEIGN_DEATH, AURA_EFFECT_HANDLE_REAL);
+            OnEffectRemove += AuraEffectRemoveFn(spell_gen_feign_death_all_flags_uninteractible::OnRemove,
+                EFFECT_0, SPELL_AURA_FEIGN_DEATH, AURA_EFFECT_HANDLE_REAL);
+        }
+        else
+        {
+            OnEffectApply += AuraEffectApplyFn(spell_gen_feign_death_all_flags_uninteractible::HandleEffectApply,
+                EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+            OnEffectRemove += AuraEffectRemoveFn(spell_gen_feign_death_all_flags_uninteractible::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        }
     }
 };
 
