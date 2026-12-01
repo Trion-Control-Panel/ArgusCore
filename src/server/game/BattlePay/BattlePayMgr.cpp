@@ -32,9 +32,61 @@
 #include "RaceMask.h"
 #include "World.h"
 #include "WorldSession.h"
+#include <memory>
+#include <mutex>
+#include <set>
+#include <utility>
 
 namespace
 {
+    // Character Boost credits (battlepay_pending_boost rows) that are being redeemed or were redeemed
+    // since startup, keyed by { BattlenetAccountId, row Id }. The redemption is an asynchronous SELECT
+    // followed by an asynchronous UPDATE, so without this a second ASSIGN_TO_TARGET for the same credit
+    // passes the "RedeemedAt IS NULL" check before the first one has marked the row and boosts a second
+    // character. Shared ownership: a claim can outlive the manager (it is released from a query callback
+    // that a session destroys at shutdown).
+    struct BoostRedemptionRegistry
+    {
+        std::mutex Lock;
+        std::set<std::pair<uint32, uint64>> Claimed;
+    };
+
+    std::shared_ptr<BoostRedemptionRegistry> const& GetBoostRedemptionRegistry()
+    {
+        static std::shared_ptr<BoostRedemptionRegistry> const registry = std::make_shared<BoostRedemptionRegistry>();
+        return registry;
+    }
+
+    // Owned by the query callback. Releases the claim when the callback is destroyed (lookup found no
+    // redeemable credit, or the session went away before the result arrived) unless Keep() was called
+    // because the credit was spent - a spent credit stays claimed until restart, so a late duplicate can
+    // not race the still queued redeem UPDATE either.
+    class BoostRedemptionClaim
+    {
+    public:
+        BoostRedemptionClaim(std::shared_ptr<BoostRedemptionRegistry> registry, std::pair<uint32, uint64> key)
+            : _registry(std::move(registry)), _key(key), _keep(false) { }
+
+        ~BoostRedemptionClaim()
+        {
+            if (_keep)
+                return;
+
+            std::lock_guard<std::mutex> lock(_registry->Lock);
+            _registry->Claimed.erase(_key);
+        }
+
+        BoostRedemptionClaim(BoostRedemptionClaim const&) = delete;
+        BoostRedemptionClaim& operator=(BoostRedemptionClaim const&) = delete;
+
+        void Keep() { _keep = true; }
+
+    private:
+        std::shared_ptr<BoostRedemptionRegistry> _registry;
+        std::pair<uint32, uint64> _key;
+        bool _keep;
+    };
+
     // ArgusCore's Trinity::Containers has no MapGetValuePtr helper (unlike some reference cores) -
     // this is the same plain std::map::find idiom already used throughout LFGListMgr.cpp.
     template <typename MapType>
@@ -870,14 +922,30 @@ void BattlePayMgr::AssignDistributionToCharacter(WorldSession* session, WorldPac
     ObjectGuid targetCharacter = packet.TargetCharacter;
     uint64 distributionId = packet.DistributionID;
 
+    // One redemption per credit: refuse a second request while the first is in flight or already spent it.
+    std::shared_ptr<BoostRedemptionClaim> claim;
+    {
+        std::shared_ptr<BoostRedemptionRegistry> const& registry = GetBoostRedemptionRegistry();
+        std::pair<uint32, uint64> key(battlenetAccountId, distributionId);
+
+        std::lock_guard<std::mutex> lock(registry->Lock);
+        if (!registry->Claimed.insert(key).second)
+            return;
+
+        claim = std::make_shared<BoostRedemptionClaim>(registry, key);
+    }
+
     LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_SEL_BATTLEPAY_PENDING_BOOST_BY_DISTRIBUTION);
     stmt->setUInt64(0, distributionId);
     stmt->setUInt32(1, battlenetAccountId);
     session->GetQueryProcessor().AddCallback(LoginDatabase.AsyncQuery(stmt).WithPreparedCallback(
-        [this, session, localeIndex, targetCharacter, distributionId](PreparedQueryResult result)
+        [this, session, localeIndex, targetCharacter, distributionId, claim](PreparedQueryResult result)
         {
             if (!result)
                 return; // unknown/already-redeemed distribution - no session-bound fallback to report against, just ignore
+
+            // the credit is spent from here on, the claim is never released
+            claim->Keep();
 
             Field* fields = result->Fetch();
             uint8 targetLevel = fields[0].GetUInt8();
