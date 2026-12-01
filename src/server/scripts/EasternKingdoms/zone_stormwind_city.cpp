@@ -265,9 +265,9 @@ enum TheFallenLionData
     SPELL_LISTEN_TO_KING_ANDUIN_CREDIT      = 198244,
 
     CONVERSATION_LEADERS_MOURNING           = 926,
+    CONVERSATION_LEADERS_COUNCIL            = 787,
+    CONVERSATION_GENN_SEND_OFF              = 782,
     // Custom ids: no spell names the retail ones
-    CONVERSATION_LEADERS_COUNCIL            = 1519001,
-    CONVERSATION_GENN_SEND_OFF              = 1519002,
     CONVERSATION_TESS_AND_CROWLEY_RAGE      = 1519003,
     CONVERSATION_TESS_AND_CROWLEY_THE_KEEP  = 1519004,
 
@@ -859,7 +859,7 @@ public:
     }
 };
 
-// 1519001 - Conversation (the council, custom id): listening to its end delivers the letter
+// 787 - Conversation (the council): listening to its end delivers the letter
 class conversation_the_fallen_lion_council : public ConversationAI
 {
 public:
