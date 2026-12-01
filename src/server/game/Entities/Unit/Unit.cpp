@@ -10897,6 +10897,11 @@ void Unit::TriggerOnPowerChangeAuras(Powers power, int32 oldVal, int32 newVal)
                 int32 effectAmount = effect->GetAmount();
                 uint32 triggerSpell = effect->GetSpellEffectInfo().TriggerSpell;
 
+                // client data points some of these at spells that only exist on the server side of retail
+                // (Soul Shards 117198 -> 117197 on every shard threshold): nothing to cast, and no error per power change
+                if (!sSpellMgr->GetSpellInfo(triggerSpell, GetMap()->GetDifficultyID()))
+                    continue;
+
                 float oldValueCheck = oldVal;
                 float newValueCheck = newVal;
 
