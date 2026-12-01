@@ -1,0 +1,51 @@
+-- creature: 72 redundant copies in stacks of identical spawns - Twilight Highlands, Draenor and five Legion dungeons.
+--
+-- Same defect as in Mount Hyjal and the Lost Isles, in the smaller sniffs: Twilight Highlands (map 0, 8.0.1.27326),
+-- Shadowmoon Valley / Lunarfall (1116, 9.2.x), Neltharion's Lair (1458), Darkheart Thicket (1466), Vault of the
+-- Wardens (1493), Violet Hold (1544), Court of Stars (1571) (11.1.x) and one row on map 1481.
+-- One row per point is kept.
+-- map 0: 35, map 1458: 22, map 1466: 6, map 1116: 4, map 1493: 2, map 1544: 1, map 1481: 1, map 1571: 1. Most frequent: 113206 Drogbar x22,
+--   47799 Vermillion Ashmaw x17, 46141 Obsidian Pyrewing x9, 101072 Corrupted Dragon Egg x6, 45388 Dragonmaw Hold x3, 45798 Crushblow Warrior
+--   x3, 52187 ELM General Purpose Bunny Gigantic Hide Body x3, 15730 Pat's Snowcloud Guy x2, 45989 Goblin Bombardier x1, 77518 Shadow Warrior
+--   x1, ... (15 entries in all).
+-- A copy is deleted only when ALL of this is identical to the kept row (the lowest guid of the stack): entry, map,
+-- position (under 0.05 yd on every axis), orientation, spawnDifficulties, PhaseId, PhaseGroup, terrainSwapMap,
+-- phaseUseFlags, StringId, ScriptName, game event, spawn group, pool, modelid, equipment_id, spawn time,
+-- wander distance, MovementType, npcflag, unit_flags 1-3, curHealthPct, and the creature_addon row (or its absence).
+-- Copies referenced by creature_formations, linked_respawn, smart_scripts (by guid), spawn_tracking, conditions,
+-- movement / static-flag overrides, vehicle_accessory or game_event_* per-guid tables were left alone, and so were
+-- copies whose addon row differs from the kept row's. No guid of this file occurs in src/server (checked).
+-- This is a pure de-duplication: nothing is removed from the world, so no "is it Legion content" question arises -
+-- every kept row is the same entry at the same point. Reference cores were not used as evidence.
+-- Dry run on the test database (rolled back): creature_addon 33, game_event_creature 2, spawn_group 9, creature 72.
+
+DELETE FROM `creature_addon` WHERE `guid` IN (
+    378150, 378172, 378210, 378558, 378560, 378564, 378570, 378572, 378574, 378591, 378597, 378598, 378605, 378708, 378716, 378717, 378737, 378739,
+    378757, 378758, 378759, 379169, 382819, 382821, 382823, 382998, 382999, 383004, 383008, 383009, 383021, 383022, 383064, 396640, 396692, 460408,
+    460409, 460411, 460414, 651588, 6000560, 6002293, 6002707, 6002709, 6002710, 6002713, 6002715, 6002716, 6002942, 6002952, 6004318, 6004341,
+    6004380, 6004381, 6004382, 6004383, 6004385, 6004386, 6004387, 6004388, 6004389, 6004390, 6004392, 6004393, 6004463, 6004464, 6004465, 6004467,
+    6004469, 6004507, 6004508, 6004516);
+DELETE FROM `game_event_creature` WHERE `guid` IN (
+    378150, 378172, 378210, 378558, 378560, 378564, 378570, 378572, 378574, 378591, 378597, 378598, 378605, 378708, 378716, 378717, 378737, 378739,
+    378757, 378758, 378759, 379169, 382819, 382821, 382823, 382998, 382999, 383004, 383008, 383009, 383021, 383022, 383064, 396640, 396692, 460408,
+    460409, 460411, 460414, 651588, 6000560, 6002293, 6002707, 6002709, 6002710, 6002713, 6002715, 6002716, 6002942, 6002952, 6004318, 6004341,
+    6004380, 6004381, 6004382, 6004383, 6004385, 6004386, 6004387, 6004388, 6004389, 6004390, 6004392, 6004393, 6004463, 6004464, 6004465, 6004467,
+    6004469, 6004507, 6004508, 6004516);
+DELETE FROM `spawn_group` WHERE `spawnType` = 0 AND `spawnId` IN (
+    378150, 378172, 378210, 378558, 378560, 378564, 378570, 378572, 378574, 378591, 378597, 378598, 378605, 378708, 378716, 378717, 378737, 378739,
+    378757, 378758, 378759, 379169, 382819, 382821, 382823, 382998, 382999, 383004, 383008, 383009, 383021, 383022, 383064, 396640, 396692, 460408,
+    460409, 460411, 460414, 651588, 6000560, 6002293, 6002707, 6002709, 6002710, 6002713, 6002715, 6002716, 6002942, 6002952, 6004318, 6004341,
+    6004380, 6004381, 6004382, 6004383, 6004385, 6004386, 6004387, 6004388, 6004389, 6004390, 6004392, 6004393, 6004463, 6004464, 6004465, 6004467,
+    6004469, 6004507, 6004508, 6004516);
+DELETE FROM `pool_members` WHERE `type` = 0 AND `spawnId` IN (
+    378150, 378172, 378210, 378558, 378560, 378564, 378570, 378572, 378574, 378591, 378597, 378598, 378605, 378708, 378716, 378717, 378737, 378739,
+    378757, 378758, 378759, 379169, 382819, 382821, 382823, 382998, 382999, 383004, 383008, 383009, 383021, 383022, 383064, 396640, 396692, 460408,
+    460409, 460411, 460414, 651588, 6000560, 6002293, 6002707, 6002709, 6002710, 6002713, 6002715, 6002716, 6002942, 6002952, 6004318, 6004341,
+    6004380, 6004381, 6004382, 6004383, 6004385, 6004386, 6004387, 6004388, 6004389, 6004390, 6004392, 6004393, 6004463, 6004464, 6004465, 6004467,
+    6004469, 6004507, 6004508, 6004516);
+DELETE FROM `creature` WHERE ABS(`VerifiedBuild`) > 26972 AND `guid` IN (
+    378150, 378172, 378210, 378558, 378560, 378564, 378570, 378572, 378574, 378591, 378597, 378598, 378605, 378708, 378716, 378717, 378737, 378739,
+    378757, 378758, 378759, 379169, 382819, 382821, 382823, 382998, 382999, 383004, 383008, 383009, 383021, 383022, 383064, 396640, 396692, 460408,
+    460409, 460411, 460414, 651588, 6000560, 6002293, 6002707, 6002709, 6002710, 6002713, 6002715, 6002716, 6002942, 6002952, 6004318, 6004341,
+    6004380, 6004381, 6004382, 6004383, 6004385, 6004386, 6004387, 6004388, 6004389, 6004390, 6004392, 6004393, 6004463, 6004464, 6004465, 6004467,
+    6004469, 6004507, 6004508, 6004516);
