@@ -1823,49 +1823,22 @@ class spell_dh_demonic_appetite : public AuraScript
     }
 };
 
-// 211053 - Fel Barrage (Havoc capstone talent): channeled AOE whose duration/damage scales
-// with how many Fel Barrage charges the caster had banked when the channel began (built up via
-// spell_dh_fel_barrage_proc below). Confirmed via two independent reference sources (identical
-// implementations). ArgusCore's SpellHistory has no direct "current charge count" getter
-// (unlike the reference's GetChargeCount) - counted the same way this project's own
-// spell_paladin.cpp already does elsewhere (loop HasCharge/ConsumeCharge), which also
-// naturally consumes them - matching Fel Barrage's real "consumes all banked charges on cast"
-// design. Translated Unit::CastCustomSpell (doesn't exist in ArgusCore) to
-// CastSpellExtraArgs/AddSpellMod.
+// 211053 - Fel Barrage (Havoc talent)
+// 7.3.5 tooltip: "unleash Fel, inflicting ${(($d/$t1)+1)*$211052s1} Chaos damage to your target and nearby enemies
+// over $d. Your damaging abilities have a chance to reduce the cooldown of Fel Barrage by ${$s2/10} sec."
+// The charge version (up to 5 banked charges) is older: in 7.3.5 the spell has no charge category
+// (SpellCategories row 54531) and a plain 60 sec cooldown (SpellCooldowns row 24542).
 class spell_dh_fel_barrage : public AuraScript
 {
-    int32 _charges = 0;
-
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo({ SPELL_DH_FEL_BARRAGE_DMG });
     }
 
-    bool Load() override
-    {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return true;
-
-        SpellHistory* history = caster->GetSpellHistory();
-        uint32 chargeCategoryId = GetSpellInfo()->ChargeCategoryId;
-
-        // bounded: ConsumeCharge does nothing when the category has no recovery time, and HasCharge then stays true
-        _charges = 0;
-        int32 maxCharges = history->GetMaxCharges(chargeCategoryId);
-        while (_charges < maxCharges && history->HasCharge(chargeCategoryId))
-        {
-            history->ConsumeCharge(chargeCategoryId);
-            ++_charges;
-        }
-
-        return true;
-    }
-
     void HandleTrigger(AuraEffect const* /*aurEff*/)
     {
         if (Unit* caster = GetCaster())
-            caster->CastSpell(GetTarget(), SPELL_DH_FEL_BARRAGE_DMG, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT1, _charges));
+            caster->CastSpell(GetTarget(), SPELL_DH_FEL_BARRAGE_DMG, true);
     }
 
     void Register() override
@@ -1874,38 +1847,13 @@ class spell_dh_fel_barrage : public AuraScript
     }
 };
 
-// 211052 - Fel Barrage (damage): scales per tick by the charge count passed via
-// SPELLVALUE_BASE_POINT1 from spell_dh_fel_barrage above - deliberately NOT
-// SPELLVALUE_BASE_POINT0/GetEffectValue(), since EFFECT_0 on this spell is itself the
-// SCHOOL_DAMAGE effect being scaled (the same EFFECT_0-collision problem already solved for
-// Spirit Bomb above, avoided here more directly via GetSpellValue()->EffectBasePoints[1],
-// which exists in ArgusCore and isn't tied to any single effect index).
-class spell_dh_fel_barrage_damage : public SpellScript
-{
-    void HandleHit(SpellEffIndex /*effIndex*/)
-    {
-        int32 chargesUsed = GetSpellValue()->EffectBasePoints[EFFECT_1];
-        if (chargesUsed > 0)
-            SetHitDamage(GetHitDamage() * chargesUsed / 5);
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_dh_fel_barrage_damage::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
-    }
-};
-
-// 222703 - Fel Mastery (the Fel Barrage charge-builder passive): Blade Dance/Death Sweep,
-// Chaos Strike/Annihilation, and Eye Beam landing restores a Fel Barrage charge, banked for
-// the next Fel Barrage cast above. Excludes Blade Dance/Death Sweep's own multiple per-cast
-// sub-hits (199552/200685/210153/210155 - no named constants exist for these in ArgusCore
-// either) and Fel Barrage's own damage (SPELL_DH_FEL_BARRAGE_DMG) from re-triggering itself.
-// Confirmed via two independent reference sources (identical implementations).
+// 222703 - Fel Barrage (passive, 4 procs per minute): a damaging ability reduces the cooldown of Fel Barrage by
+// 211053 EFFECT_1 / 10 seconds. Blade Dance / Death Sweep's per-cast sub-hits and Fel Barrage's own damage are left out.
 class spell_dh_fel_barrage_proc : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_DH_FEL_BARRAGE });
+        return ValidateSpellEffect({ { SPELL_DH_FEL_BARRAGE, EFFECT_1 } });
     }
 
     bool CheckProc(ProcEventInfo& eventInfo)
@@ -1928,7 +1876,9 @@ class spell_dh_fel_barrage_proc : public AuraScript
         if (!caster)
             return;
 
-        caster->GetSpellHistory()->RestoreCharge(sSpellMgr->AssertSpellInfo(SPELL_DH_FEL_BARRAGE, DIFFICULTY_NONE)->ChargeCategoryId);
+        SpellInfo const* felBarrage = sSpellMgr->AssertSpellInfo(SPELL_DH_FEL_BARRAGE, DIFFICULTY_NONE);
+        int32 tenthsOfSeconds = felBarrage->GetEffect(EFFECT_1).CalcValue(caster);
+        caster->GetSpellHistory()->ModifyCooldown(felBarrage, -Milliseconds(tenthsOfSeconds * 100));
     }
 
     void Register() override
@@ -3813,7 +3763,6 @@ void AddSC_demon_hunter_spell_scripts()
     RegisterSpellScript(spell_dh_consume_soul);
     RegisterSpellScript(spell_dh_demonic_appetite);
     RegisterSpellScript(spell_dh_fel_barrage);
-    RegisterSpellScript(spell_dh_fel_barrage_damage);
     RegisterSpellScript(spell_dh_fel_barrage_proc);
     RegisterSpellScript(spell_dh_consume_soul_vengeance);
     RegisterSpellScript(spell_dh_consume_soul_havoc);
