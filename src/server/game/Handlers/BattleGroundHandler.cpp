@@ -200,6 +200,10 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPackets::Battleground::Batt
     }
     else
     {
+        // JoinAsGroup is client data, the player does not have to be in a group
+        if (!grp)
+            return;
+
         if (grp->GetLeaderGUID() != _player->GetGUID())
             return;
 
