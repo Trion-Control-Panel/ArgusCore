@@ -1,0 +1,23 @@
+-- spell_proc rows reported by SpellMgr::LoadSpellProcs at startup:
+-- "has a `SpellPhaseMask` value defined, but it will not be used for the defined `ProcFlags` value."
+-- All of these auras proc from events TAKEN by the aura owner only (ProcFlags of the row, or - when the row holds 0 -
+-- SpellAuraOptions.ProcTypeMask of the client data). SpellMgr::CanSpellTriggerProcOnEvent reads SpellPhaseMask only for
+-- "done" spell events (REQ_SPELL_PHASE_PROC_FLAG_MASK), so the value 2 (hit) in these rows was never evaluated.
+-- Clearing it changes no proc behaviour.
+--   85043  Grand Crusader               ProcTypeMask 0x28       (take melee swing / melee ability)
+--   152261 Holy Shield                  ProcTypeMask 0x22AA8    (attacks, abilities and spells taken)
+--   196941 Judgment of Light (debuff)   ProcTypeMask 0x222A8
+--   199428 Luminescence                 ProcTypeMask 0x80008800 (helpful ability / spell / periodic taken)
+--   199754 Riposte                      ProcTypeMask 0x28
+--   202631 Blademaster                  ProcTypeMask 0x222A8
+--   205191 Eye for an Eye               ProcTypeMask 0x28
+--   205598 Awaken the Demon Within      ProcTypeMask 0xA22A8
+--   207685 Sigil of Misery              ProcTypeMask 0x800A22A8
+--   208796 Jagged Spikes                ProcTypeMask 0x28
+--   209332 Painful Truths               ProcTypeMask 0x28
+--   221661 Holy Concentration           ProcTypeMask 0xA2220
+--   224509 Frailty                      ProcTypeMask 0xA22A8
+--   234877 Curse of Shadows             ProcTypeMask 0x80000    (harmful periodic taken)
+--   247456 Frailty                      ProcTypeMask 0xA22A8
+UPDATE `spell_proc` SET `SpellPhaseMask` = 0 WHERE `SpellId` IN
+(85043, 152261, 196941, 199428, 199754, 202631, 205191, 205598, 207685, 208796, 209332, 221661, 224509, 234877, 247456);
