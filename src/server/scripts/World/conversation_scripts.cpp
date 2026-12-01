@@ -16,39 +16,8 @@
  */
 
 #include "ScriptMgr.h"
-#include "Conversation.h"
-#include "ConversationAI.h"
-#include "Player.h"
 
-class conversation_allied_race_dk_defender_of_azeroth : public ConversationAI
-{
-public:
-    enum DefenderOfAzerothIds : uint32
-    {
-        NPC_TALK_TO_YOUR_COMMANDER_CREDIT   = 161709,
-        NPC_LISTEN_TO_YOUR_COMMANDER_CREDIT = 163027,
-
-        CONVERSATION_LINE_PLAYER            = 32926
-    };
-
-    conversation_allied_race_dk_defender_of_azeroth(Conversation* conversation) : ConversationAI(conversation) { }
-
-    void OnCreate(Unit* creator) override
-    {
-        if (Player* player = creator->ToPlayer())
-            player->KilledMonsterCredit(NPC_TALK_TO_YOUR_COMMANDER_CREDIT);
-    }
-
-    void OnLineStarted(uint32 lineId, Player* sender) override
-    {
-        if (lineId != CONVERSATION_LINE_PLAYER)
-            return;
-
-        sender->KilledMonsterCredit(NPC_LISTEN_TO_YOUR_COMMANDER_CREDIT);
-    }
-};
-
+// No world conversation scripts for 7.3.5 yet. The loader function stays because world_script_loader.cpp calls it.
 void AddSC_conversation_scripts()
 {
-    RegisterConversationAI(conversation_allied_race_dk_defender_of_azeroth);
 }
