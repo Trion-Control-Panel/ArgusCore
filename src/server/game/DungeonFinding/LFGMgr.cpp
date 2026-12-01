@@ -202,7 +202,11 @@ void LFGMgr::LoadLFGDungeons(bool reload /* = false */)
         if (!dungeon)
             continue;
 
-        if (!sDB2Manager.GetMapDifficultyData(dungeon->MapID, Difficulty(dungeon->DifficultyID)))
+        // Random dungeon rows are not bound to a map (LFGDungeons.MapID is -1, e.g. 1045 / 1046 Random Legion Dungeon /
+        // Heroic) and so never have a MapDifficulty. They must still enter the store, or no random queue, random reward
+        // or `lfg_dungeon_rewards` row can ever resolve. Every other row keeps the check: code below builds MapDb2Entries
+        // from (map, difficulty), which asserts when the pair does not exist.
+        if (dungeon->TypeID != LFG_TYPE_RANDOM && !sDB2Manager.GetMapDifficultyData(dungeon->MapID, Difficulty(dungeon->DifficultyID)))
             continue;
 
         switch (dungeon->TypeID)
@@ -261,7 +265,15 @@ void LFGMgr::LoadLFGDungeons(bool reload /* = false */)
             AreaTriggerStruct const* at = sObjectMgr->GetMapEntranceTrigger(dungeon.map);
             if (!at)
             {
-                TC_LOG_ERROR("sql.sql", "Failed to load dungeon {} (Id: {}), cant find areatrigger for map {}", dungeon.name, dungeon.id, dungeon.map);
+                // Only party dungeons and raids are entered through an entrance area trigger. Scenario and PvP maps are
+                // entered through their scenario / quest / queue scripts and never have one, so for those a missing
+                // trigger is the normal case and not a database error.
+                MapEntry const* mapEntry = sMapStore.LookupEntry(dungeon.map);
+                if (!mapEntry || mapEntry->IsNonRaidDungeon() || mapEntry->IsRaid())
+                    TC_LOG_ERROR("sql.sql", "Failed to load dungeon {} (Id: {}), cant find areatrigger for map {}", dungeon.name, dungeon.id, dungeon.map);
+                else
+                    TC_LOG_DEBUG("lfg", "Dungeon {} (Id: {}) on scenario/pvp map {} has no teleport position (no `lfg_dungeon_template` row)",
+                        dungeon.name, dungeon.id, dungeon.map);
             }
             else
             {
@@ -1757,7 +1769,9 @@ LfgLockMap LFGMgr::GetLockedDungeons(ObjectGuid guid)
                 return LFG_LOCKSTATUS_NOT_IN_SEASON;
             if (DisableMgr::IsDisabledFor(DISABLE_TYPE_LFG_MAP, dungeon->map, player))
                 return LFG_LOCKSTATUS_RAID_LOCKED;
-            if (sInstanceLockMgr.FindActiveInstanceLock(guid, { dungeon->map, Difficulty(dungeon->difficulty) }))
+            // Random dungeon rows have no map (LFGDungeons.MapID -1) and cannot hold an instance lock;
+            // MapDb2Entries asserts on an unknown (map, difficulty) pair, so do not build one for them
+            if (dungeon->type != LFG_TYPE_RANDOM && sInstanceLockMgr.FindActiveInstanceLock(guid, { dungeon->map, Difficulty(dungeon->difficulty) }))
                 return LFG_LOCKSTATUS_RAID_LOCKED;
             if (dungeon->minlevel > level)
                 return LFG_LOCKSTATUS_TOO_LOW_LEVEL;
