@@ -1504,7 +1504,7 @@ struct go_dreadscar_heart_gateway : public GameObjectAI
     }
 };
 
-// Felblood Altar (custom template 1107001, an artifact forge): Power Overwhelming asks for the first trait, so while the
+// Felblood Altar (245004, an artifact forge): Power Overwhelming asks for the first trait, so while the
 // quest is open and nothing is bought the altar tops the Scepter up to the first trait's cost (the DK Soul Forge pattern)
 struct go_felblood_altar : public GameObjectAI
 {

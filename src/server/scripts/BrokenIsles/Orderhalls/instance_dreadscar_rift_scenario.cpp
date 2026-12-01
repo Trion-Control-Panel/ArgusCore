@@ -90,7 +90,7 @@ enum Data
     NPC_XELTOTH                         = 98834,
     NPC_JAGGANOTH                       = 98831,
 
-    GO_TOME_OF_BLIGHTED_IMPLEMENTS      = 1522002, // custom chest on the archive's central lectern (loot 132512)
+    GO_TOME_OF_BLIGHTED_IMPLEMENTS      = 245924, // on the archive's central lectern (personal loot 64011: item 132512)
 
     SUMMON_PROPERTIES_COUNCIL           = 3738,    // the data's follower summon (195044/195065/195067): ally, follows
 
