@@ -20,35 +20,41 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "GameObject.h"
+#include "GameObjectAI.h"
 #include "GameTime.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
-#include "Timer.h"
 
+// Warsong Gulch on its 7.3.5 map (489).
+//
+// The flags are the flag stand objects 179830 / 179831 (GAMEOBJECT_TYPE_FLAGSTAND) and their dropped forms 179785 / 179786
+// (GAMEOBJECT_TYPE_FLAGDROP), carried with the auras 23335 "Alliance Flag" / 23333 "Horde Flag". A flag stand deletes itself
+// when it is taken, so the two flags are created by this script (the Temple of Kotmogu orbs are handled the same way);
+// doors, buffs, spirit guides and the two capture area triggers are database spawns.
 struct battleground_warsong_gulch : BattlegroundScript
 {
-    static constexpr Seconds FLAG_ASSAULT_TIMER = 30s;
-
-    enum Misc
+    enum Misc : uint32
     {
         MAX_TEAM_SCORE                          = 3,
-        FLAG_BRUTAL_ASSAULT_STACK_COUNT         = 5
+        MATCH_DURATION                          = 20 * MINUTE * IN_MILLISECONDS,
+        FLAG_RESPAWN_TIME                       = 23 * IN_MILLISECONDS,     // both flags, after a capture
+        FLAG_DROP_TIME                          = 10 * IN_MILLISECONDS,     // a flag left on the ground returns to its base
+        FLAG_ASSAULT_INTERVAL                   = 60 * IN_MILLISECONDS,     // one stack per minute while both flags are held
+        FLAG_BRUTAL_ASSAULT_STACK_COUNT         = 5,
+        FLAG_ASSAULT_MAX_STACK_COUNT            = 10
     };
 
     enum Spells : uint32
     {
+        SPELL_HORDE_FLAG                        = 23333,    // carried by an Alliance player
+        SPELL_HORDE_FLAG_DROP                   = 23334,    // summons 179786 at the carrier
+        SPELL_ALLIANCE_FLAG                     = 23335,    // carried by a Horde player
+        SPELL_ALLIANCE_FLAG_DROP                = 23336,    // summons 179785 at the carrier
         SPELL_FOCUSED_ASSAULT                   = 46392,
-        SPELL_BRUTAL_ASSAULT                    = 46393,
-        SPELL_CAPTURED_ALLIANCE_COSMETIC_FX     = 262508,
-        SPELL_CAPTURED_HORDE_COSMETIC_FX        = 262512,
-        SPELL_WARSONG_FLAG                      = 23333,
-        SPELL_WARSONG_FLAG_DROPPED              = 23334,
-        SPELL_SILVERWING_FLAG                   = 23335,
-        SPELL_SILVERWING_FLAG_DROPPED           = 23336,
-        SPELL_QUICK_CAP_TIMER                   = 183317,
+        SPELL_BRUTAL_ASSAULT                    = 46393
     };
 
     enum AreaTriggers : uint32
@@ -70,58 +76,60 @@ struct battleground_warsong_gulch : BattlegroundScript
 
     enum WorldStates : int32
     {
-        WORLD_STATE_FLAG_STATE_ALLIANCE             = 1545,
-        WORLD_STATE_FLAG_STATE_HORDE                = 1546,
-        WORLD_STATE_FLAG_STATE_NEUTRAL              = 1547,
-        WORLD_STATE_HORDE_FLAG_COUNT_PICKED_UP      = 17712,
-        WORLD_STATE_ALLIANCE_FLAG_COUNT_PICKED_UP   = 17713,
-        WORLD_STATE_FLAG_CAPTURES_ALLIANCE          = 1581,
-        WORLD_STATE_FLAG_CAPTURES_HORDE             = 1582,
-        WORLD_STATE_FLAG_CAPTURES_MAX               = 1601,
-        WORLD_STATE_FLAG_CAPTURES_MAX_NEW           = 17303,
-        WORLD_STATE_FLAG_CONTROL_HORDE              = 2338,
-        WORLD_STATE_FLAG_CONTROL_ALLIANCE           = 2339,
-        WORLD_STATE_STATE_TIMER                     = 4248,
-        WORLD_STATE_STATE_TIMER_ACTIVE              = 4247
+        WORLD_STATE_ALLIANCE_FLAG_STATE         = 1545,     // 0 in base, 1 carried, -1 on the ground
+        WORLD_STATE_HORDE_FLAG_STATE            = 1546,
+        WORLD_STATE_FLAG_CAPTURES_ALLIANCE      = 1581,
+        WORLD_STATE_FLAG_CAPTURES_HORDE         = 1582,
+        WORLD_STATE_HORDE_CARRIES_FLAG          = 2338,     // 2 while a Horde player carries the Alliance flag, else 1
+        WORLD_STATE_ALLIANCE_CARRIES_FLAG       = 2339,     // 2 while an Alliance player carries the Horde flag, else 1
+        WORLD_STATE_STATE_TIMER                 = 4248,
+        WORLD_STATE_STATE_TIMER_ACTIVE          = 4247
     };
 
-    enum Texts
+    enum Texts : uint32
     {
-        TEXT_START_ONE_MINUTE                   = 10015,
-        TEXT_START_HALF_MINUTE                  = 10016,
-        TEXT_BATTLE_HAS_BEGUN                   = 10014,
         TEXT_CAPTURED_HORDE_FLAG                = 9801,
         TEXT_CAPTURED_ALLIANCE_FLAG             = 9802,
         TEXT_FLAGS_PLACED                       = 9803,
         TEXT_ALLIANCE_FLAG_PICKED_UP            = 9804,
         TEXT_ALLIANCE_FLAG_DROPPED              = 9805,
-        TEXT_HORDE_FLAG_PICKED_UP               = 9807,
         TEXT_HORDE_FLAG_DROPPED                 = 9806,
+        TEXT_HORDE_FLAG_PICKED_UP               = 9807,
         TEXT_ALLIANCE_FLAG_RETURNED             = 9808,
         TEXT_HORDE_FLAG_RETURNED                = 9809
     };
 
-    enum Sounds
+    enum Sounds : uint32
     {
         SOUND_FLAG_CAPTURED_ALLIANCE            = 8173,
         SOUND_FLAG_CAPTURED_HORDE               = 8213,
-        SOUND_FLAG_PLACED                       = 8232,
         SOUND_FLAG_RETURNED                     = 8192,
         SOUND_HORDE_FLAG_PICKED_UP              = 8212,
         SOUND_ALLIANCE_FLAG_PICKED_UP           = 8174,
         SOUND_FLAGS_RESPAWNED                   = 8232
     };
 
-    enum GameObjects
+    enum GameObjects : uint32
     {
-        OBJECT_ALLIANCE_DOOR                    = 309704,
-        OBJECT_PORTCULLIS_009                   = 309705,
-        OBJECT_PORTCULLIS_002                   = 309883,
-        OBJECT_COLLISION_PC_SIZE                = 242273,
-        OBJECT_HORDE_GATE_1                     = 352709,
-        OBJECT_HORDE_GATE_2                     = 352710,
-        OBJECT_ALLIANCE_FLAG_IN_BASE            = 227741,
-        OBJECT_HORDE_FLAG_IN_BASE               = 227740
+        OBJECT_DOOR_HORDE_1                     = 179916,
+        OBJECT_DOOR_HORDE_2                     = 179917,
+        OBJECT_DOOR_ALLIANCE_1                  = 179918,
+        OBJECT_DOOR_ALLIANCE_2                  = 179919,
+        OBJECT_DOOR_ALLIANCE_3                  = 179920,
+        OBJECT_DOOR_ALLIANCE_4                  = 179921,
+        OBJECT_GHOST_GATE                       = 180322,
+        OBJECT_ALLIANCE_FLAG_IN_BASE            = 179830,
+        OBJECT_HORDE_FLAG_IN_BASE               = 179831,
+        OBJECT_ALLIANCE_FLAG_ON_GROUND          = 179785,
+        OBJECT_HORDE_FLAG_ON_GROUND             = 179786
+    };
+
+    enum class FlagLocation : uint8
+    {
+        InBase,
+        OnPlayer,
+        OnGround,
+        WaitRespawn
     };
 
     static constexpr std::array<std::array<uint32, 3>, 2> HONOR_REWARDS =
@@ -130,9 +138,18 @@ struct battleground_warsong_gulch : BattlegroundScript
         { 60, 40, 80 }
     }};
 
-    explicit battleground_warsong_gulch(BattlegroundMap* map) : BattlegroundScript(map), _lastFlagCaptureTeam(TEAM_OTHER), _bothFlagsKept(false), _flags({ }), _assaultStackCount(0), _capturePointAreaTriggers({ })
+    // indexed by TeamId of the flag's owner
+    static constexpr std::array<Position, PVP_TEAMS_COUNT> FLAG_POSITIONS =
+    {{
+        { 1540.423f, 1481.325f, 351.8284f, 3.089233f },
+        { 916.0226f, 1434.405f, 345.413f, 0.01745329f }
+    }};
+
+    explicit battleground_warsong_gulch(BattlegroundMap* map) : BattlegroundScript(map), _lastFlagCaptureTeam(TEAM_OTHER), _matchTime(0),
+        _flagsRespawnTimer(0), _bothFlagsKept(false), _assaultTimer(0), _assaultStackCount(0)
     {
-        _flagAssaultTimer.Reset(FLAG_ASSAULT_TIMER);
+        _flagLocation = { FlagLocation::WaitRespawn, FlagLocation::WaitRespawn };
+        _flagDropTimer = { 0, 0 };
 
         if (sBattlegroundMgr->IsBGWeekend(battleground->GetTypeID()))
         {
@@ -148,41 +165,92 @@ struct battleground_warsong_gulch : BattlegroundScript
         }
     }
 
+    void OnInit() override
+    {
+        BattlegroundScript::OnInit();
+
+        UpdateWorldState(WORLD_STATE_ALLIANCE_FLAG_STATE, 0);
+        UpdateWorldState(WORLD_STATE_HORDE_FLAG_STATE, 0);
+    }
+
     void OnUpdate(uint32 diff) override
     {
         BattlegroundScript::OnUpdate(diff);
 
-        if (battleground->GetStatus() == STATUS_IN_PROGRESS)
+        if (battleground->GetStatus() != STATUS_IN_PROGRESS)
+            return;
+
+        _matchTime += diff;
+        if (_matchTime >= MATCH_DURATION)
         {
-            if (battleground->GetElapsedTime() >= 17 * MINUTE * IN_MILLISECONDS)
+            EndByTimeLimit();
+            return;
+        }
+
+        // both flags come back together after a capture
+        if (_flagsRespawnTimer)
+        {
+            if (_flagsRespawnTimer <= diff)
             {
-                if (battleground->GetTeamScore(TEAM_ALLIANCE) == 0)
+                _flagsRespawnTimer = 0;
+                for (TeamId flagTeam : { TEAM_ALLIANCE, TEAM_HORDE })
+                    if (_flagLocation[flagTeam] == FlagLocation::WaitRespawn)
+                        PlaceFlagInBase(flagTeam);
+
+                battleground->SendBroadcastText(TEXT_FLAGS_PLACED, CHAT_MSG_BG_SYSTEM_NEUTRAL);
+                battleground->PlaySoundToAll(SOUND_FLAGS_RESPAWNED);
+                HandleFlagRoomCapturePoint();
+            }
+            else
+                _flagsRespawnTimer -= diff;
+        }
+
+        for (TeamId flagTeam : { TEAM_ALLIANCE, TEAM_HORDE })
+        {
+            // a capture made from here can end the match
+            if (battleground->GetStatus() != STATUS_IN_PROGRESS)
+                return;
+
+            switch (_flagLocation[flagTeam])
+            {
+                case FlagLocation::OnGround:
+                    // nobody touched the dropped flag: it returns to its base
+                    if (_flagDropTimer[flagTeam] <= diff)
+                    {
+                        RemoveDroppedFlag(flagTeam);
+                        PlaceFlagInBase(flagTeam);
+                        battleground->SendBroadcastText(TEXT_FLAGS_PLACED, CHAT_MSG_BG_SYSTEM_NEUTRAL);
+                        battleground->PlaySoundToAll(SOUND_FLAGS_RESPAWNED);
+                        HandleFlagRoomCapturePoint();
+                    }
+                    else
+                        _flagDropTimer[flagTeam] -= diff;
+                    break;
+                case FlagLocation::OnPlayer:
                 {
-                    if (battleground->GetTeamScore(TEAM_HORDE) == 0) // No one scored - result is tie
-                        battleground->EndBattleground(TEAM_OTHER);
-                    else // Horde has more points and thus wins
-                        battleground->EndBattleground(HORDE);
+                    // the carrier aura is the flag: when it is gone (death, cancel, mount, leaving) the flag is dropped
+                    Player* carrier = ObjectAccessor::GetPlayer(battlegroundMap, _flagKeepers[flagTeam]);
+                    if (!carrier || !carrier->HasAura(GetFlagSpell(flagTeam)))
+                        DropFlag(flagTeam, carrier);
+                    break;
                 }
-                else if (battleground->GetTeamScore(TEAM_HORDE) == 0) // Alliance has > 0, Horde has 0, alliance wins
-                    battleground->EndBattleground(ALLIANCE);
-                else if (battleground->GetTeamScore(TEAM_HORDE) == battleground->GetTeamScore(TEAM_ALLIANCE)) // Team score equal, winner is team that scored the last flag
-                    battleground->EndBattleground(_lastFlagCaptureTeam);
-                else if (battleground->GetTeamScore(TEAM_HORDE) > battleground->GetTeamScore(TEAM_ALLIANCE))  // Last but not least, check who has the higher score
-                    battleground->EndBattleground(HORDE);
-                else
-                    battleground->EndBattleground(ALLIANCE);
+                default:
+                    break;
             }
         }
 
+        if (battleground->GetStatus() != STATUS_IN_PROGRESS)
+            return;
+
         if (_bothFlagsKept)
         {
-            _flagAssaultTimer.Update(diff);
-            if (_flagAssaultTimer.Passed())
+            _assaultTimer += diff;
+            if (_assaultTimer >= FLAG_ASSAULT_INTERVAL)
             {
-                _flagAssaultTimer.Reset(FLAG_ASSAULT_TIMER);
-                if (_assaultStackCount < std::numeric_limits<uint8>::max())
+                _assaultTimer -= FLAG_ASSAULT_INTERVAL;
+                if (_assaultStackCount < FLAG_ASSAULT_MAX_STACK_COUNT)
                 {
-                    _assaultStackCount++;
+                    ++_assaultStackCount;
 
                     // update assault debuff stacks
                     DoForFlagKeepers([&](Player* player) -> void
@@ -197,7 +265,7 @@ struct battleground_warsong_gulch : BattlegroundScript
     void OnStart() override
     {
         BattlegroundScript::OnStart();
-        for (ObjectGuid door : _doors)
+        for (ObjectGuid const& door : _doors)
         {
             if (GameObject* gameObject = battlegroundMap->GetGameObject(door))
             {
@@ -206,8 +274,16 @@ struct battleground_warsong_gulch : BattlegroundScript
             }
         }
 
+        for (ObjectGuid const& ghostGate : _ghostGates)
+            if (GameObject* gameObject = battlegroundMap->GetGameObject(ghostGate))
+                gameObject->DespawnOrUnsummon();
+
+        PlaceFlagInBase(TEAM_ALLIANCE);
+        PlaceFlagInBase(TEAM_HORDE);
+
+        _matchTime = 0;
         UpdateWorldState(WORLD_STATE_STATE_TIMER_ACTIVE, 1);
-        UpdateWorldState(WORLD_STATE_STATE_TIMER, std::chrono::system_clock::to_time_t(GameTime::GetSystemTime() + 15min));
+        UpdateWorldState(WORLD_STATE_STATE_TIMER, std::chrono::system_clock::to_time_t(GameTime::GetSystemTime() + 20min));
 
         // players joining later are not eligibles
         TriggerGameEvent(EVENT_START_BATTLE);
@@ -216,6 +292,22 @@ struct battleground_warsong_gulch : BattlegroundScript
     void OnEnd(Team winner) override
     {
         BattlegroundScript::OnEnd(winner);
+
+        // nobody keeps a flag after the match
+        for (TeamId flagTeam : { TEAM_ALLIANCE, TEAM_HORDE })
+        {
+            ObjectGuid const carrierGuid = _flagKeepers[flagTeam];
+            _flagKeepers[flagTeam].Clear();
+            if (Player* carrier = ObjectAccessor::GetPlayer(battlegroundMap, carrierGuid))
+            {
+                carrier->RemoveAurasDueToSpell(GetFlagSpell(flagTeam));
+                RemoveAssaultDebuffFromPlayer(carrier);
+            }
+        }
+
+        _bothFlagsKept = false;
+        UpdateWorldState(WORLD_STATE_STATE_TIMER_ACTIVE, 0);
+
         // Win reward
         if (winner == ALLIANCE)
             battleground->RewardHonorToTeam(battleground->GetBonusHonorFromKill(_honorWinKills), ALLIANCE);
@@ -227,20 +319,51 @@ struct battleground_warsong_gulch : BattlegroundScript
         battleground->RewardHonorToTeam(battleground->GetBonusHonorFromKill(_honorEndKills), HORDE);
     }
 
+    void OnPlayerKilled(Player* victim, Player* killer) override
+    {
+        BattlegroundScript::OnPlayerKilled(victim, killer);
+
+        if (battleground->GetStatus() != STATUS_IN_PROGRESS)
+            return;
+
+        for (TeamId flagTeam : { TEAM_ALLIANCE, TEAM_HORDE })
+            if (_flagLocation[flagTeam] == FlagLocation::OnPlayer && _flagKeepers[flagTeam] == victim->GetGUID())
+                DropFlag(flagTeam, victim);
+    }
+
+    void EndByTimeLimit()
+    {
+        uint32 const allianceScore = battleground->GetTeamScore(TEAM_ALLIANCE);
+        uint32 const hordeScore = battleground->GetTeamScore(TEAM_HORDE);
+
+        if (allianceScore > hordeScore)
+            battleground->EndBattleground(ALLIANCE);
+        else if (hordeScore > allianceScore)
+            battleground->EndBattleground(HORDE);
+        else if (allianceScore == 0)                            // no one scored - result is tie
+            battleground->EndBattleground(TEAM_OTHER);
+        else                                                    // team score equal, winner is the team that scored the last flag
+            battleground->EndBattleground(_lastFlagCaptureTeam);
+    }
+
+    static constexpr uint32 GetFlagSpell(TeamId flagTeam)
+    {
+        return flagTeam == TEAM_ALLIANCE ? SPELL_ALLIANCE_FLAG : SPELL_HORDE_FLAG;
+    }
+
     template <std::invocable<Player*> Action>
     void DoForFlagKeepers(Action const& action) const
     {
-        for (ObjectGuid flagGUID : _flags)
-            if (GameObject const* flag = battlegroundMap->GetGameObject(flagGUID))
-                if (Player* carrier = ObjectAccessor::FindPlayer(flag->GetFlagCarrierGUID()))
-                    action(carrier);
+        for (ObjectGuid const& carrierGuid : _flagKeepers)
+            if (Player* carrier = ObjectAccessor::GetPlayer(battlegroundMap, carrierGuid))
+                action(carrier);
     }
 
     void ResetAssaultDebuff()
     {
         _bothFlagsKept = false;
         _assaultStackCount = 0;
-        _flagAssaultTimer.Reset(FLAG_ASSAULT_TIMER);
+        _assaultTimer = 0;
         DoForFlagKeepers([&](Player* player) -> void
         {
             RemoveAssaultDebuffFromPlayer(player);
@@ -276,60 +399,25 @@ struct battleground_warsong_gulch : BattlegroundScript
         player->RemoveAurasDueToSpell(SPELL_BRUTAL_ASSAULT);
     }
 
-    FlagState GetFlagState(TeamId team) const
+    void UpdateFlagWorldStates(TeamId flagTeam) const
     {
-        if (GameObject const* flag = battlegroundMap->GetGameObject(_flags[team]))
-            return flag->GetFlagState();
+        int32 flagState = 0;
+        if (_flagLocation[flagTeam] == FlagLocation::OnPlayer)
+            flagState = 1;
+        else if (_flagLocation[flagTeam] == FlagLocation::OnGround)
+            flagState = -1;
 
-        return FlagState(0);
-    }
-
-    ObjectGuid const& GetFlagCarrierGUID(TeamId team) const
-    {
-        if (GameObject const* flag = battlegroundMap->GetGameObject(_flags[team]))
-            return flag->GetFlagCarrierGUID();
-
-        return ObjectGuid::Empty;
-    }
-
-    void HandleFlagRoomCapturePoint()
-    {
-        DoForFlagKeepers([&](Player* player) -> void
+        // the score row of a team is highlighted while that team carries the enemy flag
+        int32 const carriedState = _flagLocation[flagTeam] == FlagLocation::OnPlayer ? 2 : 1;
+        if (flagTeam == TEAM_ALLIANCE)
         {
-            TeamId const team = Battleground::GetTeamIndexByTeamId(battleground->GetPlayerTeam(player->GetGUID()));
-            if (AreaTrigger* trigger = battlegroundMap->GetAreaTrigger(_capturePointAreaTriggers[team]))
-                if (trigger->GetInsideUnits().contains(player->GetGUID()))
-                    if (CanCaptureFlag(trigger, player))
-                        OnCaptureFlag(trigger, player);
-        });
-    }
-
-    void UpdateFlagState(uint32 team, FlagState value) const
-    {
-        auto transformValueToOtherTeamControlWorldState = [](FlagState state)
-        {
-            switch (state)
-            {
-                case FlagState::InBase:
-                case FlagState::Dropped:
-                case FlagState::Respawning:
-                    return 1;
-                case FlagState::Taken:
-                    return 2;
-                default:
-                    return 0;
-            }
-        };
-
-        if (team == ALLIANCE)
-        {
-            UpdateWorldState(WORLD_STATE_FLAG_STATE_ALLIANCE, AsUnderlyingType(value));
-            UpdateWorldState(WORLD_STATE_FLAG_CONTROL_HORDE, transformValueToOtherTeamControlWorldState(value));
+            UpdateWorldState(WORLD_STATE_ALLIANCE_FLAG_STATE, flagState);
+            UpdateWorldState(WORLD_STATE_HORDE_CARRIES_FLAG, carriedState);
         }
         else
         {
-            UpdateWorldState(WORLD_STATE_FLAG_STATE_HORDE, AsUnderlyingType(value));
-            UpdateWorldState(WORLD_STATE_FLAG_CONTROL_ALLIANCE, transformValueToOtherTeamControlWorldState(value));
+            UpdateWorldState(WORLD_STATE_HORDE_FLAG_STATE, flagState);
+            UpdateWorldState(WORLD_STATE_ALLIANCE_CARRIES_FLAG, carriedState);
         }
     }
 
@@ -341,24 +429,225 @@ struct battleground_warsong_gulch : BattlegroundScript
             UpdateWorldState(WORLD_STATE_FLAG_CAPTURES_HORDE, battleground->GetTeamScore(team));
     }
 
+    // creates the flag stand of a team at its base; the state changes that go with it are done by PlaceFlagInBase
+    void SpawnBaseFlag(TeamId flagTeam)
+    {
+        if (battlegroundMap->GetGameObject(_baseFlags[flagTeam]))
+            return;
+
+        Position const& position = FLAG_POSITIONS[flagTeam];
+        uint32 const entry = flagTeam == TEAM_ALLIANCE ? OBJECT_ALLIANCE_FLAG_IN_BASE : OBJECT_HORDE_FLAG_IN_BASE;
+        QuaternionData const rotation = QuaternionData::fromEulerAnglesZYX(position.GetOrientation(), 0.f, 0.f);
+        GameObject* flag = GameObject::CreateGameObject(entry, battlegroundMap, position, rotation, 255, GO_STATE_READY);
+        if (!flag)
+            return;
+
+        flag->SetSpawnedByDefault(false);
+        flag->SetRespawnTime(7200);
+        if (!battlegroundMap->AddToMap(flag))
+        {
+            delete flag;
+            return;
+        }
+
+        _baseFlags[flagTeam] = flag->GetGUID();
+    }
+
+    void RemoveBaseFlag(TeamId flagTeam)
+    {
+        ObjectGuid const flagGuid = _baseFlags[flagTeam];
+        _baseFlags[flagTeam].Clear();
+        if (GameObject* flag = battlegroundMap->GetGameObject(flagGuid))
+            flag->Delete();
+    }
+
+    void RemoveDroppedFlag(TeamId flagTeam)
+    {
+        ObjectGuid const flagGuid = _droppedFlags[flagTeam];
+        _droppedFlags[flagTeam].Clear();
+        if (GameObject* flag = battlegroundMap->GetGameObject(flagGuid))
+            flag->Delete();
+    }
+
+    void PlaceFlagInBase(TeamId flagTeam)
+    {
+        _flagKeepers[flagTeam].Clear();
+        _flagDropTimer[flagTeam] = 0;
+        _flagLocation[flagTeam] = FlagLocation::InBase;
+        SpawnBaseFlag(flagTeam);
+        UpdateFlagWorldStates(flagTeam);
+        ResetAssaultDebuff();
+    }
+
+    bool PickUpFlag(TeamId flagTeam, Player* player)
+    {
+        uint32 const flagSpell = GetFlagSpell(flagTeam);
+        player->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
+        player->RemoveAurasByType(SPELL_AURA_MOD_INVISIBILITY);
+        player->CastSpell(player, flagSpell, true);
+        if (!player->HasAura(flagSpell))
+            return false;
+
+        TeamId const otherFlagTeam = GetOtherTeam(flagTeam);
+
+        _flagKeepers[flagTeam] = player->GetGUID();
+        _flagDropTimer[flagTeam] = 0;
+        _flagLocation[flagTeam] = FlagLocation::OnPlayer;
+        UpdateFlagWorldStates(flagTeam);
+
+        if (flagTeam == TEAM_ALLIANCE)
+        {
+            battleground->SendBroadcastText(TEXT_ALLIANCE_FLAG_PICKED_UP, CHAT_MSG_BG_SYSTEM_HORDE, player);
+            battleground->PlaySoundToAll(SOUND_ALLIANCE_FLAG_PICKED_UP);
+        }
+        else
+        {
+            battleground->SendBroadcastText(TEXT_HORDE_FLAG_PICKED_UP, CHAT_MSG_BG_SYSTEM_ALLIANCE, player);
+            battleground->PlaySoundToAll(SOUND_HORDE_FLAG_PICKED_UP);
+        }
+
+        if (_flagLocation[otherFlagTeam] == FlagLocation::OnPlayer)
+            _bothFlagsKept = true;
+
+        ApplyAssaultDebuffToPlayer(player);
+        player->RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags::PvPActive);
+        return true;
+    }
+
+    // player is the carrier who lost the flag; nullptr when the carrier is no longer on the map
+    void DropFlag(TeamId flagTeam, Player* player)
+    {
+        _flagKeepers[flagTeam].Clear();
+
+        if (player)
+        {
+            player->RemoveAurasDueToSpell(GetFlagSpell(flagTeam));
+            RemoveAssaultDebuffFromPlayer(player);
+        }
+
+        if (!player || !player->IsInWorld() || player->GetMap() != battlegroundMap)
+        {
+            PlaceFlagInBase(flagTeam);
+            battleground->SendBroadcastText(TEXT_FLAGS_PLACED, CHAT_MSG_BG_SYSTEM_NEUTRAL);
+            battleground->PlaySoundToAll(SOUND_FLAGS_RESPAWNED);
+            HandleFlagRoomCapturePoint();
+            return;
+        }
+
+        _flagLocation[flagTeam] = FlagLocation::OnGround;
+        _flagDropTimer[flagTeam] = FLAG_DROP_TIME;
+        _droppedFlags[flagTeam].Clear();
+
+        // the drop spell summons the dropped flag at the carrier, OnGameObjectCreate records it
+        player->CastSpell(player, flagTeam == TEAM_ALLIANCE ? SPELL_ALLIANCE_FLAG_DROP : SPELL_HORDE_FLAG_DROP, true);
+        if (_droppedFlags[flagTeam].IsEmpty())
+        {
+            uint32 const entry = flagTeam == TEAM_ALLIANCE ? OBJECT_ALLIANCE_FLAG_ON_GROUND : OBJECT_HORDE_FLAG_ON_GROUND;
+            if (GameObject* flag = GameObject::CreateGameObject(entry, battlegroundMap, player->GetPosition(),
+                QuaternionData::fromEulerAnglesZYX(player->GetOrientation(), 0.f, 0.f), 255, GO_STATE_READY))
+            {
+                if (!battlegroundMap->AddToMap(flag))
+                    delete flag;
+            }
+        }
+
+        if (_droppedFlags[flagTeam].IsEmpty())
+        {
+            // no dropped flag could be created: do not lose the flag
+            PlaceFlagInBase(flagTeam);
+            battleground->SendBroadcastText(TEXT_FLAGS_PLACED, CHAT_MSG_BG_SYSTEM_NEUTRAL);
+            battleground->PlaySoundToAll(SOUND_FLAGS_RESPAWNED);
+            HandleFlagRoomCapturePoint();
+            return;
+        }
+
+        player->CastSpell(player, flagTeam == TEAM_ALLIANCE ? SPELL_RECENTLY_DROPPED_ALLIANCE_FLAG : SPELL_RECENTLY_DROPPED_HORDE_FLAG, true);
+        UpdateFlagWorldStates(flagTeam);
+
+        if (flagTeam == TEAM_ALLIANCE)
+            battleground->SendBroadcastText(TEXT_ALLIANCE_FLAG_DROPPED, CHAT_MSG_BG_SYSTEM_ALLIANCE, player);
+        else
+            battleground->SendBroadcastText(TEXT_HORDE_FLAG_DROPPED, CHAT_MSG_BG_SYSTEM_HORDE, player);
+    }
+
+    // a player clicked a flag that lies on the ground: its own team returns it, the other team takes it
+    void HandleDroppedFlagUsed(TeamId flagTeam, GameObject const* droppedFlag, Player* player)
+    {
+        if (battleground->GetStatus() != STATUS_IN_PROGRESS)
+            return;
+
+        if (_flagLocation[flagTeam] != FlagLocation::OnGround || droppedFlag->GetGUID() != _droppedFlags[flagTeam])
+            return;
+
+        if (!battleground->IsPlayerInBattleground(player->GetGUID()))
+            return;
+
+        // the dropped flag deletes itself after this event
+        _droppedFlags[flagTeam].Clear();
+
+        Team const team = battleground->GetPlayerTeam(player->GetGUID());
+        if (Battleground::GetTeamIndexByTeamId(team) == flagTeam)
+        {
+            PlaceFlagInBase(flagTeam);
+            battleground->UpdatePvpStat(player, PVP_STAT_FLAG_RETURNS, 1);      // +1 flag returns
+
+            if (flagTeam == TEAM_ALLIANCE)
+                battleground->SendBroadcastText(TEXT_ALLIANCE_FLAG_RETURNED, CHAT_MSG_BG_SYSTEM_ALLIANCE, player);
+            else
+                battleground->SendBroadcastText(TEXT_HORDE_FLAG_RETURNED, CHAT_MSG_BG_SYSTEM_HORDE, player);
+
+            battleground->PlaySoundToAll(SOUND_FLAG_RETURNED);
+            HandleFlagRoomCapturePoint();
+        }
+        else if (!PickUpFlag(flagTeam, player))
+        {
+            PlaceFlagInBase(flagTeam);
+            battleground->SendBroadcastText(TEXT_FLAGS_PLACED, CHAT_MSG_BG_SYSTEM_NEUTRAL);
+            battleground->PlaySoundToAll(SOUND_FLAGS_RESPAWNED);
+            HandleFlagRoomCapturePoint();
+        }
+    }
+
+    // a carrier who waits on its capture point scores as soon as its own flag is back
+    void HandleFlagRoomCapturePoint()
+    {
+        for (TeamId flagTeam : { TEAM_ALLIANCE, TEAM_HORDE })
+        {
+            if (_flagLocation[flagTeam] != FlagLocation::OnPlayer)
+                continue;
+
+            Player* carrier = ObjectAccessor::GetPlayer(battlegroundMap, _flagKeepers[flagTeam]);
+            if (!carrier)
+                continue;
+
+            if (AreaTrigger* trigger = battlegroundMap->GetAreaTrigger(_capturePointAreaTriggers[GetOtherTeam(flagTeam)]))
+                if (trigger->GetInsideUnits().contains(carrier->GetGUID()))
+                    if (CanCaptureFlag(trigger, carrier))
+                        OnCaptureFlag(trigger, carrier);
+        }
+    }
+
     void OnGameObjectCreate(GameObject* gameObject) override
     {
         BattlegroundScript::OnGameObjectCreate(gameObject);
         switch (gameObject->GetEntry())
         {
-            case OBJECT_ALLIANCE_DOOR:
-            case OBJECT_PORTCULLIS_009:
-            case OBJECT_PORTCULLIS_002:
-            case OBJECT_COLLISION_PC_SIZE:
-            case OBJECT_HORDE_GATE_1:
-            case OBJECT_HORDE_GATE_2:
-                _doors.insert(gameObject->GetGUID());
+            case OBJECT_DOOR_HORDE_1:
+            case OBJECT_DOOR_HORDE_2:
+            case OBJECT_DOOR_ALLIANCE_1:
+            case OBJECT_DOOR_ALLIANCE_2:
+            case OBJECT_DOOR_ALLIANCE_3:
+            case OBJECT_DOOR_ALLIANCE_4:
+                _doors.push_back(gameObject->GetGUID());
                 break;
-            case OBJECT_ALLIANCE_FLAG_IN_BASE:
-                _flags[TEAM_ALLIANCE] = gameObject->GetGUID();
+            case OBJECT_GHOST_GATE:
+                _ghostGates.push_back(gameObject->GetGUID());
                 break;
-            case OBJECT_HORDE_FLAG_IN_BASE:
-                _flags[TEAM_HORDE] = gameObject->GetGUID();
+            case OBJECT_ALLIANCE_FLAG_ON_GROUND:
+                _droppedFlags[TEAM_ALLIANCE] = gameObject->GetGUID();
+                break;
+            case OBJECT_HORDE_FLAG_ON_GROUND:
+                _droppedFlags[TEAM_HORDE] = gameObject->GetGUID();
                 break;
             default:
                 break;
@@ -384,91 +673,60 @@ struct battleground_warsong_gulch : BattlegroundScript
         }
     }
 
-    void OnFlagStateChange(GameObject* flagInBase, FlagState oldValue, FlagState newValue, Player* player) override
+    // a player clicked a flag that stands in its base (go_battleground_flag_stand)
+    void OnFlagTaken(GameObject* flag, Player* player) override
     {
-        BattlegroundScript::OnFlagStateChange(flagInBase, oldValue, newValue, player);
+        BattlegroundScript::OnFlagTaken(flag, player);
 
-        Team const team = flagInBase->GetEntry() == OBJECT_HORDE_FLAG_IN_BASE ? HORDE : ALLIANCE;
-        TeamId const otherTeamId = Battleground::GetTeamIndexByTeamId(GetOtherTeam(team));
+        if (battleground->GetStatus() != STATUS_IN_PROGRESS)
+            return;
 
-        UpdateFlagState(team, newValue);
-
-        switch (newValue)
+        TeamId flagTeam;
+        switch (flag->GetEntry())
         {
-            case FlagState::InBase:
-            {
-                if (battleground->GetStatus() == STATUS_IN_PROGRESS)
-                {
-                    ResetAssaultDebuff();
-                    if (player)
-                    {
-                        // flag got returned to base by player interaction
-                        battleground->UpdatePvpStat(player, PVP_STAT_FLAG_RETURNS, 1);      // +1 flag returns
-
-                        if (team == ALLIANCE)
-                        {
-                            battleground->SendBroadcastText(TEXT_ALLIANCE_FLAG_RETURNED, CHAT_MSG_BG_SYSTEM_ALLIANCE, player);
-                            battleground->PlaySoundToAll(SOUND_FLAG_RETURNED);
-                        }
-                        else
-                        {
-                            battleground->SendBroadcastText(TEXT_HORDE_FLAG_RETURNED, CHAT_MSG_BG_SYSTEM_HORDE, player);
-                            battleground->PlaySoundToAll(SOUND_FLAG_RETURNED);
-                        }
-                    }
-                    // Flag respawned due to timeout/capture
-                    else if (GetFlagState(otherTeamId) != FlagState::Respawning)
-                    {
-                        // if other flag is respawning, we will let that one handle the message and sound to prevent double message/sound.
-                        battleground->SendBroadcastText(TEXT_FLAGS_PLACED, CHAT_MSG_BG_SYSTEM_NEUTRAL);
-                        battleground->PlaySoundToAll(SOUND_FLAGS_RESPAWNED);
-                    }
-
-                    HandleFlagRoomCapturePoint();
-                }
+            case OBJECT_ALLIANCE_FLAG_IN_BASE:
+                flagTeam = TEAM_ALLIANCE;
                 break;
-            }
-            case FlagState::Dropped:
-            {
-                player->RemoveAurasDueToSpell(SPELL_QUICK_CAP_TIMER);
-                RemoveAssaultDebuffFromPlayer(player);
-
-                uint32 recentlyDroppedSpellId = SPELL_RECENTLY_DROPPED_HORDE_FLAG;
-                if (team == ALLIANCE)
-                {
-                    recentlyDroppedSpellId = SPELL_RECENTLY_DROPPED_ALLIANCE_FLAG;
-                    battleground->SendBroadcastText(TEXT_ALLIANCE_FLAG_DROPPED, CHAT_MSG_BG_SYSTEM_ALLIANCE, player);
-                }
-                else
-                    battleground->SendBroadcastText(TEXT_HORDE_FLAG_DROPPED, CHAT_MSG_BG_SYSTEM_HORDE, player);
-
-                player->CastSpell(player, recentlyDroppedSpellId, true);
+            case OBJECT_HORDE_FLAG_IN_BASE:
+                flagTeam = TEAM_HORDE;
                 break;
-            }
-            case FlagState::Taken:
-            {
-                if (team == HORDE)
-                {
-                    battleground->SendBroadcastText(TEXT_HORDE_FLAG_PICKED_UP, CHAT_MSG_BG_SYSTEM_HORDE, player);
-                    battleground->PlaySoundToAll(SOUND_HORDE_FLAG_PICKED_UP);
-                }
-                else
-                {
-                    battleground->SendBroadcastText(TEXT_ALLIANCE_FLAG_PICKED_UP, CHAT_MSG_BG_SYSTEM_ALLIANCE, player);
-                    battleground->PlaySoundToAll(SOUND_ALLIANCE_FLAG_PICKED_UP);
-                }
+            default:
+                return;
+        }
 
-                if (GetFlagState(otherTeamId) == FlagState::Taken)
-                    _bothFlagsKept = true;
+        if (_flagLocation[flagTeam] != FlagLocation::InBase || flag->GetGUID() != _baseFlags[flagTeam])
+            return;
 
-                ApplyAssaultDebuffToPlayer(player);
+        if (!battleground->IsPlayerInBattleground(player->GetGUID()))
+            return;
 
-                flagInBase->CastSpell(player, SPELL_QUICK_CAP_TIMER, true);
-                player->StartCriteria(CriteriaStartEvent::BeSpellTarget, SPELL_QUICK_CAP_TIMER, Seconds(GameTime::GetGameTime() - flagInBase->GetFlagTakenFromBaseTime()));
+        // a team does not take its own flag
+        if (Battleground::GetTeamIndexByTeamId(battleground->GetPlayerTeam(player->GetGUID())) == flagTeam)
+            return;
+
+        if (PickUpFlag(flagTeam, player))
+            RemoveBaseFlag(flagTeam);
+    }
+
+    void ProcessEvent(WorldObject* obj, uint32 eventId, WorldObject* invoker) override
+    {
+        BattlegroundScript::ProcessEvent(obj, eventId, invoker);
+
+        GameObject const* gameObject = Object::ToGameObject(obj);
+        Player* player = Object::ToPlayer(invoker);
+        if (!gameObject || !player)
+            return;
+
+        if (gameObject->GetGoType() != GAMEOBJECT_TYPE_FLAGDROP || gameObject->GetGOInfo()->flagDrop.eventID != eventId)
+            return;
+
+        switch (gameObject->GetEntry())
+        {
+            case OBJECT_ALLIANCE_FLAG_ON_GROUND:
+                HandleDroppedFlagUsed(TEAM_ALLIANCE, gameObject, player);
                 break;
-            }
-            case FlagState::Respawning:
-                ResetAssaultDebuff();
+            case OBJECT_HORDE_FLAG_ON_GROUND:
+                HandleDroppedFlagUsed(TEAM_HORDE, gameObject, player);
                 break;
             default:
                 break;
@@ -480,96 +738,81 @@ struct battleground_warsong_gulch : BattlegroundScript
         if (battleground->GetStatus() != STATUS_IN_PROGRESS)
             return false;
 
+        if (!battleground->IsPlayerInBattleground(player->GetGUID()))
+            return false;
+
         Team const team = battleground->GetPlayerTeam(player->GetGUID());
         TeamId const teamId = Battleground::GetTeamIndexByTeamId(team);
-        TeamId const otherTeamId = Battleground::GetTeamIndexByTeamId(GetOtherTeam(team));
+        TeamId const otherTeamId = GetOtherTeam(teamId);
 
         if (areaTrigger->GetGUID() != _capturePointAreaTriggers[teamId])
             return false;
 
         // check if enemy flag's carrier is this player
-        if (GetFlagCarrierGUID(otherTeamId) != player->GetGUID())
+        if (_flagLocation[otherTeamId] != FlagLocation::OnPlayer || _flagKeepers[otherTeamId] != player->GetGUID())
             return false;
 
         // check that team's flag is in base
-        return GetFlagState(teamId) == FlagState::InBase;
+        return _flagLocation[teamId] == FlagLocation::InBase;
     }
 
     void OnCaptureFlag(AreaTrigger* areaTrigger, Player* player) override
     {
         BattlegroundScript::OnCaptureFlag(areaTrigger, player);
 
-        Team winner = TEAM_OTHER;
-
         Team const team = battleground->GetPlayerTeam(player->GetGUID());
         TeamId const teamId = Battleground::GetTeamIndexByTeamId(team);
-        TeamId const otherTeamId = Battleground::GetTeamIndexByTeamId(GetOtherTeam(team));
+        TeamId const otherTeamId = GetOtherTeam(teamId);
 
-        /*
-            1. Update flag states & score world states
-            2. update points
-            3. chat message & sound
-            4. update criterias & achievements
-            5. remove all related auras
-            ?. Reward honor & reputation
-        */
+        // 1. take the flag from the player; the keeper is cleared first so that the aura removal is not seen as a drop
+        _flagKeepers[otherTeamId].Clear();
+        player->RemoveAurasDueToSpell(GetFlagSpell(otherTeamId));
+        RemoveAssaultDebuffFromPlayer(player);
+        player->RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags::PvPActive);
 
-        // 1. update the flag states
-        for (ObjectGuid const& flagGuid: _flags)
-            if (GameObject const* flag = battlegroundMap->GetGameObject(flagGuid))
-                flag->HandleCustomTypeCommand(GameObjectType::SetNewFlagState(FlagState::Respawning, player));
+        // 2. both flags leave the field and come back together
+        RemoveBaseFlag(teamId);
+        _flagLocation[teamId] = FlagLocation::WaitRespawn;
+        _flagLocation[otherTeamId] = FlagLocation::WaitRespawn;
+        _flagsRespawnTimer = FLAG_RESPAWN_TIME;
+        UpdateFlagWorldStates(teamId);
+        UpdateFlagWorldStates(otherTeamId);
+        ResetAssaultDebuff();
 
-        // 2. update points
+        // 3. update points
         if (battleground->GetTeamScore(teamId) < MAX_TEAM_SCORE)
             battleground->AddPoint(team, 1);
 
         UpdateTeamScore(teamId);
 
-        // 3. chat message & sound
+        // 4. chat message, sound & reputation
         if (team == ALLIANCE)
         {
-            battleground->SendBroadcastText(TEXT_CAPTURED_HORDE_FLAG, CHAT_MSG_BG_SYSTEM_HORDE, player);
+            battleground->SendBroadcastText(TEXT_CAPTURED_HORDE_FLAG, CHAT_MSG_BG_SYSTEM_ALLIANCE, player);
             battleground->PlaySoundToAll(SOUND_FLAG_CAPTURED_ALLIANCE);
             battleground->RewardReputationToTeam(890, _reputationCapture, ALLIANCE);
-            player->CastSpell(player, SPELL_CAPTURED_ALLIANCE_COSMETIC_FX);
         }
         else
         {
-            battleground->SendBroadcastText(TEXT_CAPTURED_ALLIANCE_FLAG, CHAT_MSG_BG_SYSTEM_ALLIANCE, player);
+            battleground->SendBroadcastText(TEXT_CAPTURED_ALLIANCE_FLAG, CHAT_MSG_BG_SYSTEM_HORDE, player);
             battleground->PlaySoundToAll(SOUND_FLAG_CAPTURED_HORDE);
             battleground->RewardReputationToTeam(889, _reputationCapture, HORDE);
-            player->CastSpell(player, SPELL_CAPTURED_HORDE_COSMETIC_FX);
         }
 
-        // 4. update criteria's for achievement, player score etc.
+        // 5. update criteria's for achievement, player score etc.
         battleground->UpdatePvpStat(player, PVP_STAT_FLAG_CAPTURES, 1);      // +1 flag captures
 
-        // 5. Remove all related auras
-        RemoveAssaultDebuffFromPlayer(player);
-
-        if (GameObject const* flag = battlegroundMap->GetGameObject(_flags[otherTeamId]))
-            player->RemoveAurasDueToSpell(flag->GetGOInfo()->newflag.pickupSpell, flag->GetGUID());
-
-        player->RemoveAurasDueToSpell(SPELL_QUICK_CAP_TIMER);
-
-        player->RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags::PvPActive);
-
+        // for flag capture is reward 2 honorable kills
         battleground->RewardHonorToTeam(battleground->GetBonusHonorFromKill(2), team);
 
         // update last flag capture to be used if teamscore is equal
-        SetLastFlagCapture(team);
+        _lastFlagCaptureTeam = team;
 
-        if (battleground->GetTeamScore(teamId) == MAX_TEAM_SCORE)
-            winner = team;
-
-        if (winner)
+        if (battleground->GetTeamScore(teamId) >= MAX_TEAM_SCORE)
         {
-            UpdateWorldState(WORLD_STATE_FLAG_STATE_ALLIANCE, 1);
-            UpdateWorldState(WORLD_STATE_FLAG_STATE_HORDE, 1);
-            UpdateWorldState(WORLD_STATE_STATE_TIMER_ACTIVE, 0);
-
-            battleground->RewardHonorToTeam(HONOR_REWARDS[BattlegroundMgr::IsBGWeekend(battleground->GetTypeID()) ? 1 : 0][0], winner);
-            battleground->EndBattleground(winner);
+            _flagsRespawnTimer = 0;
+            battleground->RewardHonorToTeam(HONOR_REWARDS[BattlegroundMgr::IsBGWeekend(battleground->GetTypeID()) ? 1 : 0][0], team);
+            battleground->EndBattleground(team);
         }
     }
 
@@ -583,24 +826,54 @@ struct battleground_warsong_gulch : BattlegroundScript
         return BattlegroundScript::GetPrematureWinner();
     }
 
-    void SetLastFlagCapture(Team team)
-    {
-        _lastFlagCaptureTeam = team;
-    }
-
 private:
     Team _lastFlagCaptureTeam;
+    uint32 _matchTime;
+    uint32 _flagsRespawnTimer;
     bool _bothFlagsKept;
-    GuidSet _doors;
-    std::array<ObjectGuid, PVP_TEAMS_COUNT> _flags;
-
-    TimeTracker _flagAssaultTimer;
+    uint32 _assaultTimer;
     uint8 _assaultStackCount;
+
+    GuidVector _doors;
+    GuidVector _ghostGates;
+
+    // all indexed by TeamId of the flag's owner
+    std::array<FlagLocation, PVP_TEAMS_COUNT> _flagLocation;
+    std::array<uint32, PVP_TEAMS_COUNT> _flagDropTimer;
+    std::array<ObjectGuid, PVP_TEAMS_COUNT> _flagKeepers;
+    std::array<ObjectGuid, PVP_TEAMS_COUNT> _baseFlags;
+    std::array<ObjectGuid, PVP_TEAMS_COUNT> _droppedFlags;
+
+    // indexed by TeamId of the team that captures there
     std::array<ObjectGuid, PVP_TEAMS_COUNT> _capturePointAreaTriggers;
 
     uint32 _honorWinKills;
     uint32 _honorEndKills;
     uint32 _reputationCapture;
+};
+
+// 179830 - Alliance Flag
+// 179831 - Horde Flag
+// The pickup spells these two templates name (61265 / 61266) are not part of the 7.3.5 spell data, so GameObject::Use cannot
+// cast them. The battleground script of the map gives the flag to the player instead (Warsong Gulch and Twin Peaks).
+struct go_battleground_flag_stand : GameObjectAI
+{
+    explicit go_battleground_flag_stand(GameObject* go) : GameObjectAI(go) { }
+
+    bool OnGossipHello(Player* player) override
+    {
+        if (me->GetGoType() != GAMEOBJECT_TYPE_FLAGSTAND)
+            return false;
+
+        // same checks as the GAMEOBJECT_TYPE_FLAGSTAND case of GameObject::Use
+        if (!player->CanUseBattlegroundObject(me) || player->GetVehicle() || me->HasFlag(GO_FLAG_IN_USE) || !me->MeetsInteractCondition(player))
+            return true;
+
+        if (ZoneScript* zoneScript = me->GetZoneScript())
+            zoneScript->OnFlagTaken(me, player);
+
+        return true;
+    }
 };
 
 void AddSC_battleground_warsong_gulch()
@@ -610,4 +883,6 @@ void AddSC_battleground_warsong_gulch()
     // (2106) doesn't exist in sMapStore, causing a "bad mapid" load failure at startup and
     // silently leaving this fully-implemented battleground unreachable - see ARGUSCORE_FIXES.md.
     RegisterBattlegroundMapScript(battleground_warsong_gulch, 489);
+
+    RegisterGameObjectAI(go_battleground_flag_stand);
 }
