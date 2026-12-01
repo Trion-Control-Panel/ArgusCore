@@ -19,72 +19,44 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "BattlegroundPackets.h"
-#include "Creature.h"
 #include "GameObject.h"
-#include "GameTime.h"
-#include "Log.h"
 #include "Map.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 
+// Arathi Basin on its 7.3.5 map (529).
+//
+// The five nodes are capture point objects (GAMEOBJECT_TYPE_CAPTURE_POINT): 227420 Stables, 227522 Blacksmith, 227536 Farm,
+// 227538 Gold Mine and 227544 Lumber Mill. The object itself keeps the node state (neutral, contested, controlled), runs the
+// one minute capture timer, sends the assault / defend / capture texts of its template and writes its state into the world
+// state the 7.3.5 client reads for the map icon (5834, 8799, 8808, 8809, 8805). This script counts the nodes, adds the
+// resources and reacts to the game events the capture points send.
+// Graveyards and spirit guides follow node control through conditions on those world states (database).
 struct battleground_arathi_basin : BattlegroundScript
 {
-    // Tick intervals and given points: case 0, 1, 2, 3, 4, 5 captured nodes
+    // Tick interval and given points: case 0, 1, 2, 3, 4, 5 captured nodes
     static constexpr uint32 BG_AB_TickInterval = 2000;
     static constexpr uint32 BG_AB_TickPoints[6] = { 0, 2, 3, 4, 7, 60 };
-    static constexpr uint32 NORMAL_HONOR_TICKS = 160;
-    static constexpr uint32 WEEKEND_HONOR_TICKS = 260;
-    static constexpr uint32 NORMAL_REPUTATION_TICKS = 120;
-    static constexpr uint32 WEEKEND_REPUTATION_TICKS = 160;
+
+    // resources a team has to gain for one bonus honor / reputation reward
+    static constexpr uint32 NORMAL_HONOR_TICKS = 130;
+    static constexpr uint32 WEEKEND_HONOR_TICKS = 100;
+    static constexpr uint32 NORMAL_REPUTATION_TICKS = 160;
+    static constexpr uint32 WEEKEND_REPUTATION_TICKS = 120;
 
     enum PvpStats
     {
-        PVP_STAT_BASES_ASSAULTED                    = 926,
-        PVP_STAT_BASES_DEFENDED                     = 927,
+        PVP_STAT_BASES_ASSAULTED                    = 122,
+        PVP_STAT_BASES_DEFENDED                     = 123
     };
 
     enum Events
     {
-        AB_EVENT_START_BATTLE                       = 9158, // Achievement: Let's Get This Done
-
-        AB_EVENT_CONTESTED_STABLES_HORDE            = 28523,
-        AB_EVENT_CAPTURE_STABLES_HORDE              = 28527,
-        AB_EVENT_DEFENDED_STABLES_HORDE             = 28525,
-        AB_EVENT_CONTESTED_STABLES_ALLIANCE         = 28522,
-        AB_EVENT_CAPTURE_STABLES_ALLIANCE           = 28526,
-        AB_EVENT_DEFENDED_STABLES_ALLIANCE          = 28524,
-
-        AB_EVENT_CONTESTED_BLACKSMITH_HORDE         = 8876,
-        AB_EVENT_CAPTURE_BLACKSMITH_HORDE           = 8773,
-        AB_EVENT_DEFENDED_BLACKSMITH_HORDE          = 8770,
-        AB_EVENT_CONTESTED_BLACKSMITH_ALLIANCE      = 8874,
-        AB_EVENT_CAPTURE_BLACKSMITH_ALLIANCE        = 8769,
-        AB_EVENT_DEFENDED_BLACKSMITH_ALLIANCE       = 8774,
-
-        AB_EVENT_CONTESTED_FARM_HORDE               = 39398,
-        AB_EVENT_CAPTURE_FARM_HORDE                 = 39399,
-        AB_EVENT_DEFENDED_FARM_HORDE                = 39400,
-        AB_EVENT_CONTESTED_FARM_ALLIANCE            = 39401,
-        AB_EVENT_CAPTURE_FARM_ALLIANCE              = 39402,
-        AB_EVENT_DEFENDED_FARM_ALLIANCE             = 39403,
-
-        AB_EVENT_CONTESTED_GOLD_MINE_HORDE          = 39404,
-        AB_EVENT_CAPTURE_GOLD_MINE_HORDE            = 39405,
-        AB_EVENT_DEFENDED_GOLD_MINE_HORDE           = 39406,
-        AB_EVENT_CONTESTED_GOLD_MINE_ALLIANCE       = 39407,
-        AB_EVENT_CAPTURE_GOLD_MINE_ALLIANCE         = 39408,
-        AB_EVENT_DEFENDED_GOLD_MINE_ALLIANCE        = 39409,
-
-        AB_EVENT_CONTESTED_LUMBER_MILL_HORDE        = 39387,
-        AB_EVENT_CAPTURE_LUMBER_MILL_HORDE          = 39388,
-        AB_EVENT_DEFENDED_LUMBER_MILL_HORDE         = 39389,
-        AB_EVENT_CONTESTED_LUMBER_MILL_ALLIANCE     = 39390,
-        AB_EVENT_CAPTURE_LUMBER_MILL_ALLIANCE       = 39391,
-        AB_EVENT_DEFENDED_LUMBER_MILL_ALLIANCE      = 39392
+        AB_EVENT_START_BATTLE                       = 9158  // Achievement: Let's Get This Done
     };
 
     enum Sounds
     {
-        BG_AB_SOUND_NODE_CLAIMED                    = 8192,
         BG_AB_SOUND_NODE_CAPTURED_ALLIANCE          = 8173,
         BG_AB_SOUND_NODE_CAPTURED_HORDE             = 8213,
         BG_AB_SOUND_NODE_ASSAULTED_ALLIANCE         = 8212,
@@ -96,7 +68,7 @@ struct battleground_arathi_basin : BattlegroundScript
     enum BroadcastTexts
     {
         BG_AB_TEXT_ALLIANCE_NEAR_VICTORY            = 10598,
-        BG_AB_TEXT_HORDE_NEAR_VICTORY               = 10599,
+        BG_AB_TEXT_HORDE_NEAR_VICTORY               = 10599
     };
 
     enum Score
@@ -105,23 +77,10 @@ struct battleground_arathi_basin : BattlegroundScript
         BG_AB_MAX_TEAM_SCORE                        = 1500
     };
 
-    enum Creatures
-    {
-        BG_AB_NPC_THE_BLACK_BRIDE                   = 150501,
-        BG_AB_NPC_RADULF_LEDER                      = 150505
-    };
-
     enum ObjectTypes
     {
-        BG_AB_OBJECTID_CAPTURE_POINT_STABLES        = 227420,
-        BG_AB_OBJECTID_CAPTURE_POINT_BLACKSMITH     = 227522,
-        BG_AB_OBJECTID_CAPTURE_POINT_FARM           = 227536,
-        BG_AB_OBJECTID_CAPTURE_POINT_GOLD_MINE      = 227538,
-        BG_AB_OBJECTID_CAPTURE_POINT_LUMBER_MILL    = 227544,
-
-        BG_AB_OBJECTID_GHOST_GATE                   = 180322,
-        BG_AB_OBJECTID_ALLIANCE_DOOR                = 322273,
-        BG_AB_OBJECTID_HORDE_DOOR                   = 322274
+        BG_AB_OBJECTID_ALLIANCE_DOOR                = 180255,
+        BG_AB_OBJECTID_HORDE_DOOR                   = 180256
     };
 
     enum WorldStates
@@ -133,51 +92,8 @@ struct battleground_arathi_basin : BattlegroundScript
         BG_AB_WS_RESOURCES_MAX                      = 1780,
         BG_AB_WS_RESOURCES_WARNING                  = 1955,
 
-        BG_AB_WS_STABLE_ICON                        = 1842,             // Stable map icon (NONE)
-        BG_AB_WS_STABLE_STATE_ALIENCE               = 1767,             // Stable map state (ALIENCE)
-        BG_AB_WS_STABLE_STATE_HORDE                 = 1768,             // Stable map state (HORDE)
-        BG_AB_WS_STABLE_STATE_CON_ALI               = 1769,             // Stable map state (CON ALIENCE)
-        BG_AB_WS_STABLE_STATE_CON_HOR               = 1770,             // Stable map state (CON HORDE)
-        BG_AB_WS_FARM_ICON                          = 1845,             // Farm map icon (NONE)
-        BG_AB_WS_FARM_STATE_ALIENCE                 = 1772,             // Farm state (ALIENCE)
-        BG_AB_WS_FARM_STATE_HORDE                   = 1773,             // Farm state (HORDE)
-        BG_AB_WS_FARM_STATE_CON_ALI                 = 1774,             // Farm state (CON ALIENCE)
-        BG_AB_WS_FARM_STATE_CON_HOR                 = 1775,             // Farm state (CON HORDE)
-        BG_AB_WS_BLACKSMITH_ICON                    = 1846,             // Blacksmith map icon (NONE)
-        BG_AB_WS_BLACKSMITH_STATE_ALIENCE           = 1782,             // Blacksmith map state (ALIENCE)
-        BG_AB_WS_BLACKSMITH_STATE_HORDE             = 1783,             // Blacksmith map state (HORDE)
-        BG_AB_WS_BLACKSMITH_STATE_CON_ALI           = 1784,             // Blacksmith map state (CON ALIENCE)
-        BG_AB_WS_BLACKSMITH_STATE_CON_HOR           = 1785,             // Blacksmith map state (CON HORDE)
-        BG_AB_WS_LUMBERMILL_ICON                    = 1844,             // Lumber Mill map icon (NONE)
-        BG_AB_WS_LUMBERMILL_STATE_ALIENCE           = 1792,             // Lumber Mill map state (ALIENCE)
-        BG_AB_WS_LUMBERMILL_STATE_HORDE             = 1793,             // Lumber Mill map state (HORDE)
-        BG_AB_WS_LUMBERMILL_STATE_CON_ALI           = 1794,             // Lumber Mill map state (CON ALIENCE)
-        BG_AB_WS_LUMBERMILL_STATE_CON_HOR           = 1795,             // Lumber Mill map state (CON HORDE)
-        BG_AB_WS_GOLDMINE_ICON                      = 1843,             // Gold Mine map icon (NONE)
-        BG_AB_WS_GOLDMINE_STATE_ALIENCE             = 1787,             // Gold Mine map state (ALIENCE)
-        BG_AB_WS_GOLDMINE_STATE_HORDE               = 1788,             // Gold Mine map state (HORDE)
-        BG_AB_WS_GOLDMINE_STATE_CON_ALI             = 1789,             // Gold Mine map state (CON ALIENCE
-        BG_AB_WS_GOLDMINE_STATE_CON_HOR             = 1790,             // Gold Mine map state (CON HORDE)
-
         BG_AB_WS_HAD_500_DISADVANTAGE_ALLIANCE      = 3644,
-        BG_AB_WS_HAD_500_DISADVANTAGE_HORDE         = 3645,
-
-        BG_AB_WS_FARM_ICON_NEW                      = 8808,             // Farm map icon
-        BG_AB_WS_LUMBER_MILL_ICON_NEW               = 8805,             // Lumber Mill map icon
-        BG_AB_WS_BLACKSMITH_ICON_NEW                = 8799,             // Blacksmith map icon
-        BG_AB_WS_GOLD_MINE_ICON_NEW                 = 8809,             // Gold Mine map icon
-        BG_AB_WS_STABLES_ICON_NEW                   = 5834,             // Stable map icon
-
-        BG_AB_WS_FARM_HORDE_CONTROL_STATE           = 17328,
-        BG_AB_WS_FARM_ALLIANCE_CONTROL_STATE        = 17325,
-        BG_AB_WS_LUMBER_MILL_HORDE_CONTROL_STATE    = 17330,
-        BG_AB_WS_LUMBER_MILL_ALLIANCE_CONTROL_STATE = 17326,
-        BG_AB_WS_BLACKSMITH_HORDE_CONTROL_STATE     = 17327,
-        BG_AB_WS_BLACKSMITH_ALLIANCE_CONTROL_STATE  = 17324,
-        BG_AB_WS_GOLD_MINE_HORDE_CONTROL_STATE      = 17329,
-        BG_AB_WS_GOLD_MINE_ALLIANCE_CONTROL_STATE   = 17323,
-        BG_AB_WS_STABLES_HORDE_CONTROL_STATE        = 17331,
-        BG_AB_WS_STABLES_ALLIANCE_CONTROL_STATE     = 17322,
+        BG_AB_WS_HAD_500_DISADVANTAGE_HORDE         = 3645
     };
 
     explicit battleground_arathi_basin(BattlegroundMap* map) : BattlegroundScript(map), _lastTick(0), _isInformedNearVictory(false)
@@ -234,6 +150,9 @@ struct battleground_arathi_basin : BattlegroundScript
                     _honorScoreTics[team] -= _honorTics;
                 }
 
+                if (battleground->GetTeamScore(static_cast<TeamId>(team)) > BG_AB_MAX_TEAM_SCORE)
+                    battleground->SetTeamPoint(team == TEAM_HORDE ? HORDE : ALLIANCE, BG_AB_MAX_TEAM_SCORE);
+
                 const uint32 teamScore = battleground->GetTeamScore(static_cast<TeamId>(team));
                 if (!_isInformedNearVictory && teamScore > BG_AB_WARNING_NEAR_VICTORY_SCORE)
                 {
@@ -249,9 +168,6 @@ struct battleground_arathi_basin : BattlegroundScript
                     }
                     _isInformedNearVictory = true;
                 }
-
-                if (teamScore > BG_AB_MAX_TEAM_SCORE)
-                    battleground->SetTeamPoint(team == TEAM_HORDE ? HORDE : ALLIANCE, BG_AB_MAX_TEAM_SCORE);
 
                 if (team == TEAM_ALLIANCE)
                     UpdateWorldState(BG_AB_WS_RESOURCES_ALLY, teamScore);
@@ -285,6 +201,15 @@ struct battleground_arathi_basin : BattlegroundScript
 
     void OnStart() override
     {
+        for (ObjectGuid const& guid : _doors)
+        {
+            if (GameObject* gameObject = battlegroundMap->GetGameObject(guid))
+            {
+                gameObject->UseDoorOrButton();
+                gameObject->DespawnOrUnsummon(3s);
+            }
+        }
+
         // Achievement: Let's Get This Done
         TriggerGameEvent(AB_EVENT_START_BATTLE);
     }
@@ -329,227 +254,43 @@ struct battleground_arathi_basin : BattlegroundScript
         return BattlegroundScript::GetPrematureWinner();
     }
 
-    void ProcessEvent(WorldObject* /*source*/, uint32 eventId, WorldObject* invoker) override
+    // The capture points send the game events of their template: source is the capture point, invoker the player who
+    // assaulted or defended it (the capture point itself when its timer ran out).
+    void ProcessEvent(WorldObject* source, uint32 eventId, WorldObject* invoker) override
     {
-        switch (eventId)
+        GameObject const* capturePoint = Object::ToGameObject(source);
+        if (!capturePoint || capturePoint->GetGoType() != GAMEOBJECT_TYPE_CAPTURE_POINT)
+            return;
+
+        GameObjectTemplate const* info = capturePoint->GetGOInfo();
+        if (info->capturePoint.ContestedEventAlliance == eventId)
         {
-            case AB_EVENT_START_BATTLE:
-            {
-                for (ObjectGuid const& guid : _creaturesToRemoveOnMatchStart)
-                    if (Creature* creature = battlegroundMap->GetCreature(guid))
-                        creature->DespawnOrUnsummon();
-
-                for (ObjectGuid const& guid : _gameobjectsToRemoveOnMatchStart)
-                    if (GameObject* gameObject = battlegroundMap->GetGameObject(guid))
-                        gameObject->DespawnOrUnsummon();
-
-                for (ObjectGuid const& guid : _doors)
-                {
-                    if (GameObject* gameObject = battlegroundMap->GetGameObject(guid))
-                    {
-                        gameObject->UseDoorOrButton();
-                        gameObject->DespawnOrUnsummon(3s);
-                    }
-                }
-                break;
-            }
-            case AB_EVENT_CONTESTED_BLACKSMITH_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_BLACKSMITH_ALLIANCE_CONTROL_STATE, 1);
-                UpdateWorldState(BG_AB_WS_BLACKSMITH_HORDE_CONTROL_STATE, 0);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_ALLIANCE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
-                break;
-            case AB_EVENT_DEFENDED_BLACKSMITH_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_BLACKSMITH_ALLIANCE_CONTROL_STATE, 2);
-                UpdateWorldState(BG_AB_WS_BLACKSMITH_HORDE_CONTROL_STATE, 0);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
-                break;
-            case AB_EVENT_CAPTURE_BLACKSMITH_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_BLACKSMITH_ALLIANCE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
-                break;
-            case AB_EVENT_CONTESTED_BLACKSMITH_HORDE:
-                UpdateWorldState(BG_AB_WS_BLACKSMITH_ALLIANCE_CONTROL_STATE, 0);
-                UpdateWorldState(BG_AB_WS_BLACKSMITH_HORDE_CONTROL_STATE, 1);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_HORDE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
-                break;
-            case AB_EVENT_DEFENDED_BLACKSMITH_HORDE:
-                UpdateWorldState(BG_AB_WS_BLACKSMITH_ALLIANCE_CONTROL_STATE, 0);
-                UpdateWorldState(BG_AB_WS_BLACKSMITH_HORDE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
-                break;
-            case AB_EVENT_CAPTURE_BLACKSMITH_HORDE:
-                UpdateWorldState(BG_AB_WS_BLACKSMITH_HORDE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
-                break;
-            case AB_EVENT_CONTESTED_FARM_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_FARM_ALLIANCE_CONTROL_STATE, 1);
-                UpdateWorldState(BG_AB_WS_FARM_HORDE_CONTROL_STATE, 0);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_ALLIANCE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
-                break;
-            case AB_EVENT_DEFENDED_FARM_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_FARM_ALLIANCE_CONTROL_STATE, 2);
-                UpdateWorldState(BG_AB_WS_FARM_HORDE_CONTROL_STATE, 0);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
-                break;
-            case AB_EVENT_CAPTURE_FARM_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_FARM_ALLIANCE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
-                break;
-            case AB_EVENT_CONTESTED_FARM_HORDE:
-                UpdateWorldState(BG_AB_WS_FARM_ALLIANCE_CONTROL_STATE, 0);
-                UpdateWorldState(BG_AB_WS_FARM_HORDE_CONTROL_STATE, 1);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_HORDE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
-                break;
-            case AB_EVENT_DEFENDED_FARM_HORDE:
-                UpdateWorldState(BG_AB_WS_FARM_ALLIANCE_CONTROL_STATE, 0);
-                UpdateWorldState(BG_AB_WS_FARM_HORDE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
-                break;
-            case AB_EVENT_CAPTURE_FARM_HORDE:
-                UpdateWorldState(BG_AB_WS_FARM_HORDE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
-                break;
-            case AB_EVENT_CONTESTED_GOLD_MINE_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_GOLD_MINE_ALLIANCE_CONTROL_STATE, 1);
-                UpdateWorldState(BG_AB_WS_GOLD_MINE_HORDE_CONTROL_STATE, 0);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_ALLIANCE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
-                break;
-            case AB_EVENT_DEFENDED_GOLD_MINE_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_GOLD_MINE_ALLIANCE_CONTROL_STATE, 2);
-                UpdateWorldState(BG_AB_WS_GOLD_MINE_HORDE_CONTROL_STATE, 0);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
-                break;
-            case AB_EVENT_CAPTURE_GOLD_MINE_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_GOLD_MINE_ALLIANCE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
-                break;
-            case AB_EVENT_CONTESTED_GOLD_MINE_HORDE:
-                UpdateWorldState(BG_AB_WS_GOLD_MINE_ALLIANCE_CONTROL_STATE, 0);
-                UpdateWorldState(BG_AB_WS_GOLD_MINE_HORDE_CONTROL_STATE, 1);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_HORDE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
-                break;
-            case AB_EVENT_DEFENDED_GOLD_MINE_HORDE:
-                UpdateWorldState(BG_AB_WS_GOLD_MINE_ALLIANCE_CONTROL_STATE, 0);
-                UpdateWorldState(BG_AB_WS_GOLD_MINE_HORDE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
-                break;
-            case AB_EVENT_CAPTURE_GOLD_MINE_HORDE:
-                UpdateWorldState(BG_AB_WS_GOLD_MINE_HORDE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
-                break;
-            case AB_EVENT_CONTESTED_LUMBER_MILL_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_LUMBER_MILL_ALLIANCE_CONTROL_STATE, 1);
-                UpdateWorldState(BG_AB_WS_LUMBER_MILL_HORDE_CONTROL_STATE, 0);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_ALLIANCE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
-                break;
-            case AB_EVENT_DEFENDED_LUMBER_MILL_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_LUMBER_MILL_ALLIANCE_CONTROL_STATE, 2);
-                UpdateWorldState(BG_AB_WS_LUMBER_MILL_HORDE_CONTROL_STATE, 0);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
-                break;
-            case AB_EVENT_CAPTURE_LUMBER_MILL_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_LUMBER_MILL_ALLIANCE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
-                break;
-            case AB_EVENT_CONTESTED_LUMBER_MILL_HORDE:
-                UpdateWorldState(BG_AB_WS_LUMBER_MILL_ALLIANCE_CONTROL_STATE, 0);
-                UpdateWorldState(BG_AB_WS_LUMBER_MILL_HORDE_CONTROL_STATE, 1);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_HORDE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
-                break;
-            case AB_EVENT_DEFENDED_LUMBER_MILL_HORDE:
-                UpdateWorldState(BG_AB_WS_LUMBER_MILL_ALLIANCE_CONTROL_STATE, 0);
-                UpdateWorldState(BG_AB_WS_LUMBER_MILL_HORDE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
-                break;
-            case AB_EVENT_CAPTURE_LUMBER_MILL_HORDE:
-                UpdateWorldState(BG_AB_WS_LUMBER_MILL_HORDE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
-                break;
-            case AB_EVENT_CONTESTED_STABLES_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_STABLES_ALLIANCE_CONTROL_STATE, 1);
-                UpdateWorldState(BG_AB_WS_STABLES_HORDE_CONTROL_STATE, 0);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_ALLIANCE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
-                break;
-            case AB_EVENT_DEFENDED_STABLES_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_STABLES_ALLIANCE_CONTROL_STATE, 2);
-                UpdateWorldState(BG_AB_WS_STABLES_HORDE_CONTROL_STATE, 0);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
-                break;
-            case AB_EVENT_CAPTURE_STABLES_ALLIANCE:
-                UpdateWorldState(BG_AB_WS_STABLES_ALLIANCE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
-                break;
-            case AB_EVENT_CONTESTED_STABLES_HORDE:
-                UpdateWorldState(BG_AB_WS_STABLES_ALLIANCE_CONTROL_STATE, 0);
-                UpdateWorldState(BG_AB_WS_STABLES_HORDE_CONTROL_STATE, 1);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_HORDE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
-                break;
-            case AB_EVENT_DEFENDED_STABLES_HORDE:
-                UpdateWorldState(BG_AB_WS_STABLES_ALLIANCE_CONTROL_STATE, 0);
-                UpdateWorldState(BG_AB_WS_STABLES_HORDE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
-                if (Player* player = invoker->ToPlayer())
-                    battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
-                break;
-            case AB_EVENT_CAPTURE_STABLES_HORDE:
-                UpdateWorldState(BG_AB_WS_STABLES_HORDE_CONTROL_STATE, 2);
-                battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
-                break;
-            default:
-                TC_LOG_WARN("bg.events", "BattlegroundAB::ProcessEvent: Unhandled event %u.", eventId);
-                break;
+            battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_ALLIANCE);
+            if (Player* player = Object::ToPlayer(invoker))
+                battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
         }
-    }
-
-    void OnCreatureCreate(Creature* creature) override
-    {
-        switch (creature->GetEntry())
+        else if (info->capturePoint.ContestedEventHorde == eventId)
         {
-            case BG_AB_NPC_THE_BLACK_BRIDE:
-            case BG_AB_NPC_RADULF_LEDER:
-                _creaturesToRemoveOnMatchStart.push_back(creature->GetGUID());
-                break;
-            default:
-                break;
+            battleground->PlaySoundToAll(BG_AB_SOUND_NODE_ASSAULTED_HORDE);
+            if (Player* player = Object::ToPlayer(invoker))
+                battleground->UpdatePvpStat(player, PVP_STAT_BASES_ASSAULTED, 1);
         }
+        else if (info->capturePoint.DefendedEventAlliance == eventId)
+        {
+            battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
+            if (Player* player = Object::ToPlayer(invoker))
+                battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
+        }
+        else if (info->capturePoint.DefendedEventHorde == eventId)
+        {
+            battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
+            if (Player* player = Object::ToPlayer(invoker))
+                battleground->UpdatePvpStat(player, PVP_STAT_BASES_DEFENDED, 1);
+        }
+        else if (info->capturePoint.CaptureEventAlliance == eventId)
+            battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_ALLIANCE);
+        else if (info->capturePoint.CaptureEventHorde == eventId)
+            battleground->PlaySoundToAll(BG_AB_SOUND_NODE_CAPTURED_HORDE);
     }
 
     void OnGameObjectCreate(GameObject* gameObject) override
@@ -559,9 +300,6 @@ struct battleground_arathi_basin : BattlegroundScript
 
         switch (gameObject->GetEntry())
         {
-            case BG_AB_OBJECTID_GHOST_GATE:
-                _gameobjectsToRemoveOnMatchStart.push_back(gameObject->GetGUID());
-                break;
             case BG_AB_OBJECTID_ALLIANCE_DOOR:
             case BG_AB_OBJECTID_HORDE_DOOR:
                 _doors.push_back(gameObject->GetGUID());
@@ -593,8 +331,6 @@ private:
     uint32 _honorTics;
     uint32 _reputationTics;
 
-    GuidVector _gameobjectsToRemoveOnMatchStart;
-    GuidVector _creaturesToRemoveOnMatchStart;
     GuidVector _doors;
     GuidVector _capturePoints;
 };
