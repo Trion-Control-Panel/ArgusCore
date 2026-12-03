@@ -686,7 +686,22 @@ void BattlePayMgr::FillDistributionProduct(WorldPackets::BattlePay::BattlePayDis
     packetProduct.Type = product->Type;
 
     if (product->WebsiteType == Battlepay::CharacterBoost)
-        packetProduct.UnkBits = product->ScriptName.find("level90") != std::string::npos ? 1 : 2;
+    {
+        // What the 7.3.5.26972 client checks before it counts a distribution as a character boost and shows the Boost
+        // button at character select (read from the client: the function behind C_SharedCharacterServices.
+        // GetUpgradeDistributions, and the reader of the product structure):
+        //   - the distribution is not revoked, has Status 1 (Available) and carries a product
+        //   - product Type (uint8) is 1
+        //   - product UnkInt4 is the boost type: the key of the table the function returns, matched by the UI against
+        //     CharacterServiceInfo.db2 BoostType (1 = Level 90 Boost, 2 = Level 100 Boost)
+        //   - product UnkInt5 bit 0x80 makes it a free boost ("hasFree"), without it a purchased one ("hasPaid")
+        // UnkBits alone, which was all that was sent before, is not looked at for this.
+        uint32 boostType = product->ScriptName.find("level90") != std::string::npos ? 1 : 2;
+        packetProduct.Type = 1;
+        packetProduct.UnkInt4 = boostType;
+        packetProduct.UnkInt5 = 0x80;
+        packetProduct.UnkBits = boostType;
+    }
 
     auto [hasDisplay, display] = WriteDisplayInfo(product->DisplayInfoID, localeIndex);
     if (hasDisplay)
