@@ -170,6 +170,14 @@ public:
         return _remotePort;
     }
 
+    /// Replaces the address of the peer with the one of the real client when the connection comes through a proxy.
+    /// Only for connection initializers, before anything else has read the address (see ProxyProtocolConnectionInitializer)
+    void SetRemoteEndpoint(boost::asio::ip::address const& address, uint16 port)
+    {
+        _remoteAddress = UnmapV4Address(address);
+        _remotePort = port;
+    }
+
     template <SocketReadCallback Callback>
     void AsyncRead(Callback&& callback)
     {

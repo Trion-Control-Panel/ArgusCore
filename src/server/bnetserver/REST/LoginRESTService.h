@@ -59,6 +59,7 @@ public:
 
     std::string const& GetHostnameForClient(boost::asio::ip::address const& address) const;
     uint16 GetPort() const { return _port; }
+    bool IsProxyProtocolEnabled() const { return _proxyProtocolEnabled; }
 
     std::shared_ptr<Trinity::Net::Http::SessionState> CreateNewSessionState(boost::asio::ip::address const& address) override;
 
@@ -86,6 +87,7 @@ private:
     std::vector<boost::asio::ip::address> _addresses;
     std::size_t _firstLocalAddressIndex; // index inside _addresses where the first local address can be found
     uint32 _loginTicketDuration;
+    bool _proxyProtocolEnabled = false;
 };
 }
 

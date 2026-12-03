@@ -42,6 +42,8 @@ public:
 
     std::size_t GetApplicationSendBufferSize() const { return _socketApplicationSendBufferSize; }
 
+    bool IsProxyProtocolEnabled() const { return _proxyProtocolEnabled; }
+
 protected:
     WorldSocketMgr();
 
@@ -51,6 +53,7 @@ private:
     int32 _socketSystemSendBufferSize;
     int32 _socketApplicationSendBufferSize;
     bool _tcpNoDelay;
+    bool _proxyProtocolEnabled;
 };
 
 #define sWorldSocketMgr WorldSocketMgr::Instance()

@@ -29,6 +29,7 @@
 #include "IpBanCheckConnectionInitializer.h"
 #include "PacketLog.h"
 #include "ProtobufJSON.h"
+#include "ProxyProtocolConnectionInitializer.h"
 #include "RealmList.h"
 #include "RBAC.h"
 #include "RealmList.pb.h"
@@ -38,6 +39,8 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "WorldSocketMgr.h"
+#include <boost/container/static_vector.hpp>
 #include <zlib.h>
 
 #pragma pack(push, 1)
@@ -119,14 +122,17 @@ private:
 void WorldSocket::Start()
 {
     // build initializer chain
-    std::array<std::shared_ptr<Trinity::Net::SocketConnectionInitializer>, 3> initializers =
-    { {
-        std::make_shared<Trinity::Net::IpBanCheckConnectionInitializer<WorldSocket>>(this),
-        std::make_shared<WorldSocketProtocolInitializer>(this),
-        std::make_shared<Trinity::Net::ReadConnectionInitializer<WorldSocket>>(this),
-    } };
+    boost::container::static_vector<std::shared_ptr<Trinity::Net::SocketConnectionInitializer>, 4> initializers;
 
-    Trinity::Net::SocketConnectionInitializer::SetupChain(initializers)->Start();
+    // must come first: the ip ban check needs the address of the real client
+    if (sWorldSocketMgr.IsProxyProtocolEnabled())
+        initializers.stable_emplace_back(std::make_shared<Trinity::Net::ProxyProtocolConnectionInitializer<WorldSocket>>(this));
+
+    initializers.stable_emplace_back(std::make_shared<Trinity::Net::IpBanCheckConnectionInitializer<WorldSocket>>(this));
+    initializers.stable_emplace_back(std::make_shared<WorldSocketProtocolInitializer>(this));
+    initializers.stable_emplace_back(std::make_shared<Trinity::Net::ReadConnectionInitializer<WorldSocket>>(this));
+
+    Trinity::Net::SocketConnectionInitializer::SetupChain(std::span(initializers.data(), initializers.size()))->Start();
 }
 
 Trinity::Net::SocketReadCallbackResult WorldSocketProtocolInitializer::ReadHandler()

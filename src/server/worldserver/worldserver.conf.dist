@@ -3329,6 +3329,21 @@ Network.OutUBuff = 65536
 Network.TcpNodelay = 1
 
 #
+#    Network.EnableProxyProtocol
+#        Description: Read a PROXY protocol header (version 1 or 2) at the start of every connection
+#                     to the world and instance ports and use the client address found in it for
+#                     ip bans, logging and everything else that works with the address of a player.
+#                     Enable only when the server is reached through a TCP proxy that sends this
+#                     header (HAProxy "send-proxy" / "send-proxy-v2", nginx "proxy_protocol on").
+#                     Connections that do not start with the header are closed, so direct
+#                     connections stop working. The ports must be reachable by the proxy only
+#                     (firewall): anybody who can connect directly can claim any address.
+#        Default:     0 - (Disabled, the address of the connection is the address of the client)
+#                     1 - (Enabled, every connection must start with a PROXY protocol header)
+
+Network.EnableProxyProtocol = 0
+
+#
 ###################################################################################################
 
 ###################################################################################################

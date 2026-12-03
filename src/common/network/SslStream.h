@@ -128,6 +128,12 @@ public:
         return _sslSocket.next_layer().remote_endpoint();
     }
 
+    // the stream below the TLS layer, for what is exchanged in clear before the handshake (PROXY protocol header)
+    WrappedStream& next_layer()
+    {
+        return _sslSocket.next_layer();
+    }
+
     // ssl api
     template<typename HandshakeHandlerType>
     decltype(auto) async_handshake(boost::asio::ssl::stream_base::handshake_type type, HandshakeHandlerType&& handler)

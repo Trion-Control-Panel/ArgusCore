@@ -37,7 +37,8 @@ public:
     }
 };
 
-WorldSocketMgr::WorldSocketMgr() : BaseSocketMgr(), _socketSystemSendBufferSize(-1), _socketApplicationSendBufferSize(65536), _tcpNoDelay(true)
+WorldSocketMgr::WorldSocketMgr() : BaseSocketMgr(), _socketSystemSendBufferSize(-1), _socketApplicationSendBufferSize(65536), _tcpNoDelay(true),
+    _proxyProtocolEnabled(false)
 {
 }
 
@@ -52,6 +53,9 @@ WorldSocketMgr& WorldSocketMgr::Instance()
 bool WorldSocketMgr::StartNetwork(Trinity::Asio::IoContext& ioContext, std::string const& bindIp, uint16 port, int threadCount)
 {
     _tcpNoDelay = sConfigMgr->GetBoolDefault("Network.TcpNodelay", true);
+    _proxyProtocolEnabled = sConfigMgr->GetBoolDefault("Network.EnableProxyProtocol", false);
+    if (_proxyProtocolEnabled)
+        TC_LOG_INFO("server.loading", "PROXY protocol enabled: only connections that start with a PROXY protocol header are accepted");
 
     int const max_connections = TRINITY_MAX_LISTEN_CONNECTIONS;
     TC_LOG_DEBUG("misc", "Max allowed socket connections {}", max_connections);

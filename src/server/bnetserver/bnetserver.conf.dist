@@ -91,6 +91,23 @@ LoginREST.TicketDuration=3600
 BindIP = "::"
 
 #
+#    Network.EnableProxyProtocol
+#        Description: Read a PROXY protocol header (version 1 or 2) at the start of every connection
+#                     to BattlenetPort and LoginREST.Port and use the client address found in it for
+#                     ip bans, logging and everything else that works with the address of a client.
+#                     Enable only when the server is reached through a TCP proxy that sends this
+#                     header (HAProxy "send-proxy" / "send-proxy-v2", nginx "proxy_protocol on").
+#                     The proxy must forward both ports as plain TCP, without terminating TLS.
+#                     Connections that do not start with the header are closed, so direct
+#                     connections stop working. The ports must be reachable by the proxy only
+#                     (firewall): anybody who can connect directly can claim any address.
+#                     LoginREST.ExternalAddress must be the address of the proxy.
+#        Default:     0 - (Disabled, the address of the connection is the address of the client)
+#                     1 - (Enabled, every connection must start with a PROXY protocol header)
+
+Network.EnableProxyProtocol = 0
+
+#
 #    PidFile
 #        Description: Auth server PID file.
 #        Example:     "./bnetserver.pid"  - (Enabled)

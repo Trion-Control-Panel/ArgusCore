@@ -126,6 +126,7 @@ bool LoginRESTService::StartNetwork(Trinity::Asio::IoContext& ioContext, std::st
     input->set_label("Log In");
 
     _loginTicketDuration = sConfigMgr->GetIntDefault("LoginREST.TicketDuration"sv, 3600);
+    _proxyProtocolEnabled = sConfigMgr->GetBoolDefault("Network.EnableProxyProtocol"sv, false);
 
     MigrateLegacyPasswordHashes();
 

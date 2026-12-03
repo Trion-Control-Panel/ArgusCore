@@ -29,16 +29,19 @@
 #include "LoginRESTService.h"
 #include "MapUtils.h"
 #include "ProtobufJSON.h"
+#include "ProxyProtocolConnectionInitializer.h"
 #include "QueryCallback.h"
 #include "RealmList.h"
 #include "RealmList.pb.h"
 #include "ServiceDispatcher.h"
+#include "SessionManager.h"
 #include "SslContext.h"
 #include "Timezone.h"
 #include "attribute_types.pb.h"
 #include "challenge_service.pb.h"
 #include "game_utilities_service.pb.h"
 #include "rpc_types.pb.h"
+#include <boost/container/static_vector.hpp>
 #include <rapidjson/document.h>
 #include <zlib.h>
 
@@ -95,14 +98,17 @@ void Battlenet::Session::Start()
     TC_LOG_TRACE("session", "{} Accepted connection", GetClientInfo());
 
     // build initializer chain
-    std::array<std::shared_ptr<Trinity::Net::SocketConnectionInitializer>, 3> initializers =
-    { {
-        std::make_shared<Trinity::Net::IpBanCheckConnectionInitializer<Session>>(this),
-        std::make_shared<Trinity::Net::SslHandshakeConnectionInitializer<Session>>(this),
-        std::make_shared<Trinity::Net::ReadConnectionInitializer<Session>>(this),
-    } };
+    boost::container::static_vector<std::shared_ptr<Trinity::Net::SocketConnectionInitializer>, 4> initializers;
 
-    Trinity::Net::SocketConnectionInitializer::SetupChain(initializers)->Start();
+    // must come first: the header precedes the TLS handshake and the ip ban check needs the address of the real client
+    if (sSessionMgr.IsProxyProtocolEnabled())
+        initializers.stable_emplace_back(std::make_shared<Trinity::Net::ProxyProtocolConnectionInitializer<Session>>(this));
+
+    initializers.stable_emplace_back(std::make_shared<Trinity::Net::IpBanCheckConnectionInitializer<Session>>(this));
+    initializers.stable_emplace_back(std::make_shared<Trinity::Net::SslHandshakeConnectionInitializer<Session>>(this));
+    initializers.stable_emplace_back(std::make_shared<Trinity::Net::ReadConnectionInitializer<Session>>(this));
+
+    Trinity::Net::SocketConnectionInitializer::SetupChain(std::span(initializers.data(), initializers.size()))->Start();
 }
 
 bool Battlenet::Session::Update()

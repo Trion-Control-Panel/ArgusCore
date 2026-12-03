@@ -16,10 +16,16 @@
  */
 
 #include "SessionManager.h"
+#include "Config.h"
+#include "Log.h"
 #include "Util.h"
 
 bool Battlenet::SessionManager::StartNetwork(Trinity::Asio::IoContext& ioContext, std::string const& bindIp, uint16 port, int threadCount)
 {
+    _proxyProtocolEnabled = sConfigMgr->GetBoolDefault("Network.EnableProxyProtocol", false);
+    if (_proxyProtocolEnabled)
+        TC_LOG_INFO("server.bnetserver", "PROXY protocol enabled: only connections that start with a PROXY protocol header are accepted");
+
     if (!BaseSocketMgr::StartNetwork(ioContext, bindIp, port, threadCount))
         return false;
 

@@ -32,8 +32,13 @@ namespace Battlenet
 
         bool StartNetwork(Trinity::Asio::IoContext& ioContext, std::string const& bindIp, uint16 port, int threadCount = 1) override;
 
+        bool IsProxyProtocolEnabled() const { return _proxyProtocolEnabled; }
+
     protected:
         Trinity::Net::NetworkThread<Session>* CreateThreads() const override;
+
+    private:
+        bool _proxyProtocolEnabled = false;
     };
 }
 
