@@ -1377,6 +1377,16 @@ void WorldSession::HandleSetBackpackAutosortDisabled(WorldPackets::Item::SetBack
     _player->SetBackpackAutoSortDisabled(setBackpackAutosortDisabled.Disable);
 }
 
+void WorldSession::HandleSetInsertItemsLeftToRight(WorldPackets::Item::SetInsertItemsLeftToRight const& setInsertItemsLeftToRight)
+{
+    _player->SetInsertItemsLeftToRight(setInsertItemsLeftToRight.Enable);
+}
+
+void WorldSession::HandleSetSortBagsRightToLeft(WorldPackets::Item::SetSortBagsRightToLeft const& setSortBagsRightToLeft)
+{
+    _player->SetSortBagsRightToLeft(setSortBagsRightToLeft.Enable);
+}
+
 void WorldSession::HandleSetBankAutosortDisabled(WorldPackets::Item::SetBankAutosortDisabled const& setBankAutosortDisabled)
 {
     _player->SetBankAutoSortDisabled(setBankAutosortDisabled.Disable);

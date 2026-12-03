@@ -605,6 +605,21 @@ enum PlayerExtraFlags
     PLAYER_EXTRA_HAS_RACE_CHANGED           = 0x0200,
     PLAYER_EXTRA_GRANTED_LEVELS_FROM_RAF    = 0x0400,
     PLAYER_EXTRA_LEVEL_BOOSTED              = 0x0800,
+
+    // interface options the client leaves to the server to remember
+    PLAYER_EXTRA_INSERT_ITEMS_LEFT_TO_RIGHT = 0x1000,       // bag option "Insert items left to right" (CMSG_SET_INSERT_ITEMS_LEFT_TO_RIGHT)
+    PLAYER_EXTRA_SORT_BAGS_RIGHT_TO_LEFT    = 0x2000,       // bag option "Sort bags right to left" (CMSG_SET_SORT_BAGS_RIGHT_TO_LEFT)
+};
+
+// Bytes of PLAYER_FIELD_INSERT_ITEMS_LEFT_TO_RIGHT. Despite its name the field holds four one-byte bag options: the
+// 7.3.5.26972 client reads GetBackpackAutosortDisabled, GetBankAutosortDisabled, GetSortBagsRightToLeft and
+// GetInsertItemsLeftToRight from its bytes 0 to 3.
+enum PlayerBagOptionBytes : uint8
+{
+    PLAYER_BAG_OPTION_BACKPACK_AUTOSORT_DISABLED = 0,
+    PLAYER_BAG_OPTION_BANK_AUTOSORT_DISABLED     = 1,
+    PLAYER_BAG_OPTION_SORT_BAGS_RIGHT_TO_LEFT    = 2,
+    PLAYER_BAG_OPTION_INSERT_ITEMS_LEFT_TO_RIGHT = 3
 };
 
 // 2^n values
@@ -1437,10 +1452,14 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         void SetBankBagSlotCount(uint8 count) { SetByteValue(PLAYER_BYTES_3, PLAYER_BYTES_3_OFFSET_BANK_BAG_SLOTS, count); }
 
         // TODO: TheLegionPreservationProject: find update field for these
-        bool IsBackpackAutoSortDisabled() const { return false; }
-        void SetBackpackAutoSortDisabled(bool /*disabled*/) { }
-        bool IsBankAutoSortDisabled() const { return false; }
-        void SetBankAutoSortDisabled(bool /*disabled*/) { }
+        bool IsBackpackAutoSortDisabled() const { return GetByteValue(PLAYER_FIELD_INSERT_ITEMS_LEFT_TO_RIGHT, PLAYER_BAG_OPTION_BACKPACK_AUTOSORT_DISABLED) != 0; }
+        void SetBackpackAutoSortDisabled(bool disabled) { SetByteValue(PLAYER_FIELD_INSERT_ITEMS_LEFT_TO_RIGHT, PLAYER_BAG_OPTION_BACKPACK_AUTOSORT_DISABLED, disabled ? 1 : 0); }
+        bool GetInsertItemsLeftToRight() const { return (m_ExtraFlags & PLAYER_EXTRA_INSERT_ITEMS_LEFT_TO_RIGHT) != 0; }
+        void SetInsertItemsLeftToRight(bool enable);
+        bool GetSortBagsRightToLeft() const { return (m_ExtraFlags & PLAYER_EXTRA_SORT_BAGS_RIGHT_TO_LEFT) != 0; }
+        void SetSortBagsRightToLeft(bool enable);
+        bool IsBankAutoSortDisabled() const { return GetByteValue(PLAYER_FIELD_INSERT_ITEMS_LEFT_TO_RIGHT, PLAYER_BAG_OPTION_BANK_AUTOSORT_DISABLED) != 0; }
+        void SetBankAutoSortDisabled(bool disabled) { SetByteValue(PLAYER_FIELD_INSERT_ITEMS_LEFT_TO_RIGHT, PLAYER_BAG_OPTION_BANK_AUTOSORT_DISABLED, disabled ? 1 : 0); }
 
         EnumFlag<BagSlotFlags> GetBagSlotFlags(uint32 bagIndex) const { return static_cast<BagSlotFlags>(GetUInt32Value(PLAYER_FIELD_BAG_SLOT_FLAGS + bagIndex)); }
         void SetBagSlotFlag(uint32 bagIndex, EnumFlag<BagSlotFlags> flags) { SetFlag(PLAYER_FIELD_BAG_SLOT_FLAGS + bagIndex, flags.AsUnderlyingType()); }

@@ -9501,6 +9501,28 @@ InventoryResult Player::CanStoreNewItem(uint8 bag, uint8 slot, ItemPosCountVec& 
     return CanStoreItem(bag, slot, dest, item, count, nullptr, false, no_space_count);
 }
 
+void Player::SetInsertItemsLeftToRight(bool enable)
+{
+    // The client shows the option from its byte of the update field and expects the server to keep it: it is stored
+    // with the server-internal extra flags, which are saved with the character.
+    if (enable)
+        m_ExtraFlags |= PLAYER_EXTRA_INSERT_ITEMS_LEFT_TO_RIGHT;
+    else
+        m_ExtraFlags &= ~PLAYER_EXTRA_INSERT_ITEMS_LEFT_TO_RIGHT;
+
+    SetByteValue(PLAYER_FIELD_INSERT_ITEMS_LEFT_TO_RIGHT, PLAYER_BAG_OPTION_INSERT_ITEMS_LEFT_TO_RIGHT, enable ? 1 : 0);
+}
+
+void Player::SetSortBagsRightToLeft(bool enable)
+{
+    if (enable)
+        m_ExtraFlags |= PLAYER_EXTRA_SORT_BAGS_RIGHT_TO_LEFT;
+    else
+        m_ExtraFlags &= ~PLAYER_EXTRA_SORT_BAGS_RIGHT_TO_LEFT;
+
+    SetByteValue(PLAYER_FIELD_INSERT_ITEMS_LEFT_TO_RIGHT, PLAYER_BAG_OPTION_SORT_BAGS_RIGHT_TO_LEFT, enable ? 1 : 0);
+}
+
 InventoryResult Player::CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* pItem, bool swap /*= false*/) const
 {
     if (!pItem)
@@ -17827,6 +17849,9 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
         TC_LOG_WARN("entities.player.loading", "Player::LoadFromDB: Player ({}) has invalid taximask ({}) in DB. Forced partial load.", GetGUID().ToString(), fields.taximask);
 
     uint32 extraflags = fields.extra_flags;
+
+    SetInsertItemsLeftToRight((extraflags & PLAYER_EXTRA_INSERT_ITEMS_LEFT_TO_RIGHT) != 0);
+    SetSortBagsRightToLeft((extraflags & PLAYER_EXTRA_SORT_BAGS_RIGHT_TO_LEFT) != 0);
 
     _LoadPetStable(fields.summonedPetNumber, holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_PET_SLOTS));
 

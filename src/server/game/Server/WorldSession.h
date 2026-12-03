@@ -479,6 +479,8 @@ namespace WorldPackets
         class ChangeBankBagSlotFlag;
         class SetBackpackAutosortDisabled;
         class SetBankAutosortDisabled;
+        class SetInsertItemsLeftToRight;
+        class SetSortBagsRightToLeft;
     }
 
     namespace LFG
@@ -1550,6 +1552,8 @@ class TC_GAME_API WorldSession
         void HandleChangeBankBagSlotFlag(WorldPackets::Item::ChangeBankBagSlotFlag const& changeBankBagSlotFlag);
         void HandleSetBackpackAutosortDisabled(WorldPackets::Item::SetBackpackAutosortDisabled const& setBackpackAutosortDisabled);
         void HandleSetBankAutosortDisabled(WorldPackets::Item::SetBankAutosortDisabled const& setBankAutosortDisabled);
+        void HandleSetInsertItemsLeftToRight(WorldPackets::Item::SetInsertItemsLeftToRight const& setInsertItemsLeftToRight);
+        void HandleSetSortBagsRightToLeft(WorldPackets::Item::SetSortBagsRightToLeft const& setSortBagsRightToLeft);
 
         void HandleAttackSwingOpcode(WorldPackets::Combat::AttackSwing& packet);
         void HandleAttackStopOpcode(WorldPackets::Combat::AttackStop& packet);

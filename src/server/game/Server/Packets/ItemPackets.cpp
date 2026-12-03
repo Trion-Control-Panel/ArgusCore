@@ -397,6 +397,18 @@ void SetBackpackAutosortDisabled::Read()
     _worldPacket >> Bits<1>(Disable);
 }
 
+void SetInsertItemsLeftToRight::Read()
+{
+    // one bit, confirmed against the 7.3.5.26972 client's writer for this opcode
+    _worldPacket >> Bits<1>(Enable);
+}
+
+void SetSortBagsRightToLeft::Read()
+{
+    // one bit, confirmed against the 7.3.5.26972 client's writer for this opcode
+    _worldPacket >> Bits<1>(Enable);
+}
+
 void SetBankAutosortDisabled::Read()
 {
     _worldPacket >> Bits<1>(Disable);
