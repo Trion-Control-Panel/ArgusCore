@@ -183,8 +183,8 @@ namespace Battlepay
 
     struct DisplayInfo
     {
-        uint32 CreatureDisplayInfoID = 0;
-        uint32 VisualsId = 0;
+        uint32 IconFileDataID = 0;  // battlepay_display_info.FileDataID - icon of the tile
+        uint32 ModelSceneID = 0;    // battlepay_display_info.UiModelSceneID - scene override for the tile, normally 0
         uint32 Flags = 0;
         std::string Name1;
         std::string Name2;

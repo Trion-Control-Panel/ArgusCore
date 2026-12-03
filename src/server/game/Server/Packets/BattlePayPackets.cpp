@@ -21,8 +21,8 @@
 
 ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePay::ProductDisplayInfo const& displayInfo)
 {
-    data.WriteBit(displayInfo.CreatureDisplayInfoID.has_value());
-    data.WriteBit(displayInfo.VisualsId.has_value());
+    data.WriteBit(displayInfo.IconFileDataID.has_value());
+    data.WriteBit(displayInfo.ModelSceneID.has_value());
 
     data.WriteBits(displayInfo.Name1.length(), 10);
     data.WriteBits(displayInfo.Name2.length(), 10);
@@ -37,11 +37,11 @@ ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::BattlePay::ProductDisplay
 
     data << static_cast<uint32>(displayInfo.Visuals.size());
 
-    if (displayInfo.CreatureDisplayInfoID)
-        data << *displayInfo.CreatureDisplayInfoID;
+    if (displayInfo.IconFileDataID)
+        data << *displayInfo.IconFileDataID;
 
-    if (displayInfo.VisualsId)
-        data << *displayInfo.VisualsId;
+    if (displayInfo.ModelSceneID)
+        data << *displayInfo.ModelSceneID;
 
     data.WriteString(displayInfo.Name1);
     data.WriteString(displayInfo.Name2);
@@ -362,15 +362,17 @@ WorldPacket const* WorldPackets::BattlePay::ProductListResponse::Write()
         _worldPacket << shopData.VasServiceType;
         _worldPacket << shopData.StoreDeliveryType;
 
-        // NOTE: FlushBits() intentionally comes AFTER the conditional DisplayInfo write, not
-        // before - DisplayInfo's own operator<< starts with more WriteBit/WriteBits calls that
-        // must pack into the SAME bit-group as the "has value" bit above (matching the
-        // reference's real client-observed wire layout). Flushing early here inserts 7 bits of
-        // wrong padding and shifts every byte after it - this exact bug caused the client to
-        // reject the whole product list ("temporarily unavailable") on the first real test.
-        if (_worldPacket.WriteBit(shopData.DisplayInfo.has_value()))
-            _worldPacket << *shopData.DisplayInfo;
+        // The "has display info" bit is a byte of its own, and the display info starts on the next byte. Read from the
+        // 7.3.5.26972 client (shop entry reader): one byte, its top bit is the flag, and only then the display info
+        // reader is called, which begins by reading a fresh byte for its own bits.
+        // This used to write the display info into the same bit group and flush afterwards. With no display info both
+        // layouts are the same single zero byte, which is why the shop worked as long as battlepay_shop_entry.
+        // DisplayInfoID stayed 0; the first entry that carried one shifted everything behind it, and the client died
+        // with "Not enough memory" while reading the garbage (ARGUSCORE_FIXES.md, BattlePay Phase 2, Follow-up 4/5).
+        _worldPacket.WriteBit(shopData.DisplayInfo.has_value());
         _worldPacket.FlushBits();
+        if (shopData.DisplayInfo)
+            _worldPacket << *shopData.DisplayInfo;
     }
 
     return &_worldPacket;

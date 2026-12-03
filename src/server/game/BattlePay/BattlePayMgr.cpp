@@ -140,7 +140,7 @@ void BattlePayMgr::LoadDisplayInfos()
     uint32 oldMSTime = getMSTime();
     _displayInfos.clear();
 
-    QueryResult result = WorldDatabase.Query("SELECT DisplayInfoId, CreatureDisplayInfoID, FileDataID, Flags, Name1, Name2, Name3, Name4 FROM battlepay_display_info");
+    QueryResult result = WorldDatabase.Query("SELECT DisplayInfoId, FileDataID, UiModelSceneID, Flags, Name1, Name2, Name3, Name4 FROM battlepay_display_info");
     if (!result)
     {
         TC_LOG_INFO("server.loading", ">> Loaded 0 battlepay display infos. DB table `battlepay_display_info` is empty.");
@@ -152,8 +152,8 @@ void BattlePayMgr::LoadDisplayInfos()
         Field* fields = result->Fetch();
 
         Battlepay::DisplayInfo displayInfo;
-        displayInfo.CreatureDisplayInfoID = fields[1].GetUInt32();
-        displayInfo.VisualsId = fields[2].GetUInt32();
+        displayInfo.IconFileDataID = fields[1].GetUInt32();
+        displayInfo.ModelSceneID = fields[2].GetUInt32();
         displayInfo.Flags = fields[3].GetUInt32();
         displayInfo.Name1 = fields[4].GetString();
         displayInfo.Name2 = fields[5].GetString();
@@ -501,18 +501,24 @@ std::tuple<bool, WorldPackets::BattlePay::ProductDisplayInfo> BattlePayMgr::Writ
     if (displayLocale)
         ObjectMgr::GetLocaleString(displayLocale->Name4, localeIndex, info.Name4);
 
-    if (displayInfo->CreatureDisplayInfoID != 0)
-        info.CreatureDisplayInfoID = displayInfo->CreatureDisplayInfoID;
+    // What the 7.3.5.26972 client does with a display info (its shared-data builder, entry display info first and the
+    // product info's as fallback, field by field):
+    //   first optional  -> "texture": the icon of the tile
+    //   second optional -> "modelSceneID": a UiModelScene that overrides the scene of the tile's models
+    //   Visuals         -> "cards": the 3D models, each with its own creature display and scene
+    // The reference cores call the first one CreatureDisplayInfoID and the second one VisualsId and put the icon into
+    // the second. A tile then asks for a scene with the id of an icon file and draws nothing, while the magnifier
+    // preview, which uses the scene of the card, works. Icon and models are independent of each other: a helm or a
+    // service has an icon and no model.
+    if (displayInfo->IconFileDataID != 0)
+        info.IconFileDataID = displayInfo->IconFileDataID;
 
-    if (displayInfo->VisualsId)
-    {
-        if (auto const* visuals = GetDisplayInfoVisuals(displayInfoID))
-        {
-            info.VisualsId = displayInfo->VisualsId;
-            for (WorldPackets::BattlePay::ProductDisplayVisualData const& visual : *visuals)
-                info.Visuals.push_back(visual);
-        }
-    }
+    if (displayInfo->ModelSceneID != 0)
+        info.ModelSceneID = displayInfo->ModelSceneID;
+
+    if (auto const* visuals = GetDisplayInfoVisuals(displayInfoID))
+        for (WorldPackets::BattlePay::ProductDisplayVisualData const& visual : *visuals)
+            info.Visuals.push_back(visual);
 
     if (displayInfo->Flags != 0)
         info.Flags = displayInfo->Flags;
@@ -604,6 +610,15 @@ void BattlePayMgr::SendProductList(WorldSession* session) const
         packetProduct.ProductID = product.ProductID;
         packetProduct.Flags = product.Flags;
         packetProduct.Type = product.Type;
+
+        // The field sent as "Flags" is, to the 7.3.5.26972 client, the item of the product: its tile builder copies it,
+        // when it is not 0, to the "itemID" the shop UI shows an item tooltip for while the mouse is over the tile
+        // (the names of these product fields come from the reference cores and are shuffled; the real flags are the
+        // field sent as UnkInt5). A product that delivers exactly one item gets that tooltip.
+        // Only for a session that is in the world: the shop can also be opened at character select, where the client
+        // has no GameTooltip, and its own tooltip code then fails with a Lua error on every tile the mouse touches.
+        if (product.Items.size() == 1 && !packetProduct.Flags && session->GetPlayer())
+            packetProduct.Flags = product.Items.front().ItemID;
 
         if (product.WebsiteType == Battlepay::CharacterBoost)
             packetProduct.UnkBits = product.ScriptName.find("level90") != std::string::npos ? 1 : 2;

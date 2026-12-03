@@ -177,16 +177,16 @@ namespace WorldPackets
 
         struct ProductDisplayVisualData
         {
-            uint32 DisplayId = 0;
-            uint32 VisualId = 0;
+            uint32 DisplayId = 0;   // CreatureDisplayInfo of the model
+            uint32 VisualId = 0;    // UiModelScene it is shown in; must have an actor tagged "item"
             std::string ProductName;
         };
 
         struct ProductDisplayInfo
         {
             std::vector<ProductDisplayVisualData> Visuals;
-            Optional<uint32> CreatureDisplayInfoID;
-            Optional<uint32> VisualsId;
+            Optional<uint32> IconFileDataID;    // shop UI "texture"
+            Optional<uint32> ModelSceneID;      // shop UI "modelSceneID": UiModelScene override for the tile
             Optional<uint32> Flags;
             // Genuine wire-format unknowns in the reference (DestinyCore/AshamaneCore never
             // identified these either) - ported as-is rather than guessed at or omitted.

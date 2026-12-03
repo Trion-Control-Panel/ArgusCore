@@ -23,21 +23,38 @@ battlepay_product_item     (one row per item the product delivers, quantity incl
 ```
 
 `battlepay_product`, `battlepay_shop_entry`, and `battlepay_display_info` all separately reference a
-**display info** row (`battlepay_display_info.DisplayInfoId`) for the name/description text. Point
+**display info** row (`battlepay_display_info.DisplayInfoId`) for the name, description, icon and models. Point
 all three at the *same* `DisplayInfoId` for a given product - the loader doesn't require it, but
 nothing stops the name from disagreeing across the two, which reads as a bug to a player.
 
-## Known limitation: real icons / 3D model preview
+## Icons and 3D models on the tiles
 
-Per-product icons and the "View in 3D" mount preview are **not implemented** - an attempt was made and
-reverted after it caused a real client crash ("Not enough memory"). See `ARGUSCORE_FIXES.md`
-("BattlePay Phase 2" -> Follow-up 3/4/5) for the full investigation before trying again; it needs a
-real packet capture or protocol documentation to move forward safely, neither of which is available
-locally. New products will show the client's placeholder "?" icon and no 3D model - this is expected,
-not a regression.
+Both work (confirmed in game with the 7.3.5.26972 client). What the client does with a display info, read from the
+client itself:
 
-Leave `battlepay_display_info.FileDataID` at 0 and don't add `battlepay_display_info_visuals` rows for
-new products, matching what's currently shipped.
+| `battlepay_display_info` column | client use |
+|---|---|
+| `FileDataID` | icon of the tile (an `Item.IconFileDataID`, for example) |
+| `UiModelSceneID` | scene that overrides the scene of the tile's models; leave 0 |
+| `Name1` / `Name3` / `Name4` | name / description / tooltip |
+| `Flags` | display flags (hide price, never show the model, always show the icon, ...) |
+
+The 3D models are the `battlepay_display_info_visuals` rows of the display info: `DisplayId` is a
+CreatureDisplayInfo id, `VisualId` the UiModelScene the model is shown in. The shop puts the model on the actor
+tagged `item`, so only scenes that have one work. Centred: 10 (NormalizedScale 0.37, the default here), 77 (0.4),
+75 (0.5), 72 (0.7), 76 (0.9); 74 (0.25) and 62 (0.1) do not fit the model to the frame. Off-centre, tuned for
+particular products: 78-84, 100, 104, 105. A **higher** NormalizedScale shows the model **smaller** (tested in
+game), so pick 75 or 72 for a model that overflows its tile with 10. The scenes of the mount and pet
+journals (`Mount.UiModelSceneID`, `BattlePetSpecies.CardUIModelSceneID`) have no `item` actor and show nothing.
+A tile with a model shows the model, one without shows the icon.
+
+The client draws a tile from the display info of the **shop entry** (`battlepay_shop_entry.DisplayInfoID`) and falls
+back, field by field, to the product's. Point both at the same row.
+
+History, so nobody repeats it: the reference cores put the icon into the second optional of the display info
+("VisualsId"), which is the scene override - tiles then ask for a scene with the id of an icon file and stay empty
+while the preview works. And a shop entry that carried a display info used to crash the client ("Not enough
+memory") because its presence bit was written into the wrong byte; fixed in `ProductListResponse::Write`.
 
 ## Adding a new tab (product group)
 
@@ -64,9 +81,9 @@ INSERT INTO `battlepay_product_group` (`GroupID`, `Name`, `IconFileDataID`, `Dis
 Four inserts, using product ID `4` and display info ID `4` as an example (pick unused IDs):
 
 ```sql
--- 1. Display info: the name/description text shown on the tile.
-INSERT INTO `battlepay_display_info` (`DisplayInfoId`, `Name1`, `Name3`) VALUES
-(4, 'Bag of Fireworks', 'A bundle of festival fireworks.');
+-- 1. Display info: name, description and icon of the tile.
+INSERT INTO `battlepay_display_info` (`DisplayInfoId`, `FileDataID`, `Name1`, `Name3`) VALUES
+(4, 133858, 'Bag of Fireworks', 'A bundle of festival fireworks.'); -- FileDataID: look up Item.IconFileDataID of the item
 
 -- 2. The product itself: price and classification.
 INSERT INTO `battlepay_product` (`ProductID`, `Type`, `WebsiteType`, `DisplayInfoID`, `ShopPointsPrice`) VALUES
@@ -81,15 +98,14 @@ INSERT INTO `battlepay_product_item` (`ProductID`, `ItemID`, `Quantity`) VALUES
 (4, 21100, 5); -- 5x Firework - Blue
 
 -- 4. Where it shows up: which tab, in what order.
-INSERT INTO `battlepay_shop_entry` (`GroupID`, `ProductID`, `Ordering`) VALUES
-(100, 4, 0);
+INSERT INTO `battlepay_shop_entry` (`GroupID`, `ProductID`, `Ordering`, `DisplayInfoID`) VALUES
+(100, 4, 0, 4);
 ```
 
 Notes:
 - `ShopPointsPrice` is the single account-wide currency price (see the "BattlePay Phase 2" entry in
   `ARGUSCORE_FIXES.md` for why - the real client purchase flow has no per-purchase currency choice).
-- Leave `battlepay_shop_entry.DisplayInfoID` at its default (0). Setting it is what caused the client
-  crash referenced above.
+- Set `battlepay_shop_entry.DisplayInfoID` to the display info of the product: the tile is drawn from it.
 - A multi-item bundle just means multiple `battlepay_product_item` rows with the same `ProductID` -
   the client only shows a per-item tooltip breakdown when there's more than one (see
   `BattlePayMgr::SendProductList()`'s `packetItem.ItemID` handling).
