@@ -620,6 +620,7 @@ enum AtLoginFlags
     AT_LOGIN_CHANGE_FACTION    = 0x040,
     AT_LOGIN_CHANGE_RACE       = 0x080,
     AT_LOGIN_RESURRECT         = 0x100,
+    AT_LOGIN_BOOST_GEAR        = 0x200, // equip the gear of a character boost redeemed at character select (BattlePayMgr)
 };
 
 using QuestStatusMap = std::map<uint32, QuestStatusData>;

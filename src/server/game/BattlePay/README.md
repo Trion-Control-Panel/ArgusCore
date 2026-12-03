@@ -127,40 +127,31 @@ buying anything - via `BattlePayMgr::ApplyCharacterBoost`. **Important limitatio
 - Professions are **not** granted - no mechanism exists anywhere (local or reference) that grants actual
   profession recipes automatically, only raw skill values, which wouldn't be very useful on its own.
 
-## Character-select Character Boost (create/redeem a boosted character) - PARKED, button doesn't appear
+## Character-select Character Boost (create/redeem a boosted character)
 
-This is the *other*, separate boost entry point - the real retail "Boost" button at character select,
-letting a player boost a brand-new or existing character without ever being logged into it first. It's
-independent of the in-game `GrantsBoost` bonus above (different trigger, different mechanics - the
-target is guaranteed offline here) and uses its own credit system rather than a purchase.
+The retail "Boost" button at character select, letting a player boost a new or existing character without logging
+into it first. It is independent of the in-game `GrantsBoost` bonus above and uses its own credit system instead of a
+purchase.
 
-**Status: the redemption backend is fully built and confirmed correct, but the Boost button never
-appears on the real client, and there is currently no known way to fix that.** Confirmed via direct
-testing + diagnostics: the server sends a real, non-empty, non-crashing distribution object (credit ID,
-a real `DisplayInfo`-backed product, the same `UnkBits` CharacterBoost marker `SendProductList` uses) -
-the client just never recognizes it as a redeemable credit. Root cause (see `ARGUSCORE_FIXES.md` for
-the full investigation): the button's visibility is gated by two **native, client-side-only** calls,
-`C_SharedCharacterServices.GetUpgradeDistributions()` and `C_CharacterServices.
-GetCharacterServiceDisplayOrder()`, which key against something Blizzard's client code expects
-internally - not anything visible in the wire data we control. None of the three reference cores
-checked (`logs/DestinyCore`, `logs/AshamaneCore`, and a real production Legion 7.3.5 fork,
-`dufernst/LegionCore-7.3.5`) ever implemented this specific feature end to end, and no public packet
-capture of it exists. Unblocking this needs a real capture or documentation of that native keying -
-not something guessable from source code alone.
+**Status: works** (confirmed in game with the 7.3.5.26972 client).
 
-**What *is* real and working**, if the button problem ever gets solved (don't rip this out):
-- `battlepay_pending_boost` (auth DB) - credit tracking, granted via `.battlepay grantboost <account>
-  <level>` or direct DB access (`INSERT INTO battlepay_pending_boost (BattlenetAccountId, ProductID,
-  TargetLevel) VALUES (?, 200, ?)` - `ProductID` must reference a real, `DisplayInfo`-backed
-  `battlepay_product` row, `200` is the placeholder one seeded by `2026_08_15_00_world.sql`).
-- `BattlePayMgr::SendDistributionList` - sends the (correctly-formed, non-crashing) distribution list.
-- `BattlePayMgr::AssignDistributionToCharacter`, wired to `CMSG_BATTLE_PAY_DISTRIBUTION_ASSIGN_TO_TARGET`
-  - validates the credit and target character ownership, then calls `ApplyCharacterBoostOffline`
-  (raw-SQL mirror of the in-game `ApplyCharacterBoost` - level, gear via mail, flight, talents, gold,
-  since the target is always offline here) and marks the credit redeemed. This code path is untestable
-  end to end without the button working, but it's a straightforward, reviewable extension of the
-  already-proven-working in-game boost mechanics, not a leap of faith.
+- Credits live in `battlepay_pending_boost` (auth DB). Grant one with `.battlepay grantboost <account> <level>` or
+  `INSERT INTO battlepay_pending_boost (BattlenetAccountId, ProductID, TargetLevel) VALUES (?, 200, ?)`. `ProductID`
+  must be a real `battlepay_product` row with a display info; `200` is the one kept for this.
+- `BattlePayMgr::SendDistributionList` sends the credits. The client only counts one as a boost when the product has
+  Type 1, the boost type in the field sent as `UnkInt4` (1 = Level 90 Boost, 2 = Level 100 Boost, matched against
+  `CharacterServiceInfo.db2`) and, for a free boost, bit 0x80 in `UnkInt5`. See `FillDistributionProduct`.
+- `BattlePayMgr::AssignDistributionToCharacter` (`CMSG_BATTLE_PAY_DISTRIBUTION_ASSIGN_TO_TARGET`) validates the
+  credit and the character, then `ApplyCharacterBoostOffline` sets level, position, flying skills, gold and a clean
+  talent slate with SQL, since the character is offline.
+- Gear: the character is shown in the boost gear at once (`characters.equipmentCache` is rewritten), the items
+  themselves are equipped at the first login (`AT_LOGIN_BOOST_GEAR`, `EquipCharacterBoostGear`). What the character
+  wore goes to its bags, or by mail when they are full.
 
-**Recommendation:** use the in-game `GrantsBoost` purchase flow (above) for actual boosting today - it
-works. Only revisit this section if a real 7.3.5.26972 packet capture or documentation of
-`GetUpgradeDistributions`/`GetCharacterServiceDisplayOrder`'s native keying ever turns up.
+Known gaps:
+- The specialization chosen in the boost screen (`SpecializationID` of the assign packet) is not applied.
+- The client offers only the class's "recommended" specialization for the Level 100 Boost. That is client data
+  (`CharacterServiceInfo` flag plus `ChrSpecialization` flags), not something the server restricts.
+- The client does not play the cheer animation of its level-up effect at character select: its routine for a
+  character-select model applies only the model attachments and procedural effects of the visual kit.
+- A deleted boosted character does not give the credit back, as on retail.

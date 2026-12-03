@@ -30,8 +30,12 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RaceMask.h"
+#include "StringConvert.h"
+#include "StringFormat.h"
+#include "Util.h"
 #include "World.h"
 #include "WorldSession.h"
+#include <array>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -989,6 +993,10 @@ void BattlePayMgr::AssignDistributionToCharacter(WorldSession* session, WorldPac
             upgradeQueued.Character = targetCharacter;
             session->SendPacket(upgradeQueued.Write());
 
+            // SMSG_CHARACTER_UPGRADE_COMPLETE makes the client play its level-up effect on the character (spell visual kit
+            // 6375 plus sound 1440). The kit also lists the cheer animation, but the routine the 7.3.5 client uses for a
+            // character-select model only applies the kit's model attachments and procedural effects, so the cheer never
+            // plays there whatever the server does. Delaying this packet was tried and changes nothing.
             WorldPackets::BattlePay::UpgradeComplete upgradeComplete;
             upgradeComplete.CharacterGUID = targetCharacter;
             session->SendPacket(upgradeComplete.Write());
@@ -1186,6 +1194,64 @@ std::vector<uint32> BattlePayMgr::GetBoostGearItems(uint8 classId) const
     return items;
 }
 
+void BattlePayMgr::EquipCharacterBoostGear(Player* player) const
+{
+    std::vector<uint32> gearItems = GetBoostGearItems(player->GetClass());
+    if (gearItems.empty())
+        return;
+
+    // Free the equipment slots first: StoreNewItemInBestSlots only equips into an empty slot, and with the old gear
+    // still worn every boost item would land in the bags. Shirt and tabard are not part of the boost gear and stay.
+    // An artifact weapon stays too (a character can own one from level 98): it cannot be handled like plain gear.
+    std::vector<Item*> mailedItems;
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+    {
+        if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
+            continue;
+
+        Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (!item || item->GetTemplate()->GetArtifactID() || item->HasItemFlag(ITEM_FIELD_FLAG_CHILD))
+            continue;
+
+        if (player->CanUnequipItem(uint16(INVENTORY_SLOT_BAG_0) << 8 | slot, false) != EQUIP_ERR_OK)
+            continue;
+
+        ItemPosCountVec dest;
+        if (player->CanStoreItem(NULL_BAG, NULL_SLOT, dest, item, false) == EQUIP_ERR_OK)
+        {
+            player->RemoveItem(INVENTORY_SLOT_BAG_0, slot, true);
+            player->StoreItem(dest, item, true);
+        }
+        else
+        {
+            player->MoveItemFromInventory(INVENTORY_SLOT_BAG_0, slot, true);
+            item->DeleteFromInventoryDB(trans);
+            item->SetState(ITEM_CHANGED);
+            item->SaveToDB(trans);
+            mailedItems.push_back(item);
+        }
+    }
+
+    for (std::size_t i = 0; i < mailedItems.size(); i += MAX_MAIL_ITEMS)
+    {
+        MailDraft draft("Character Boost", "Your bags were full: this is the equipment your character wore before the boost.");
+        for (std::size_t j = i; j < mailedItems.size() && j < i + MAX_MAIL_ITEMS; ++j)
+            draft.AddItem(mailedItems[j]);
+
+        draft.SendMailTo(trans, player, MailSender(player, MAIL_STATIONERY_GM), MAIL_CHECK_MASK_COPIED);
+    }
+
+    CharacterDatabase.CommitTransaction(trans);
+
+    for (uint32 itemId : gearItems)
+    {
+        if (!player->StoreNewItemInBestSlots(itemId, 1, ItemContext::NONE))
+            TC_LOG_ERROR("server.battlepay", "BattlePay: EquipCharacterBoostGear couldn't fit boost gear ItemID {} for character {} ({}) - "
+                "bags full.", itemId, player->GetName(), player->GetGUID().ToString());
+    }
+}
+
 // Free Character Boost bonus (Product::GrantsBoost) - auto-applies to the target's own current
 // class/spec, no interactive spec/gear-choice wizard (see ARGUSCORE_FIXES.md for why: the real wizard
 // protocol has zero working reference implementation anywhere, so it's out of scope for this pass).
@@ -1201,12 +1267,7 @@ void BattlePayMgr::ApplyCharacterBoost(Player* target, uint32 toLevel)
     // purpose) rather than the mail-fallback pattern DeliverAndDeduct uses for normal purchased items -
     // a boost is a best-effort gearing perk, not a paid-for item guarantee, matching how the character-
     // creation starter kit itself is granted.
-    for (uint32 itemId : GetBoostGearItems(target->GetClass()))
-    {
-        if (!target->StoreNewItemInBestSlots(itemId, 1, ItemContext::NONE))
-            TC_LOG_ERROR("server.battlepay", "BattlePay: ApplyCharacterBoost couldn't fit boost gear ItemID {} for character {} ({}) - bags full.",
-                itemId, target->GetName(), target->GetGUID().ToString());
-    }
+    EquipCharacterBoostGear(target);
 
     // Talents: give a clean slate to reselect, matching .reset talents (cs_reset.cpp) - InitTalentForLevel
     // above only trims tiers for LOW levels, it doesn't touch existing talent choices at max level.
@@ -1322,24 +1383,79 @@ void BattlePayMgr::ApplyCharacterBoostOffline(ObjectGuid targetGuid, uint32 toLe
     moneyStmt->setUInt64(1, lowGuid);
     trans->Append(moneyStmt);
 
-    // Gear via mail - no live Player/bags to store into here, unlike ApplyCharacterBoost. Matches the
-    // exact mail-creation pattern already proven in DeliverAndDeduct's offline-item fallback.
-    std::vector<uint32> gearItems = GetBoostGearItems(cacheEntry->Class);
-    if (!gearItems.empty())
-    {
-        MailSender sender(MAIL_NORMAL, UI64LIT(0), MAIL_STATIONERY_GM);
-        MailDraft draft("Character Boost", "Your character has been boosted - here's your gear.");
+    // Gear: equipped at the next login, when there is a live Player to do it on (EquipCharacterBoostGear). It used to be
+    // sent by mail from here, which left the boosted character standing in its old gear with eleven items in a mailbox.
+    CharacterDatabasePreparedStatement* gearStmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_ADD_AT_LOGIN_FLAG);
+    gearStmt->setUInt16(0, uint16(AT_LOGIN_BOOST_GEAR));
+    gearStmt->setUInt64(1, lowGuid);
+    trans->Append(gearStmt);
 
+    // Character select draws the character from characters.equipmentCache ("inventory type, display id, enchant visual"
+    // per slot, written at every save). Put the boost gear into it now so the boosted character is shown in its new
+    // gear at once and not only after the first login; the login rewrites the cache from what is really equipped.
+    // Slots the boost gear does not fill (shirt, tabard, bags) keep what they show.
+    std::vector<uint32> gearItems = GetBoostGearItems(cacheEntry->Class);
+    if (QueryResult cacheResult = CharacterDatabase.PQuery("SELECT equipmentCache FROM characters WHERE guid = {}", lowGuid))
+    {
+        std::vector<std::array<uint32, 3>> cache(INVENTORY_SLOT_BAG_END, std::array<uint32, 3>{ });
+        std::vector<std::string_view> tokens = Trinity::Tokenize(cacheResult->Fetch()[0].GetStringView(), ' ', false);
+        for (std::size_t i = 0; i + 2 < tokens.size() && i / 3 < cache.size(); i += 3)
+            for (std::size_t j = 0; j < 3; ++j)
+                cache[i / 3][j] = Trinity::StringTo<uint32>(tokens[i + j]).value_or(0);
+
+        std::array<bool, EQUIPMENT_SLOT_END> filled = { };
         for (uint32 itemId : gearItems)
         {
-            if (Item* mailItem = Item::CreateItem(itemId, 1, ItemContext::NONE))
+            ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(itemId);
+            if (!itemTemplate)
+                continue;
+
+            // first and second slot an item of this inventory type can be worn in
+            std::array<uint8, 2> slots = { NULL_SLOT, NULL_SLOT };
+            switch (itemTemplate->GetInventoryType())
             {
-                mailItem->SaveToDB(trans);
-                draft.AddItem(mailItem);
+                case INVTYPE_HEAD:           slots[0] = EQUIPMENT_SLOT_HEAD; break;
+                case INVTYPE_NECK:           slots[0] = EQUIPMENT_SLOT_NECK; break;
+                case INVTYPE_SHOULDERS:      slots[0] = EQUIPMENT_SLOT_SHOULDERS; break;
+                case INVTYPE_CHEST:
+                case INVTYPE_ROBE:           slots[0] = EQUIPMENT_SLOT_CHEST; break;
+                case INVTYPE_WAIST:          slots[0] = EQUIPMENT_SLOT_WAIST; break;
+                case INVTYPE_LEGS:           slots[0] = EQUIPMENT_SLOT_LEGS; break;
+                case INVTYPE_FEET:           slots[0] = EQUIPMENT_SLOT_FEET; break;
+                case INVTYPE_WRISTS:         slots[0] = EQUIPMENT_SLOT_WRISTS; break;
+                case INVTYPE_HANDS:          slots[0] = EQUIPMENT_SLOT_HANDS; break;
+                case INVTYPE_FINGER:         slots = { EQUIPMENT_SLOT_FINGER1, EQUIPMENT_SLOT_FINGER2 }; break;
+                case INVTYPE_TRINKET:        slots = { EQUIPMENT_SLOT_TRINKET1, EQUIPMENT_SLOT_TRINKET2 }; break;
+                case INVTYPE_CLOAK:          slots[0] = EQUIPMENT_SLOT_BACK; break;
+                case INVTYPE_WEAPON:         slots = { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_OFFHAND }; break;
+                case INVTYPE_2HWEAPON:
+                case INVTYPE_WEAPONMAINHAND:
+                case INVTYPE_RANGED:
+                case INVTYPE_RANGEDRIGHT:    slots[0] = EQUIPMENT_SLOT_MAINHAND; break;
+                case INVTYPE_SHIELD:
+                case INVTYPE_WEAPONOFFHAND:
+                case INVTYPE_HOLDABLE:       slots[0] = EQUIPMENT_SLOT_OFFHAND; break;
+                default:
+                    break;
+            }
+
+            for (uint8 slot : slots)
+            {
+                if (slot == NULL_SLOT || filled[slot])
+                    continue;
+
+                filled[slot] = true;
+                cache[slot] = { uint32(itemTemplate->GetInventoryType()), sDB2Manager.GetItemDisplayId(itemId, 0), 0 };
+                break;
             }
         }
 
-        draft.SendMailTo(trans, MailReceiver(nullptr, lowGuid), sender);
+        std::string newCache;
+        for (std::array<uint32, 3> const& entry : cache)
+            newCache += Trinity::StringFormat("{} {} {} ", entry[0], entry[1], entry[2]);
+
+        // digits and spaces only, built above
+        trans->PAppend("UPDATE characters SET equipmentCache = '{}' WHERE guid = {}", newCache, lowGuid);
     }
 
     CharacterDatabase.CommitTransaction(trans);

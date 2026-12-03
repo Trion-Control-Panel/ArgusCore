@@ -20,6 +20,7 @@
 #include "ArenaHelper.h"
 #include "ArtifactPackets.h"
 #include "AuthenticationPackets.h"
+#include "BattlePayMgr.h"
 #include "BattlePetMgr.h"
 #include "Battleground.h"
 #include "BattlegroundPackets.h"
@@ -1344,6 +1345,12 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder const& holder)
     {
         pCurrChar->ResetSpells();
         SendNotification(LANG_RESET_SPELLS);
+    }
+
+    if (pCurrChar->HasAtLoginFlag(AT_LOGIN_BOOST_GEAR))
+    {
+        sBattlePayMgr->EquipCharacterBoostGear(pCurrChar);
+        pCurrChar->RemoveAtLoginFlag(AT_LOGIN_BOOST_GEAR, true);
     }
 
     if (pCurrChar->HasAtLoginFlag(AT_LOGIN_RESET_TALENTS))

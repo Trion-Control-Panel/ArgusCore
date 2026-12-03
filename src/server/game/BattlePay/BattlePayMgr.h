@@ -73,6 +73,11 @@ public:
     // doesn't recognize a credit without one. See ARGUSCORE_FIXES.md.
     void SendDistributionList(WorldSession* session) const;
 
+    // Puts the boost gear on the character. What it wore before goes to its bags, or by mail when they are full.
+    // Needs a live Player: called by the in-game boost, and at the first login after a boost redeemed at character
+    // select (AT_LOGIN_BOOST_GEAR).
+    void EquipCharacterBoostGear(Player* player) const;
+
     // Phase 2: purchase flow. See ARGUSCORE_FIXES.md for the full design writeup (deliver-then-
     // deduct with a crash-safe outbox, anti-exploit checks, why purchase state lives here globally
     // rather than on WorldSession).
