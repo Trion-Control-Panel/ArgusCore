@@ -384,7 +384,7 @@ int main(int argc, char** argv)
 
     // Launch the worldserver listener socket
     uint16 worldPort = uint16(sWorld->getIntConfig(CONFIG_PORT_WORLD));
-    std::string worldListener = sConfigMgr->GetStringDefault("BindIP", "0.0.0.0");
+    std::string worldListener = sConfigMgr->GetStringDefault("BindIP", "::");
 
     int networkThreads = sConfigMgr->GetIntDefault("Network.Threads", 1);
 

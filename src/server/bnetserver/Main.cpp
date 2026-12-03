@@ -205,7 +205,7 @@ int main(int argc, char** argv)
 
     Trinity::Net::ScanLocalNetworks();
 
-    std::string httpBindIp = sConfigMgr->GetStringDefault("BindIP", "0.0.0.0");
+    std::string httpBindIp = sConfigMgr->GetStringDefault("BindIP", "::");
     int32 httpPort = sConfigMgr->GetIntDefault("LoginREST.Port", 8081);
     if (httpPort <= 0 || httpPort > 0xFFFF)
     {
@@ -234,7 +234,7 @@ int main(int argc, char** argv)
 
     auto sRealmListHandle = Trinity::make_unique_ptr_with_deleter<&RealmList::Close>(sRealmList);
 
-    std::string bindIp = sConfigMgr->GetStringDefault("BindIP", "0.0.0.0");
+    std::string bindIp = sConfigMgr->GetStringDefault("BindIP", "::");
 
     if (!sSessionMgr.StartNetwork(*ioContext, bindIp, bnport))
     {

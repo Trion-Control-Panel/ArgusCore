@@ -30,6 +30,17 @@ namespace Trinity::Net
     using boost::asio::ip::v4_mapped_t::v4_mapped;
     inline uint32 address_to_uint(boost::asio::ip::address_v4 const& address) { return address.to_uint(); }
 
+    // An IPv4 client accepted on a dual stack listener (BindIP "::") has the IPv4-mapped IPv6 address ::ffff:a.b.c.d.
+    // Returns the plain IPv4 address for those, so that ip bans, stored addresses and the choice of the realm address
+    // do not depend on the address family of the listener. Any other address is returned unchanged.
+    inline boost::asio::ip::address UnmapV4Address(boost::asio::ip::address const& address)
+    {
+        if (address.is_v6() && address.to_v6().is_v4_mapped())
+            return make_address_v4(v4_mapped, address.to_v6());
+
+        return address;
+    }
+
     namespace Impl
     {
         struct AddressFormatter : NoArgFormatterBase

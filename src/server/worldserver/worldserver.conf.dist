@@ -170,9 +170,11 @@ WorldServerPort = 8085
 #    BindIP
 #        Description: Bind world server to IP/hostname.
 #                     Using IPv6 address (such as "::") will enable both IPv4 and IPv6 connections
-#        Default:     "0.0.0.0" - (Bind to all IPs on the system)
+#        Default:     "::"      - (Bind to all IPv4 and IPv6 addresses on the system)
+#                     "0.0.0.0" - (Bind to all IPv4 addresses only, required when IPv6 is
+#                                  disabled on the system: the server fails to start with "::" then)
 
-BindIP = "0.0.0.0"
+BindIP = "::"
 
 #
 #    ThreadPool

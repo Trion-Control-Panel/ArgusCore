@@ -121,7 +121,7 @@ class Socket : public std::enable_shared_from_this<Socket<Stream>>
 public:
     template<typename... Args>
     explicit Socket(IoContextTcpSocket&& socket, Args&&... args) : _socket(std::move(socket), std::forward<Args>(args)...),
-        _remoteAddress(_socket.remote_endpoint().address()), _remotePort(_socket.remote_endpoint().port()), _openState(OpenState_Open)
+        _remoteAddress(UnmapV4Address(_socket.remote_endpoint().address())), _remotePort(_socket.remote_endpoint().port()), _openState(OpenState_Open)
     {
     }
 
