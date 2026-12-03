@@ -652,6 +652,18 @@ void WorldSession::HandleMoveKnockBackAck(WorldPackets::Movement::MoveKnockBackA
     if (_player->m_unitMovedByMe->GetGUID() != movementAck.Ack.Status.guid)
         return;
 
+    // Movement anti-cheat: this acknowledgement carries a position chosen by the client, and it moves the anti-cheat
+    // baseline there. It was accepted at any time, so a cheat could send it unasked to get a new baseline wherever it
+    // wanted and walk on from there unchecked. It is only an answer: without a knockback the server sent, it is
+    // dropped and counted.
+    if (!_player->ConsumeAntiCheatPendingKnockback() && sWorld->getBoolConfig(CONFIG_MOVEMENT_ANTICHEAT_ENABLE) && !_player->IsGameMaster())
+    {
+        TC_LOG_WARN("movement.anticheat", "Player {} ({}) acknowledged a knockback the server did not send.",
+            _player->GetName(), _player->GetGUID().ToString());
+        _player->ReportAntiCheatViolation("movement", "acknowledged a knockback the server did not send");
+        return;
+    }
+
     movementAck.Ack.Status.time = AdjustClientMovementTime(movementAck.Ack.Status.time);
     _player->m_movementInfo = movementAck.Ack.Status;
 

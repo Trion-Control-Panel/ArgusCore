@@ -2574,6 +2574,18 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         // packet isn't compared against a stale pre-discontinuity position.
         void ResetMovementAntiCheatBaseline(Position const& pos, uint32 adjustedTime);
 
+        // A knockback acknowledgement moves the anti-cheat baseline to a position the client reports, so it is only
+        // honoured for a knockback the server really sent. Unit::SendMoveKnockBack adds one, the ack consumes one.
+        void AddAntiCheatPendingKnockback() { ++m_anticheatPendingKnockbacks; }
+        bool ConsumeAntiCheatPendingKnockback()
+        {
+            if (!m_anticheatPendingKnockbacks)
+                return false;
+
+            --m_anticheatPendingKnockbacks;
+            return true;
+        }
+
         uint32 GetMovementAntiCheatViolationCount() const { return m_anticheatViolationCount; }
 
         // Shared counter/decay-window bump used by all three movement anti-cheat checks above
@@ -3246,9 +3258,24 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         // general-purpose struct touched by other movement code for other reasons), updated only at
         // points known to be safe to compare against. See ValidateMovementSpeed/
         // ResetMovementAntiCheatBaseline above and ARGUSCORE_FIXES.md.
+        void AdvanceMovementAntiCheatBaseline(Position const& pos, uint32 adjustedTime);
         bool m_anticheatBaselineValid = false;
         Position m_anticheatLastPosition;
-        uint32 m_anticheatLastTime = 0;
+        uint32 m_anticheatLastTime = 0;          // client-reported timestamp of the baseline
+        uint32 m_anticheatLastServerTime = 0;    // server wall-clock (GameTime) when the baseline was set
+
+        // Sustained-speed window, measured on the server clock only (ValidateMovementSpeed)
+        uint32 m_anticheatWindowStartServerTime = 0;
+        float m_anticheatWindowPath = 0.0f;      // horizontal distance reported since the window started
+        float m_anticheatWindowMaxSpeed = 0.0f;  // highest speed ceiling that applied during the window
+
+        // Airborne episode of a player who reports FALLING high above the ground (ValidateGroundPlausibility)
+        uint32 m_anticheatAirborneSince = 0;     // server time of the first such packet, 0 = not in an episode
+        float m_anticheatAirbornePeakZ = 0.0f;
+        uint32 m_anticheatAirbornePeakTime = 0;
+
+        // Knockbacks sent to this client that it has not acknowledged yet (HandleMoveKnockBackAck)
+        uint32 m_anticheatPendingKnockbacks = 0;
         uint32 m_anticheatViolationCount = 0;
         uint32 m_anticheatLastViolationTime = 0;
 

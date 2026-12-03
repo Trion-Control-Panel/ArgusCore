@@ -13493,6 +13493,7 @@ void Unit::SendMoveKnockBack(Player* player, float speedXY, float speedZ, float 
     moveKnockBack.Speeds.HorzSpeed = speedXY;
     moveKnockBack.Speeds.VertSpeed = speedZ;
     moveKnockBack.Direction = Position(vcos, vsin);
+    player->AddAntiCheatPendingKnockback(); // only a knockback that was sent may be acknowledged, see HandleMoveKnockBackAck
     player->GetSession()->SendPacket(moveKnockBack.Write());
 }
 

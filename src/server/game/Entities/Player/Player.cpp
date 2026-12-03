@@ -26515,17 +26515,38 @@ void Player::HandleFall(MovementInfo const& movementInfo)
     }
 }
 
-void Player::ResetMovementAntiCheatBaseline(Position const& pos, uint32 adjustedTime)
+void Player::AdvanceMovementAntiCheatBaseline(Position const& pos, uint32 adjustedTime)
 {
     m_anticheatLastPosition.Relocate(pos);
     m_anticheatLastTime = adjustedTime;
+    m_anticheatLastServerTime = GameTime::GetGameTimeMS();
     m_anticheatBaselineValid = true;
+}
+
+void Player::ResetMovementAntiCheatBaseline(Position const& pos, uint32 adjustedTime)
+{
+    AdvanceMovementAntiCheatBaseline(pos, adjustedTime);
+
+    // A discontinuity: what was travelled before it is not part of the sustained-speed window, and an airborne
+    // episode does not continue across it.
+    m_anticheatWindowStartServerTime = m_anticheatLastServerTime;
+    m_anticheatWindowPath = 0.0f;
+    m_anticheatWindowMaxSpeed = 0.0f;
+    m_anticheatAirborneSince = 0;
 }
 
 // See ARGUSCORE_FIXES.md for the full design writeup (why Unit::GetSpeed is reused as-is, why the
 // baseline is dedicated state rather than reusing Unit::m_movementInfo, why this only checks
 // horizontal distance, why flight-path/vehicle-seat movement is excluded, and the false-positive
 // risk this was designed against).
+//
+// Two checks share the baseline:
+//  - per packet: the distance since the previous packet against the speed ceiling for the time between them. Catches
+//    a jump (teleport hack) at once.
+//  - sustained: the distance reported over a window of at least SustainedWindowMs of SERVER time against the ceiling
+//    for that time. The per-packet check has to grant a flat slack and has to listen to the client's clock, both of
+//    which a cheat can farm (many small packets, each inside its slack); the window grants its slack once and uses
+//    no client-supplied time at all.
 bool Player::ValidateMovementSpeed(MovementInfo const& movementInfo, uint32 adjustedTime)
 {
     if (!sWorld->getBoolConfig(CONFIG_MOVEMENT_ANTICHEAT_ENABLE))
@@ -26545,24 +26566,44 @@ bool Player::ValidateMovementSpeed(MovementInfo const& movementInfo, uint32 adju
         return true;
     }
 
-    // Server-driven spline movement (taxi/flight path) isn't client-authoritative position - skip,
-    // matching the same FLIGHT_MOTION_TYPE check already used elsewhere in MovementHandler.cpp.
-    if (GetMotionMaster()->GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE)
+    // Positions the server drives itself are not client-authoritative: taxi/flight path spline (the same
+    // FLIGHT_MOTION_TYPE check used elsewhere in MovementHandler.cpp), a transport carrying the player, a vehicle seat.
+    if (GetMotionMaster()->GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE || GetTransport() || GetVehicle())
     {
         ResetMovementAntiCheatBaseline(movementInfo.pos, adjustedTime);
         return true;
     }
 
-    uint32 elapsed = adjustedTime > m_anticheatLastTime ? adjustedTime - m_anticheatLastTime : 0;
+    // After an accepted packet the stored position of the player IS the baseline position. If they differ now, the
+    // server moved the player in between (charge, leap, pull, any spline or forced relocation): measure from where
+    // the server put the player, not from where the client last was. Only the server can change the stored position,
+    // so this cannot be provoked to move the baseline somewhere convenient. A rejected packet (Action = Correct) is
+    // covered the same way: the baseline goes back to the position the server kept.
+    constexpr float ServerMovedEpsilonYd = 1.0f;
+    if (GetExactDist2d(m_anticheatLastPosition) > ServerMovedEpsilonYd)
+        m_anticheatLastPosition.Relocate(GetPosition());
 
-    // Degenerate elapsed time (near-zero, or absurdly large e.g. after a lag spike/brief drop) isn't
-    // meaningful to check against - refresh the baseline and move on rather than risk a meaningless
-    // comparison in either direction.
-    if (elapsed == 0 || elapsed > 10000)
-    {
-        ResetMovementAntiCheatBaseline(movementInfo.pos, adjustedTime);
-        return true;
-    }
+    uint32 nowServer = GameTime::GetGameTimeMS();
+    uint32 clientElapsed = adjustedTime > m_anticheatLastTime ? adjustedTime - m_anticheatLastTime : 0;
+
+    // The elapsed time the distance allowance is based on must not be taken from the client alone:
+    // the client controls movementInfo.time, so a timestamp-manipulation speedhack can claim far more
+    // time elapsed than really did, inflating the allowance until any speed passes. Real time cannot
+    // be slowed, so bound the client's claim by the server's own wall-clock between the two packets.
+    // A fixed slack absorbs normal network/processing jitter (server timestamps are taken at process
+    // time, not send time), so legitimate play is never clamped - only a claim inflated well past
+    // real time is. Clamping down can only make the check stricter, never produce a false positive.
+    uint32 serverElapsed = nowServer - m_anticheatLastServerTime;
+    constexpr uint32 ServerElapsedJitterSlackMs = 500;
+    uint32 serverElapsedBudget = serverElapsed + ServerElapsedJitterSlackMs;
+    uint32 elapsed = clientElapsed < serverElapsedBudget ? clientElapsed : serverElapsedBudget;
+
+    // A long silence is not a free pass: it used to refresh the baseline and accept any position, so standing still
+    // for ten seconds bought one unchecked jump of any length. The allowance simply stops growing at this point. A
+    // repeated or backwards timestamp (elapsed 0) is not a free pass either: it leaves only the flat slack.
+    constexpr uint32 MaxCreditedElapsedMs = 10000;
+    if (elapsed > MaxCreditedElapsedMs)
+        elapsed = MaxCreditedElapsedMs;
 
     float distance = m_anticheatLastPosition.GetExactDist2d(movementInfo.pos);
 
@@ -26579,19 +26620,51 @@ bool Player::ValidateMovementSpeed(MovementInfo const& movementInfo, uint32 adju
     float toleranceMultiplier = sWorld->getFloatConfig(CONFIG_MOVEMENT_ANTICHEAT_TOLERANCE);
     float allowed = maxSpeed * (float(elapsed) / 1000.0f) * toleranceMultiplier + 2.0f; // +2.0f flat slack for short ticks/rounding
 
-    ResetMovementAntiCheatBaseline(movementInfo.pos, adjustedTime);
+    m_anticheatWindowPath += distance;
+    if (maxSpeed > m_anticheatWindowMaxSpeed)
+        m_anticheatWindowMaxSpeed = maxSpeed;
 
-    if (distance <= allowed)
-        return true;
+    AdvanceMovementAntiCheatBaseline(movementInfo.pos, adjustedTime);
 
-    // Violation - detailed diagnostic line stays under its own category; the counter/decay itself is
-    // shared with the other two movement checks via ReportAntiCheatViolation.
-    TC_LOG_WARN("movement.anticheat", "Player {} ({}) moved implausibly - {:.2f}yd in {}ms (allowed {:.2f}yd at {:.2f}yd/s).",
-        GetName(), GetGUID().ToString(), distance, elapsed, allowed, maxSpeed);
+    bool plausible = distance <= allowed;
+    if (!plausible)
+    {
+        // Violation - detailed diagnostic line stays under its own category; the counter/decay itself is
+        // shared with the other two movement checks via ReportAntiCheatViolation.
+        TC_LOG_WARN("movement.anticheat", "Player {} ({}) moved implausibly - {:.2f}yd in {}ms (allowed {:.2f}yd at {:.2f}yd/s).",
+            GetName(), GetGUID().ToString(), distance, elapsed, allowed, maxSpeed);
 
-    ReportAntiCheatViolation("movement", Trinity::StringFormat("{:.2f}yd in {}ms (allowed {:.2f}yd)", distance, elapsed, allowed));
+        ReportAntiCheatViolation("movement", Trinity::StringFormat("{:.2f}yd in {}ms (allowed {:.2f}yd)", distance, elapsed, allowed));
+    }
 
-    return false;
+    constexpr uint32 SustainedWindowMs = 5000;
+    uint32 windowElapsed = nowServer - m_anticheatWindowStartServerTime;
+    if (windowElapsed >= SustainedWindowMs)
+    {
+        // the jitter slack once more: a packet sent just before the window started may be processed inside it
+        float windowSeconds = float(windowElapsed + ServerElapsedJitterSlackMs) / 1000.0f;
+        float windowAllowed = m_anticheatWindowMaxSpeed * windowSeconds * toleranceMultiplier + 2.0f;
+        float windowPath = m_anticheatWindowPath;
+        float windowMaxSpeed = m_anticheatWindowMaxSpeed;
+
+        m_anticheatWindowStartServerTime = nowServer;
+        m_anticheatWindowPath = 0.0f;
+        m_anticheatWindowMaxSpeed = 0.0f;
+
+        // a jump already reported above is inside this window too: one violation, not two
+        if (plausible && windowPath > windowAllowed)
+        {
+            TC_LOG_WARN("movement.anticheat", "Player {} ({}) moved implausibly - {:.2f}yd over {}ms of server time (allowed {:.2f}yd at {:.2f}yd/s).",
+                GetName(), GetGUID().ToString(), windowPath, windowElapsed, windowAllowed, windowMaxSpeed);
+
+            ReportAntiCheatViolation("movement", Trinity::StringFormat("{:.2f}yd over {}ms of server time (allowed {:.2f}yd)",
+                windowPath, windowElapsed, windowAllowed));
+
+            plausible = false;
+        }
+    }
+
+    return plausible;
 }
 
 // Fly-hack check. Deliberately separate from ValidateMovementSpeed rather than folded into it: that
@@ -26618,15 +26691,17 @@ bool Player::ValidateGroundPlausibility(MovementInfo const& movementInfo)
     if (GetTransport() || GetMotionMaster()->GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE)
         return true;
 
-    // Legitimate airborne/near-ground states - flag-consistency validation elsewhere already prevents
-    // a player from claiming FLYING/DISABLE_GRAVITY without the matching permission, so these are
-    // trustworthy here. FALLING*/HOVER cover the actually-descending and hover-in-place cases that
-    // HandleFall's own system already reasons about; SWIMMING is redundant with the water-surface
-    // handling below but kept for defense in depth.
-    constexpr uint32 ExemptFlags = MOVEMENTFLAG_FLYING | MOVEMENTFLAG_DISABLE_GRAVITY | MOVEMENTFLAG_SWIMMING |
-        MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR | MOVEMENTFLAG_FALLING_SLOW | MOVEMENTFLAG_HOVER;
-    if (CanFly() || movementInfo.HasMovementFlag(ExemptFlags))
+    // Airborne states the server grants or validates itself: CanFly() is server state, and
+    // Player::ValidateMovementInfo has already stripped FLYING without a flight aura and HOVER without a hover aura
+    // from this packet. FALLING and SWIMMING are NOT in this list: the client sets them as it likes, and treating
+    // them as an exemption let a fly hack switch this whole check off by reporting "I am falling" (or "I am
+    // swimming") for as long as it stayed in the air. They are judged below.
+    constexpr uint32 TrustedAirborneFlags = MOVEMENTFLAG_FLYING | MOVEMENTFLAG_DISABLE_GRAVITY | MOVEMENTFLAG_HOVER;
+    if (CanFly() || movementInfo.HasMovementFlag(TrustedAirborneFlags))
+    {
+        m_anticheatAirborneSince = 0;
         return true;
+    }
 
     float clampedZ = movementInfo.pos.GetPositionZ();
     float groundZ = INVALID_HEIGHT;
@@ -26634,7 +26709,10 @@ bool Player::ValidateGroundPlausibility(MovementInfo const& movementInfo)
 
     // No usable ground/water data at this position (vmap gap, etc.) - can't judge, don't punish.
     if (groundZ <= INVALID_HEIGHT)
+    {
+        m_anticheatAirborneSince = 0;
         return true;
+    }
 
     // Generous - comfortably clears a normal jump apex (~2-2.5yd) plus real terrain/vmap slack (stairs,
     // doorframes, uneven collision meshes). There's no dedicated "jumping" movement flag in this
@@ -26644,7 +26722,79 @@ bool Player::ValidateGroundPlausibility(MovementInfo const& movementInfo)
     constexpr float FlyHackToleranceYd = 6.0f;
     float heightAboveGround = movementInfo.pos.GetPositionZ() - groundZ;
     if (heightAboveGround <= FlyHackToleranceYd)
+    {
+        m_anticheatAirborneSince = 0;
         return true;
+    }
+
+    // Swimming is only a reason to be here when the map has water at this spot.
+    if (movementInfo.HasMovementFlag(MOVEMENTFLAG_SWIMMING) &&
+        GetMap()->IsInWater(GetPhaseShift(), movementInfo.pos.GetPositionX(), movementInfo.pos.GetPositionY(), movementInfo.pos.GetPositionZ()))
+    {
+        m_anticheatAirborneSince = 0;
+        return true;
+    }
+
+    // High above the ground and reporting a fall: believed as long as it behaves like one. Somebody who falls is on
+    // the way down. He may still be rising shortly after leaving the ground (jump, knockback arc), but not seconds
+    // later, and once the highest point is behind him he loses height. A valid knockback acknowledgement starts a new
+    // episode (ResetMovementAntiCheatBaseline), so being launched again in mid-air is not held against anybody.
+    if (movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR | MOVEMENTFLAG_FALLING_SLOW))
+    {
+        constexpr uint32 MaxRiseAfterLeavingGroundMs = 2500;
+        constexpr uint32 DescentCheckIntervalMs = 1500;
+        constexpr float RiseEpsilonYd = 0.5f;
+        // free fall loses about 20yd in the first 1.5s; slow fall (aura checked by ValidateMovementInfo) far less
+        constexpr float RequiredDescentYd = 5.0f;
+        constexpr float RequiredSlowFallDescentYd = 1.0f;
+
+        uint32 now = GameTime::GetGameTimeMS();
+        float z = movementInfo.pos.GetPositionZ();
+        if (!m_anticheatAirborneSince)
+        {
+            m_anticheatAirborneSince = now ? now : 1;
+            m_anticheatAirbornePeakZ = z;
+            m_anticheatAirbornePeakTime = now;
+            return true;
+        }
+
+        if (z > m_anticheatAirbornePeakZ + RiseEpsilonYd)
+        {
+            uint32 airborneFor = now - m_anticheatAirborneSince;
+            m_anticheatAirbornePeakZ = z;
+            m_anticheatAirbornePeakTime = now;
+            if (airborneFor <= MaxRiseAfterLeavingGroundMs)
+                return true;
+
+            TC_LOG_WARN("movement.anticheat", "Player {} ({}) reports falling but is still gaining height {}ms after leaving the ground, "
+                "{:.2f}yd above it at ({:.2f}, {:.2f}, {:.2f}).", GetName(), GetGUID().ToString(), airborneFor, heightAboveGround,
+                movementInfo.pos.GetPositionX(), movementInfo.pos.GetPositionY(), z);
+
+            ReportAntiCheatViolation("movement", Trinity::StringFormat("gaining height {}ms into a fall, {:.2f}yd above ground",
+                airborneFor, heightAboveGround));
+            return false;
+        }
+
+        if (now - m_anticheatAirbornePeakTime < DescentCheckIntervalMs)
+            return true;
+
+        float descended = m_anticheatAirbornePeakZ - z;
+        uint32 interval = now - m_anticheatAirbornePeakTime;
+        m_anticheatAirbornePeakZ = z;
+        m_anticheatAirbornePeakTime = now;
+        if (descended >= (movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING_SLOW) ? RequiredSlowFallDescentYd : RequiredDescentYd))
+            return true;
+
+        TC_LOG_WARN("movement.anticheat", "Player {} ({}) reports falling but lost only {:.2f}yd of height in {}ms, {:.2f}yd above ground at "
+            "({:.2f}, {:.2f}, {:.2f}).", GetName(), GetGUID().ToString(), descended, interval, heightAboveGround,
+            movementInfo.pos.GetPositionX(), movementInfo.pos.GetPositionY(), z);
+
+        ReportAntiCheatViolation("movement", Trinity::StringFormat("fall lost only {:.2f}yd in {}ms, {:.2f}yd above ground",
+            descended, interval, heightAboveGround));
+        return false;
+    }
+
+    m_anticheatAirborneSince = 0;
 
     TC_LOG_WARN("movement.anticheat", "Player {} ({}) is {:.2f}yd above ground with no flight/fall/swim state at ({:.2f}, {:.2f}, {:.2f}).",
         GetName(), GetGUID().ToString(), heightAboveGround, movementInfo.pos.GetPositionX(), movementInfo.pos.GetPositionY(), movementInfo.pos.GetPositionZ());
