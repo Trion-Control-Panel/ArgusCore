@@ -64,6 +64,7 @@ public:
 
     bool AlreadyOwnProduct(Player const* player, uint32 itemId) const;
     bool ProductFilter(Player const* player, Battlepay::Product const& product) const;
+    bool IsProductAllowedForRace(Battlepay::Product const& product, uint8 race) const;
 
     void SendProductList(WorldSession* session) const;
 

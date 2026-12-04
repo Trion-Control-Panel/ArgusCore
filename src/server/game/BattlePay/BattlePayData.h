@@ -220,6 +220,7 @@ namespace Battlepay
         uint8 WebsiteType = 0;
         uint8 Type = 0;
         uint8 ChoiceType = 0;
+        uint8 TeamRestriction = 0;  // battlepay_product.Team: 0 = both factions, 1 = Alliance only, 2 = Horde only
 
         // Fix vs. reference: reference's CustomValue is declared but never populated from any DB
         // column, silently breaking Gold/Level delivery. Here it's a real, loaded column - meaning

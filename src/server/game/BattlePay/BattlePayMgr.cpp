@@ -196,7 +196,7 @@ void BattlePayMgr::LoadProducts()
     uint32 oldMSTime = getMSTime();
     _products.clear();
 
-    QueryResult result = WorldDatabase.Query("SELECT ProductID, Type, ChoiceType, Flags, DisplayInfoID, ScriptName, ClassMask, WebsiteType, CustomValue, GrantsBoost, ShopPointsPrice FROM battlepay_product");
+    QueryResult result = WorldDatabase.Query("SELECT ProductID, Type, ChoiceType, Flags, DisplayInfoID, ScriptName, ClassMask, WebsiteType, CustomValue, GrantsBoost, ShopPointsPrice, Team FROM battlepay_product");
     if (result)
     {
         do
@@ -222,6 +222,7 @@ void BattlePayMgr::LoadProducts()
             product.CustomValue = fields[8].GetUInt32();
             product.GrantsBoost = fields[9].GetBool();
             product.ShopPointsPrice = fields[10].GetUInt64();
+            product.TeamRestriction = fields[11].GetUInt8();
 
             _products[product.ProductID] = product;
         } while (result->NextRow());
@@ -416,6 +417,34 @@ bool BattlePayMgr::AlreadyOwnProduct(Player const* player, uint32 itemId) const
     return player->GetItemCount(itemId) > 0;
 }
 
+// Whether a character of this race may have the product: the faction the product is limited to
+// (battlepay_product.Team), and for every item it delivers the faction flags and allowable races of the item itself
+// (the two Moonkin Hatchlings and the movie replica weapons are restricted that way in the client data).
+bool BattlePayMgr::IsProductAllowedForRace(Battlepay::Product const& product, uint8 race) const
+{
+    ::Team team = Player::TeamForRace(race);
+    if ((product.TeamRestriction == 1 && team != ALLIANCE) || (product.TeamRestriction == 2 && team != HORDE))
+        return false;
+
+    for (Battlepay::ProductItem const& item : product.Items)
+    {
+        ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(item.ItemID);
+        if (!itemTemplate)
+            continue;
+
+        if (itemTemplate->HasFlag(ITEM_FLAG2_FACTION_HORDE) && team != HORDE)
+            return false;
+
+        if (itemTemplate->HasFlag(ITEM_FLAG2_FACTION_ALLIANCE) && team != ALLIANCE)
+            return false;
+
+        if (!itemTemplate->GetAllowableRace().HasRace(race))
+            return false;
+    }
+
+    return true;
+}
+
 bool BattlePayMgr::ProductFilter(Player const* player, Battlepay::Product const& product) const
 {
     for (Battlepay::ProductItem const& item : product.Items)
@@ -431,6 +460,9 @@ bool BattlePayMgr::ProductFilter(Player const* player, Battlepay::Product const&
         return true;
 
     if (product.ClassMask && (player->GetClassMask() & product.ClassMask) == 0)
+        return false;
+
+    if (!IsProductAllowedForRace(product, player->GetRace()))
         return false;
 
     for (Battlepay::ProductItem const& item : product.Items)
@@ -789,6 +821,17 @@ void BattlePayMgr::StartPurchase(WorldSession* session, ObjectGuid targetCharact
         {
             deny();
             return;
+        }
+
+        // At character select there is no Player to filter by, and the list shows every product: the faction and
+        // race limits are checked here against the character the purchase is for.
+        if (CharacterCacheEntry const* target = sCharacterCache->GetCharacterCacheByGuid(targetCharacter))
+        {
+            if (!IsProductAllowedForRace(product, target->Race))
+            {
+                deny();
+                return;
+            }
         }
 
         purchase.ProductID = productID;

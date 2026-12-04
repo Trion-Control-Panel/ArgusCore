@@ -111,6 +111,10 @@ Notes:
   `BattlePayMgr::SendProductList()`'s `packetItem.ItemID` handling).
 - `ClassMask` on `battlepay_product` (0 = all classes) restricts a product to specific classes -
   matches `Player::GetClassMask()`'s bitmask, not raw class IDs.
+- `Team` on `battlepay_product` (0 = both factions, 1 = Alliance only, 2 = Horde only) restricts a
+  product to one faction. Independently of it, the faction flags and allowable races of the delivered
+  items are honoured. In the world a product of the other faction is not listed; at character select
+  everything is listed and the purchase is refused if the target character is of the other faction.
 - To credit a test account with Shop Points to buy the new item: `.battlepay credit <account> <amount>`
   (see `src/server/scripts/Commands/cs_battlepay.cpp`).
 
