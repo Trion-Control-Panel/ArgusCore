@@ -4708,7 +4708,24 @@ void Player::RepopAtGraveyard()
         closestGrave = sWorldSafeLocsStore.LookupEntry(instance->GetEntranceLocation());
 
     if (!closestGrave)
+    {
         closestGrave = sObjectMgr->GetClosestGraveyard(*this, GetTeam(), this);
+
+        // A dungeon or raid whose zone has no graveyard linked (every Legion dungeon) gets the default graveyard
+        // of the player's faction from the search above - Westfall or the Crossroads. The player is revived in
+        // an instance, so they would stand there alive, on another continent. Revive them where the instance
+        // portal puts them instead.
+        if ((GetMap()->IsNonRaidDungeon() || GetMap()->IsRaid()) && (!closestGrave || !sObjectMgr->FindGraveyardData(closestGrave->ID, GetZoneId())))
+        {
+            if (AreaTriggerStruct const* entrance = sObjectMgr->GetMapEntranceTrigger(GetMapId()))
+            {
+                m_deathTimer = 0;
+                TeleportTo(entrance->target_mapId, entrance->target_X, entrance->target_Y, entrance->target_Z, entrance->target_Orientation, TELE_REVIVE_AT_TELEPORT);
+                RemovePlayerFlag(PLAYER_FLAGS_IS_OUT_OF_BOUNDS);
+                return;
+            }
+        }
+    }
 
     // stop countdown until repop
     m_deathTimer = 0;
