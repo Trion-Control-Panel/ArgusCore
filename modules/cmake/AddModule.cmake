@@ -61,7 +61,9 @@ function(add_argus_module)
         if(_conf_files)
             # Post-build: drop files into the build output folder so the server
             # can be started from the build tree without running cmake --install.
-            add_custom_command(TARGET worldserver POST_BUILD
+            # Attached to the module's own target: a build event can only be added to a
+            # target created in the same directory, and worldserver is created elsewhere.
+            add_custom_command(TARGET ${_target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E make_directory
                     "$<TARGET_FILE_DIR:worldserver>/configs/modules"
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
