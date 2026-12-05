@@ -1,14 +1,14 @@
 # Default owner for everything
-* @Trion-Control-Panel/ArgusCore
+* @fIyingPhoenix
 
 # Core systems
-src/server/game/         @Trion-Control-Panel/ArgusCore
-src/common/              @Trion-Control-Panel/ArgusCore
+src/server/game/         @fIyingPhoenix
+src/common/              @fIyingPhoenix
 
 # Build system
-CMakeLists.txt           @Trion-Control-Panel/ArgusCore
-cmake/                   @Trion-Control-Panel/ArgusCore
-dep/                     @Trion-Control-Panel/ArgusCore
+CMakeLists.txt           @fIyingPhoenix
+cmake/                   @fIyingPhoenix
+dep/                     @fIyingPhoenix
 
 # Database
-sql/                     @Trion-Control-Panel/ArgusCore
+sql/                     @fIyingPhoenix
