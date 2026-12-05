@@ -30,11 +30,24 @@ ObjectData const creatureData[] =
     { BOSS_ODYN,                DATA_ODYN               },
     { BOSS_GUARM,               DATA_GUARM              },
     { BOSS_HELYA,               DATA_HELYA              },
+    { NPC_HYMDALL,              DATA_HYMDALL            },
+    { NPC_HYRJA,                DATA_HYRJA              },
     { 0,                        0                       }  // END
+};
+
+ObjectData const gameObjectData[] =
+{
+    { GO_VALARJAR_RUNE_GREEN,   DATA_VALARJAR_RUNE_GREEN  },
+    { GO_VALARJAR_RUNE_BLUE,    DATA_VALARJAR_RUNE_BLUE   },
+    { GO_VALARJAR_RUNE_YELLOW,  DATA_VALARJAR_RUNE_YELLOW },
+    { GO_VALARJAR_RUNE_ORANGE,  DATA_VALARJAR_RUNE_ORANGE },
+    { GO_VALARJAR_RUNE_PURPLE,  DATA_VALARJAR_RUNE_PURPLE },
+    { 0,                        0                         }  // END
 };
 
 DoorData const doorData[] =
 {
+    { GO_ODYN_BOSS_DOOR,                        DATA_ODYN,      EncounterDoorBehavior::OpenWhenNotInProgress },
     { GO_GUARM_BOSS_DOOR_ENTRANCE,              DATA_GUARM,     EncounterDoorBehavior::OpenWhenNotInProgress },
     { GO_GUARM_BOSS_DOOR_EXIT,                  DATA_GUARM,     EncounterDoorBehavior::OpenWhenDone },
     { 0,                                        0,              EncounterDoorBehavior::OpenWhenNotInProgress }  // END
@@ -58,7 +71,7 @@ class instance_trial_of_valor : public InstanceMapScript
             {
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
-                LoadObjectData(creatureData, nullptr);
+                LoadObjectData(creatureData, gameObjectData);
                 LoadDoorData(doorData);
                 LoadBossBoundaries(boundaries);
                 LoadDungeonEncounterData(encounters);

@@ -31,6 +31,15 @@ enum TOVDataTypes
     DATA_ODYN                       = 0,
     DATA_GUARM,
     DATA_HELYA,
+
+    // Odyn
+    DATA_HYMDALL,
+    DATA_HYRJA,
+    DATA_VALARJAR_RUNE_GREEN,
+    DATA_VALARJAR_RUNE_BLUE,
+    DATA_VALARJAR_RUNE_YELLOW,
+    DATA_VALARJAR_RUNE_ORANGE,
+    DATA_VALARJAR_RUNE_PURPLE,
 };
 
 enum TOVCreatureIds
@@ -39,10 +48,25 @@ enum TOVCreatureIds
     BOSS_ODYN                       = 114263,
     BOSS_GUARM                      = 114323,
     BOSS_HELYA                      = 114537,
+
+    // Odyn
+    NPC_HYMDALL                     = 114361,
+    NPC_HYRJA                       = 114360,
+    NPC_VALARJAR_RUNEBEARER         = 114996,
+    NPC_SPEAR_OF_LIGHT              = 114467,
+    NPC_DANCING_BLADE               = 114560,
+    NPC_RAGING_TEMPEST              = 114485,
 };
 
 enum TOVGameObjectIds
 {
+    GO_ODYN_BOSS_DOOR               = 246145,
+    GO_VALARJAR_RUNE_GREEN          = 245699,
+    GO_VALARJAR_RUNE_BLUE           = 245696,
+    GO_VALARJAR_RUNE_YELLOW         = 245695,
+    GO_VALARJAR_RUNE_ORANGE         = 245697,
+    GO_VALARJAR_RUNE_PURPLE         = 245698,
+
     GO_GUARM_BOSS_DOOR_ENTRANCE     = 266532,
     GO_GUARM_BOSS_DOOR_EXIT         = 266533,
 };
