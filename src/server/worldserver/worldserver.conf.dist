@@ -126,6 +126,11 @@ HotfixDatabaseInfo    = "127.0.0.1;3306;arguscore;arguscore;hotfixes"
 #        Description: The amount of worker threads spawned to handle asynchronous (delayed) MySQL
 #                     statements. Each worker thread is mirrored with its own connection to the
 #                     MySQL server and their own thread on the MySQL server.
+#                     Keep these at 1. The workers of one database share a single queue, so
+#                     with more than one the order of asynchronous statements is no longer
+#                     guaranteed (a character save could be overtaken by the next save or by
+#                     the load of a quick relog), and parallel writers are what causes
+#                     deadlocks. The hardware size does not change this.
 #        Default:     1 - (LoginDatabase.WorkerThreads)
 #                     1 - (WorldDatabase.WorkerThreads)
 #                     1 - (CharacterDatabase.WorkerThreads)
@@ -390,10 +395,12 @@ ChangeWeatherInterval = 600000
 
 #
 #    PlayerSaveInterval
-#        Description: Time (in milliseconds) for player save interval.
-#        Default:     90000 - (90 seconds)
+#        Description: Time (in milliseconds) for player save interval. Characters are also
+#                     saved on logout and on important events, so a short interval mostly
+#                     adds database write load.
+#        Default:     900000 - (15 minutes)
 
-PlayerSaveInterval = 90000
+PlayerSaveInterval = 900000
 
 #
 #    PlayerSave.Stats.MinLevel
@@ -507,10 +514,15 @@ AddonChannel = 1
 
 #
 #    MapUpdate.Threads
-#        Description: Number of threads to update maps.
-#        Default:     1
+#        Description: Number of threads to update maps. Maps are updated in parallel with
+#                     each other, so this is the setting that uses additional cores.
+#                     The defaults in this file are sized for a machine with 8 cores and
+#                     16 GB of memory that also runs the database: 4 map threads,
+#                     2 network threads and the world thread leave room for MySQL/MariaDB.
+#                     Use about half of the cores; 1 on a machine with 2 cores.
+#        Default:     4
 
-MapUpdate.Threads = 1
+MapUpdate.Threads = 4
 
 #
 #    CleanCharacterDB
@@ -3300,9 +3312,9 @@ ArenaLog.ExtendedInfo = 0
 #
 #    Network.Threads
 #        Description: Number of threads for network.
-#         Default:    1 - (Recommended 1 thread per 1000 connections)
+#         Default:    2 - (Recommended 1 thread per 1000 connections)
 
-Network.Threads = 1
+Network.Threads = 2
 
 #
 #    Network.OutKBuff

@@ -386,7 +386,7 @@ int main(int argc, char** argv)
     uint16 worldPort = uint16(sWorld->getIntConfig(CONFIG_PORT_WORLD));
     std::string worldListener = sConfigMgr->GetStringDefault("BindIP", "::");
 
-    int networkThreads = sConfigMgr->GetIntDefault("Network.Threads", 1);
+    int networkThreads = sConfigMgr->GetIntDefault("Network.Threads", 2);
 
     if (networkThreads <= 0)
     {
