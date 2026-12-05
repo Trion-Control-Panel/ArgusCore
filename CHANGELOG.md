@@ -6,9 +6,7 @@ Commits use the `type(scope): summary` style described in [CONTRIBUTING.md](CONT
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-05
-
-First tagged release. It covers about 630 commits since the fork from TrinityCore in May 2026.
+No version has been released yet. This section covers about 630 commits since the fork from TrinityCore in May 2026.
 
 ### Added
 
@@ -31,5 +29,4 @@ First tagged release. It covers about 630 commits since the fork from TrinityCor
   - Darkheart Thicket creatures scale with the player on Normal difficulty
   - shop tiles with display data no longer crash the client
 
-[Unreleased]: https://github.com/ArgusCore-Project/ArgusCore/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/ArgusCore-Project/ArgusCore/releases/tag/v0.1.0
+[Unreleased]: https://github.com/ArgusCore-Project/ArgusCore/commits/main
