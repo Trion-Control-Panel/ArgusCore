@@ -887,6 +887,7 @@ struct npc_valarjar_lieutenant_tov : public ScriptedAI
                 BecomeHostile();
             else
             {
+                me->SetFaction(FACTION_FRIENDLY);
                 me->SetReactState(REACT_PASSIVE);
                 me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
             }
