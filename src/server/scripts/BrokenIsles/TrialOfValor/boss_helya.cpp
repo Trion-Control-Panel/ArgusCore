@@ -30,8 +30,8 @@
  *  - positions, summon groups, the order of the stage changes: the LegionCore (uWoW) script and world database
  *
  * Not implemented, see ARGUSCORE_FIXES.md:
- *  - the wave of Fury of the Maw pushing players (needs an areatrigger with a force; shape unknown)
- *  - the Kvaldir longboats themselves (only their crews appear), the Mythic Helarjar Mistwatchers and Mist Infusion
+ *  - the wind of the Fury of the Maw wave that pushes players (the wave itself and its damage are there)
+ *  - the Mythic Helarjar Mistwatchers and Mist Infusion
  *  - the emotes of the Striking Tentacle, the intro with the trash around the platform
  *  - Mythic uses nine tentacles like the other difficulties (it should be eight)
  */
@@ -56,6 +56,7 @@
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "trial_of_valor.h"
+#include <G3D/Vector3.h>
 
 enum HelyaSpells
 {
@@ -84,6 +85,8 @@ enum HelyaSpells
     SPELL_BUILDING_STORM                = 228803,
     SPELL_FURY_OF_THE_MAW               = 228032, // stage 3
     SPELL_FURY_OF_THE_MAW_LONG          = 228300, // stage 2
+    SPELL_FURY_OF_THE_MAW_WAVE          = 228027, // areatrigger 8829
+    SPELL_FURY_OF_THE_MAW_DAMAGE        = 228055,
     SPELL_CORRUPTED_BREATH              = 228565, // triggers the cone 228566
     SPELL_CORRUPTED_BREATH_DAMAGE       = 228566,
     SPELL_CORRUPTED_BREATH_MISSILE      = 232418, // triggers 232449
@@ -134,6 +137,7 @@ enum HelyaEvents
     EVENT_FURY_OF_THE_MAW_END,
     EVENT_DECAYING_MINIONS,
     EVENT_LONGBOAT,
+    EVENT_LONGBOAT_CREW,
     EVENT_STAGE_THREE_START,
     EVENT_ORB_OF_CORROSION,
 
@@ -173,6 +177,16 @@ Position const HelyaOutsidePosition = { 553.95f, 733.01f, 5.1663f, 4.03013f };
 Position const HelyaHomePosition    = { 524.031f, 699.055f, 5.17631f, 4.29875f };
 Position const GrimelordPosition    = { 458.674f, 639.483f, 7.53757f, 4.433769f };
 Position const MarinerPosition      = { 516.007f, 614.179f, 5.5823f, 3.943812f };
+// where a longboat appears and the first point it sails to; the left one carries the Mariner, the right one the Grimelord
+Position const LongboatLeftStart    = { 638.672f, 817.6201f, 0.00213f, 3.943812f };
+Position const LongboatLeftPoint    = { 606.645f, 773.61f,   2.18505f, 0.0f };
+Position const LongboatRightStart   = { 569.39f,  857.6201f, 0.00213f, 4.433769f };
+Position const LongboatRightPoint   = { 559.634f, 835.07f,   0.00213f, 0.0f };
+// the wave of Fury of the Maw: a wall 45 yards deep and 200 wide that crosses the platform in 15 seconds
+Position const FuryOfTheMawStart    = { 567.181f, 773.794f, 5.09298f, 4.15354f };
+float const FuryOfTheMawDistance    = 500.0f;
+float const FuryOfTheMawSpeed       = 33.3333f;
+uint32 const FuryOfTheMawAreaTrigger = 8829;
 
 Position const StrikingTentaclePositions[3] =
 {
@@ -276,6 +290,7 @@ struct boss_helya_tov : public BossAI
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_BILEWATER_CORROSION);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DECAY_PERIODIC);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DARK_HATRED);
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_FURY_OF_THE_MAW_DAMAGE);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_ORB_OF_CORRUPTION_MARK);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_ORB_OF_CORROSION_MARK);
     }
@@ -458,6 +473,28 @@ struct boss_helya_tov : public BossAI
         }
     }
 
+    void FuryOfTheMawWave()
+    {
+        // the wave washes the pools off the platform
+        me->RemoveAreaTrigger(SPELL_BILEWATER_LIQUEFACTION_BURST);
+        me->RemoveAreaTrigger(SPELL_DECAY);
+
+        SpellInfo const* wave = sSpellMgr->GetSpellInfo(SPELL_FURY_OF_THE_MAW_WAVE, GetDifficulty());
+        if (!wave)
+            return;
+
+        AreaTrigger* at = AreaTrigger::CreateAreaTrigger({ FuryOfTheMawAreaTrigger, false }, FuryOfTheMawStart, wave->GetDuration(), me, nullptr,
+            { wave->GetSpellXSpellVisualId(me), 0 }, wave);
+        if (!at)
+            return;
+
+        Position end = FuryOfTheMawStart;
+        end.m_positionX += FuryOfTheMawDistance * std::cos(end.GetOrientation());
+        end.m_positionY += FuryOfTheMawDistance * std::sin(end.GetOrientation());
+        at->InitSplines({ G3D::Vector3(FuryOfTheMawStart.GetPositionX(), FuryOfTheMawStart.GetPositionY(), FuryOfTheMawStart.GetPositionZ()),
+            G3D::Vector3(end.GetPositionX(), end.GetPositionY(), end.GetPositionZ()) }, FuryOfTheMawSpeed);
+    }
+
     void TaintOfTheSea()
     {
         std::vector<Player*> players;
@@ -555,7 +592,7 @@ struct boss_helya_tov : public BossAI
             case EVENT_STAGE_TWO_START:
                 Talk(SAY_HELYA_STAGE_2);
                 events.ScheduleEvent(EVENT_TORRENT, 9s);
-                events.ScheduleEvent(EVENT_LONGBOAT, 9s);                        // 14 seconds into the stage
+                events.ScheduleEvent(EVENT_LONGBOAT, 5s);                        // the crews land 14 seconds into the stage
                 events.ScheduleEvent(EVENT_FURY_OF_THE_MAW, IsMythic() ? 6s : 45s); // 11 / 50 seconds into the stage
                 break;
             case EVENT_TORRENT:
@@ -583,9 +620,7 @@ struct boss_helya_tov : public BossAI
                 }
                 break;
             case EVENT_FURY_OF_THE_MAW_WASH:
-                // the wave washes the pools off the platform
-                me->RemoveAreaTrigger(SPELL_BILEWATER_LIQUEFACTION_BURST);
-                me->RemoveAreaTrigger(SPELL_DECAY);
+                FuryOfTheMawWave();
                 if (_furyActive)
                     events.ScheduleEvent(EVENT_FURY_OF_THE_MAW_WASH, 4s);
                 break;
@@ -599,14 +634,20 @@ struct boss_helya_tov : public BossAI
                     me->SummonCreature(NPC_DECAYING_MINION, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
                 break;
             case EVENT_LONGBOAT:
+                // the boats sail in and their crews jump onto the platform four seconds later
+                if (TempSummon* boat = me->SummonCreature(NPC_KVALDIR_LONGBOAT, LongboatLeftStart, TEMPSUMMON_TIMED_DESPAWN, 5s))
+                    boat->GetMotionMaster()->MovePoint(1, LongboatLeftPoint);
+                if (_stage == HELYA_STAGE_2)
+                    if (TempSummon* boat = me->SummonCreature(NPC_KVALDIR_LONGBOAT, LongboatRightStart, TEMPSUMMON_TIMED_DESPAWN, 5s))
+                        boat->GetMotionMaster()->MovePoint(1, LongboatRightPoint);
+
+                events.ScheduleEvent(EVENT_LONGBOAT_CREW, 4s);
+                events.ScheduleEvent(EVENT_LONGBOAT, _stage == HELYA_STAGE_2 ? 75s : 71500ms);
+                break;
+            case EVENT_LONGBOAT_CREW:
                 me->SummonCreature(NPC_NIGHT_WATCH_MARINER, MarinerPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
                 if (_stage == HELYA_STAGE_2)
-                {
                     me->SummonCreature(NPC_GRIMELORD, GrimelordPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
-                    events.ScheduleEvent(EVENT_LONGBOAT, 75s);
-                }
-                else
-                    events.ScheduleEvent(EVENT_LONGBOAT, 71500ms);
                 break;
             case EVENT_STAGE_THREE_START:
                 Talk(SAY_HELYA_STAGE_3);
@@ -620,7 +661,7 @@ struct boss_helya_tov : public BossAI
                 events.ScheduleEvent(EVENT_CHECK_MELEE, 3s);
                 events.ScheduleEvent(EVENT_ORB_OF_CORROSION, IsMythic() ? 6s : 15500ms);
                 events.ScheduleEvent(EVENT_TAINT_OF_THE_SEA, IsMythic() ? 1s : 24500ms);
-                events.ScheduleEvent(EVENT_LONGBOAT, IsMythic() ? 44s : 38s);
+                events.ScheduleEvent(EVENT_LONGBOAT, IsMythic() ? 40s : 34s); // the crew lands 4 seconds later
                 events.ScheduleEvent(EVENT_FURY_OF_THE_MAW, 29s);
                 break;
             case EVENT_ORB_OF_CORROSION:
@@ -1089,6 +1130,27 @@ struct at_helya_pool : AreaTriggerAI
     }
 };
 
+// 228027 - Fury of the Maw
+struct at_helya_fury_of_the_maw : AreaTriggerAI
+{
+    at_helya_fury_of_the_maw(AreaTrigger* areatrigger) : AreaTriggerAI(areatrigger) { }
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        // the wave only sweeps the platform, not the ledges above it
+        if (!unit->IsPlayer() || unit->GetPositionZ() > 17.8f)
+            return;
+
+        if (Unit* caster = at->GetCaster())
+            caster->CastSpell(unit, SPELL_FURY_OF_THE_MAW_DAMAGE, true);
+    }
+
+    void OnUnitExit(Unit* unit) override
+    {
+        unit->RemoveAurasDueToSpell(SPELL_FURY_OF_THE_MAW_DAMAGE, at->GetCasterGuid());
+    }
+};
+
 void AddSC_boss_helya_tov()
 {
     RegisterTrialOfValorCreatureAI(boss_helya_tov);
@@ -1106,6 +1168,7 @@ void AddSC_boss_helya_tov()
     RegisterSpellScript(spell_helya_corrupted_axion_raid);
     RegisterSpellScriptWithArgs(spell_helya_cast_effect_value<false>, "spell_helya_fetid_rot_selector");
     RegisterSpellScriptWithArgs(spell_helya_cast_effect_value<true>, "spell_helya_give_no_quarter_selector");
+    RegisterAreaTriggerAI(at_helya_fury_of_the_maw);
     new GenericAreaTriggerEntityScript<at_helya_pool<SPELL_BILEWATER_CORROSION>>("at_helya_bilewater_pool");
     new GenericAreaTriggerEntityScript<at_helya_pool<SPELL_DECAY_PERIODIC>>("at_helya_decay_pool");
 }

@@ -30,6 +30,7 @@ void AddSC_instance_maw_of_souls();
 void AddSC_boss_guarm();
 void AddSC_boss_odyn_tov();
 void AddSC_boss_helya_tov();
+void AddSC_trial_of_valor();
 void AddSC_instance_trial_of_valor();
 
 // Black Rook Hold
@@ -85,6 +86,7 @@ void AddBrokenIslesScripts()
     AddSC_boss_guarm();
     AddSC_boss_odyn_tov();
     AddSC_boss_helya_tov();
+    AddSC_trial_of_valor();
     AddSC_instance_trial_of_valor();
 
     // Black Rook Hold

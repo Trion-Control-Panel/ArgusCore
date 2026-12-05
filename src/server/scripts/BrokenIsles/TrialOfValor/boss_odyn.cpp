@@ -34,9 +34,10 @@
  *
  * Not implemented, see ARGUSCORE_FIXES.md:
  *  - a Spear of Light shattering when a player touches it, and Shatter Spears (areatrigger shape and cast time unknown)
- *  - Cleansing Flame (stage 3): the areatrigger shapes of most of its variants are unknown
+ *  - Cleansing Flame uses the one polygon that is known for all three of its casts; whether the real three differ
+ *    (rotation of the gap) is not known
  *  - Heroic and Mythic: Protected, Runic Brand / Radiant Smite
- *  - the loot chest and the way down to Helheim after the encounter
+ *  - the loot chest (the raid has no loot data at all yet)
  */
 
 #include "AreaTrigger.h"
@@ -52,10 +53,13 @@
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "ScriptedGossip.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "trial_of_valor.h"
@@ -80,6 +84,12 @@ enum OdynSpells
     SPELL_RAGING_TEMPEST                = 227811,
     SPELL_SPEAR_TRANSITION_HOLY         = 228734,
     SPELL_SPEAR_TRANSITION_THUNDER      = 228740,
+    SPELL_CLEANSING_FLAME_1             = 227448, // areatrigger 8767
+    SPELL_CLEANSING_FLAME_2             = 227455, // areatrigger 8769
+    SPELL_CLEANSING_FLAME_3             = 227456, // areatrigger 8771
+    SPELL_CLEANSING_FLAME_PERIODIC      = 227475, // triggers the damage 228683 and its stacking debuff 228686
+    SPELL_CLEANSING_FLAME_DEBUFF        = 228686,
+    SPELL_SKY_JUMP                      = 231166, // teleports to Helheim
 
     // Valarjar Runebearer
     SPELL_RUNEBEARER_SPAWN              = 230415,
@@ -112,6 +122,7 @@ enum OdynEvents
     EVENT_STORMFORGED_SPEAR,
     EVENT_STORM_OF_JUSTICE,
     EVENT_CLEAR_DRAW_POWER,
+    EVENT_CLEANSING_FLAME,
 
     // Hymdall
     EVENT_DANCING_BLADE,
@@ -214,7 +225,8 @@ Position const HymdallRejoinPos     = { 2410.51f,   508.8186f, 748.9946f, 0.9134
 Position const HyrjaRejoinPos       = { 2414.0634f, 552.47f,   748.9953f, 4.82082f };
 
 float const ValarjarsBondRange      = 35.0f; // 228018 effect 1
-float const RuneRadius              = 4.0f;
+float const RuneRadius              = 4.5f;  // radius of the rune areatriggers 8784-8788
+Position const RoomCenter           = { 2428.83f, 528.594f, 748.995f, 0.0f };
 int32 const LieutenantSubduedPct    = 25;
 int32 const OdynStormPct            = 55;
 int32 const OdynDefeatedPct         = 10;
@@ -252,7 +264,10 @@ struct boss_odyn_tov : public BossAI
         _lastMeleeTarget.Clear();
 
         if (instance->GetBossState(DATA_ODYN) == DONE)
+        {
             _stage = STAGE_DONE;
+            me->SetNpcFlag(UNIT_NPC_FLAG_GOSSIP);
+        }
         else
         {
             _stage = STAGE_NOT_STARTED;
@@ -353,6 +368,8 @@ struct boss_odyn_tov : public BossAI
 
         _stormOfJusticeCount = 0;
         _stormforgedSpearCount = 0;
+        _cleansingFlameCount = 0;
+        events.ScheduleEvent(EVENT_CLEANSING_FLAME, 1s);
         events.ScheduleEvent(EVENT_STORM_OF_JUSTICE, 4s);
         events.ScheduleEvent(EVENT_STORMFORGED_SPEAR, 9s);
     }
@@ -369,9 +386,9 @@ struct boss_odyn_tov : public BossAI
         me->SetReactState(REACT_PASSIVE);
         me->AttackStop();
         me->CombatStop(true);
+        me->SetNpcFlag(UNIT_NPC_FLAG_GOSSIP); // he offers the way down to Helheim
 
-        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_STORMFORGED_SPEAR_DEBUFF);
-        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_STORM_OF_JUSTICE);
+        RemoveEncounterAuras();
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         instance->SetBossState(DATA_ODYN, DONE);
 
@@ -393,14 +410,32 @@ struct boss_odyn_tov : public BossAI
         summons.DespawnAll();
 
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_STORMFORGED_SPEAR_DEBUFF);
-        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_STORM_OF_JUSTICE);
+        RemoveEncounterAuras();
 
         for (uint32 data : { DATA_HYMDALL, DATA_HYRJA })
             if (Creature* lieutenant = instance->GetCreature(data))
                 lieutenant->AI()->DoAction(ACTION_ENCOUNTER_RESET);
 
         _DespawnAtEvade();
+    }
+
+    void RemoveEncounterAuras()
+    {
+        me->RemoveAllAreaTriggers();
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_STORMFORGED_SPEAR_DEBUFF);
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_STORM_OF_JUSTICE);
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_CLEANSING_FLAME_PERIODIC);
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_CLEANSING_FLAME_DEBUFF);
+    }
+
+    bool OnGossipSelect(Player* player, uint32 /*menuId*/, uint32 /*gossipListId*/) override
+    {
+        if (_stage != STAGE_DONE)
+            return false;
+
+        CloseGossipMenuFor(player);
+        player->CastSpell(player, SPELL_SKY_JUMP, true);
+        return true;
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -590,6 +625,25 @@ struct boss_odyn_tov : public BossAI
                 events.ScheduleEvent(EVENT_SPEAR_OF_LIGHT, IsMythic() ? 15s : 10s);
                 break;
             }
+            case EVENT_CLEANSING_FLAME:
+            {
+                // The three casts follow each other every 35 seconds and each flame burns for 35 seconds. Their client
+                // target is a nearby creature that cannot be resolved here, so the areatrigger is placed directly.
+                static constexpr std::array<std::pair<uint32, uint32>, 3> Flames =
+                {{
+                    { SPELL_CLEANSING_FLAME_1, 8767 },
+                    { SPELL_CLEANSING_FLAME_2, 8769 },
+                    { SPELL_CLEANSING_FLAME_3, 8771 }
+                }};
+
+                auto const& [spellId, createPropertiesId] = Flames[_cleansingFlameCount++ % Flames.size()];
+                if (SpellInfo const* flame = sSpellMgr->GetSpellInfo(spellId, GetDifficulty()))
+                    AreaTrigger::CreateAreaTrigger({ createPropertiesId, false }, RoomCenter, flame->GetDuration(), me, nullptr,
+                        { flame->GetSpellXSpellVisualId(me), 0 }, flame);
+
+                events.ScheduleEvent(EVENT_CLEANSING_FLAME, 35s);
+                break;
+            }
             case EVENT_STORM_OF_JUSTICE:
                 Talk(SAY_ODYN_STORM_OF_JUSTICE);
                 DoCastAOE(SPELL_STORM_OF_JUSTICE, true);
@@ -613,6 +667,7 @@ private:
     bool _defeated;
     uint8 _stormOfJusticeCount = 0;
     uint8 _stormforgedSpearCount = 0;
+    uint8 _cleansingFlameCount = 0;
     uint32 _nextLieutenant = DATA_HYRJA;
     std::array<bool, RuneCount> _runeActive;
     ObjectGuid _lastMeleeTarget;
@@ -1330,6 +1385,26 @@ struct at_hymdall_dancing_blade : AreaTriggerAI
     }
 };
 
+// 227448 - Cleansing Flame
+// 227455 - Cleansing Flame
+// 227456 - Cleansing Flame
+struct at_odyn_cleansing_flame : AreaTriggerAI
+{
+    at_odyn_cleansing_flame(AreaTrigger* areatrigger) : AreaTriggerAI(areatrigger) { }
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        // 227475 targets its caster
+        if (unit->IsPlayer())
+            unit->CastSpell(unit, SPELL_CLEANSING_FLAME_PERIODIC, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(at->GetCasterGuid()));
+    }
+
+    void OnUnitExit(Unit* unit) override
+    {
+        unit->RemoveAurasDueToSpell(SPELL_CLEANSING_FLAME_PERIODIC);
+    }
+};
+
 // 227804 - Raging Tempest
 struct at_odyn_raging_tempest : AreaTriggerAI
 {
@@ -1360,5 +1435,6 @@ void AddSC_boss_odyn_tov()
     RegisterSpellScript(spell_hyrja_expel_light);
     RegisterAreaTriggerAI(at_odyn_glowing_fragment);
     RegisterAreaTriggerAI(at_hymdall_dancing_blade);
+    RegisterAreaTriggerAI(at_odyn_cleansing_flame);
     RegisterAreaTriggerAI(at_odyn_raging_tempest);
 }

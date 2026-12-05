@@ -68,6 +68,7 @@ enum TOVCreatureIds
     NPC_GRIMELORD                   = 114709,
     NPC_NIGHT_WATCH_MARINER         = 114809,
     NPC_DECAYING_MINION             = 114568,
+    NPC_KVALDIR_LONGBOAT            = 115941,
 };
 
 enum TOVGameObjectIds
