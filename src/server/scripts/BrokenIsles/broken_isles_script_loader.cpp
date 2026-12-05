@@ -50,6 +50,7 @@ void AddSC_eye_of_azshara_trash();
 void AddSC_instance_emerald_nightmare();
 void AddSC_boss_nythendra();
 void AddSC_boss_ilgynoth();
+void AddSC_boss_ursoc();
 void AddSC_areatrigger_emerald_nightmare();
 void AddSC_boss_elerethe_renferal();
 
@@ -106,6 +107,7 @@ void AddBrokenIslesScripts()
     AddSC_instance_emerald_nightmare();
     AddSC_boss_nythendra();
     AddSC_boss_ilgynoth();
+    AddSC_boss_ursoc();
     AddSC_areatrigger_emerald_nightmare();
     AddSC_boss_elerethe_renferal();
 

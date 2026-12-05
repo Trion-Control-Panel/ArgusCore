@@ -67,6 +67,9 @@ enum ENCreatureIds
     NPC_NIGHTMARE_HORROR            = 105591,
     NPC_NIGHTMARE_ICHOR             = 105721,
 
+    // Ursoc
+    NPC_NIGHTMARE_IMAGE             = 100576,
+
     // Elerethe Renferal
     NPC_VENOMOUS_SPIDERLING         = 106311,
     NPC_SKITTERING_SPIDERLING       = 108542,
