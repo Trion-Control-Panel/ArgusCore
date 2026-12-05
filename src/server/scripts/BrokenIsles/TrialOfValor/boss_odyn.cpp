@@ -36,7 +36,6 @@
  *  - a Spear of Light shattering when a player touches it, and Shatter Spears (areatrigger shape and cast time unknown)
  *  - Cleansing Flame uses the one polygon that is known for all three of its casts; whether the real three differ
  *    (rotation of the gap) is not known
- *  - Mythic: Test of the Chosen (229169 / 232301)
  *  - the conversation of the intro (3821); only Odyn's three lines are spoken, with estimated pauses
  */
 
@@ -77,6 +76,7 @@ enum OdynSpells
     SPELL_RADIANT_SMITE                 = 231350,
     SPELL_RADIANT_SMITE_DAMAGE          = 231355,
     SPELL_ECHO_OF_RADIANCE              = 231357,
+    SPELL_TEST_OF_THE_CHOSEN            = 232301, // Mythic: the mark of the achievement "The Chosen"
     SPELL_ODYNS_TEST                    = 227626,
     SPELL_SPEAR_OF_LIGHT                = 228870, // missile, triggers 227712 (damage + summons 114467)
     SPELL_GLOWING_FRAGMENT_AT           = 227782,
@@ -425,6 +425,16 @@ struct boss_odyn_tov : public BossAI
                 lieutenant->AI()->DoAction(ACTION_WITHDRAW);
 
         Talk(SAY_ODYN_STAGE_2);
+
+        // Mythic: everyone present is marked for the achievement run through the rest of the raid
+        if (IsMythic())
+        {
+            std::vector<Player*> players;
+            GetAlivePlayers(me, players);
+            for (Player* player : players)
+                me->AddAura(SPELL_TEST_OF_THE_CHOSEN, player);
+        }
+
         events.CancelEvent(EVENT_DRAW_POWER);
         events.ScheduleEvent(EVENT_LEAP_INTO_BATTLE, 8s);
     }

@@ -30,7 +30,6 @@
  *  - positions, summon groups, the order of the stage changes: the LegionCore (uWoW) script and world database
  *
  * Not implemented, see ARGUSCORE_FIXES.md:
- *  - Mythic: Corrupted (the mind control of an axion that is not healed off)
  *  - on Mythic one of the nine tentacle points is left out; which one retail leaves out is not known
  */
 
@@ -89,6 +88,8 @@ enum HelyaSpells
     SPELL_CORRUPTED_BREATH_DAMAGE       = 228566,
     SPELL_CORRUPTED_BREATH_MISSILE      = 232418, // triggers 232449
     SPELL_CORRUPTED_AXION_RAID          = 232452,
+    SPELL_CORRUPTED_AXION               = 232450,
+    SPELL_CORRUPTED                     = 232350, // Mythic
     SPELL_DARK_HATRED                   = 232488,
     SPELL_ORB_OF_CORROSION              = 228056,
     SPELL_ORB_OF_CORROSION_VISUAL       = 228060,
@@ -363,6 +364,8 @@ struct boss_helya_tov : public BossAI
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_BILEWATER_CORROSION);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DECAY_PERIODIC);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DARK_HATRED);
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_CORRUPTED_AXION);
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_CORRUPTED);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_FURY_OF_THE_MAW_DAMAGE);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_ORB_OF_CORRUPTION_MARK);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_ORB_OF_CORROSION_MARK);
@@ -1227,6 +1230,64 @@ class spell_helya_corrupted_axion : public SpellScript
     }
 };
 
+// 232450 - Corrupted Axion
+class spell_helya_corrupted_axion_aura : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CORRUPTED });
+    }
+
+    // Mythic: a healing absorb that runs out instead of being healed off hands the player over to Helya
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster || !target->IsAlive() || target->GetMap()->GetDifficultyID() != DIFFICULTY_MYTHIC_RAID)
+            return;
+
+        caster->CastSpell(target, SPELL_CORRUPTED, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_helya_corrupted_axion_aura::HandleRemove, EFFECT_1, SPELL_AURA_SCHOOL_HEAL_ABSORB,
+            AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 232350 - Corrupted
+class spell_helya_corrupted : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MIST_INFUSION });
+    }
+
+    // the charmed player feeds Helya with Mist Infusion; the charm breaks when his health is brought low
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        Unit* target = GetTarget();
+        if (target->HealthBelowPct(11))
+        {
+            Remove();
+            return;
+        }
+
+        Unit* caster = GetCaster();
+        if (caster && !target->HasUnitState(UNIT_STATE_CASTING))
+            target->CastSpell(caster, SPELL_MIST_INFUSION);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_helya_corrupted::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
 // 232452 - Corrupted Axion
 class spell_helya_corrupted_axion_raid : public SpellScript
 {
@@ -1324,6 +1385,8 @@ void AddSC_boss_helya_tov()
     RegisterSpellScript(spell_helya_tentacle_strike);
     RegisterSpellScript(spell_helya_corrupted_axion);
     RegisterSpellScript(spell_helya_corrupted_axion_raid);
+    RegisterSpellScript(spell_helya_corrupted_axion_aura);
+    RegisterSpellScript(spell_helya_corrupted);
     RegisterSpellScriptWithArgs(spell_helya_cast_effect_value<false>, "spell_helya_fetid_rot_selector");
     RegisterSpellScriptWithArgs(spell_helya_cast_effect_value<true>, "spell_helya_give_no_quarter_selector");
     RegisterAreaTriggerAI(at_helya_fury_of_the_maw);
