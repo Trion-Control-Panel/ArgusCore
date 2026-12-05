@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: ROADMAP
-    url: https://github.com/Trion-Control-Panel/ArgusCore/blob/main/ROADMAP.md
+  - name: Roadmap
+    url: https://github.com/ArgusCore-Project/ArgusCore/blob/main/ROADMAP.md
     about: Check current development priorities before opening a feature request
+  - name: Questions and help
+    url: https://github.com/ArgusCore-Project/ArgusCore/discussions
+    about: Ask setup and usage questions in Discussions instead of opening an issue
+  - name: Report a security vulnerability
+    url: https://github.com/ArgusCore-Project/ArgusCore/security/advisories/new
+    about: Please report security problems privately, not as a public issue
