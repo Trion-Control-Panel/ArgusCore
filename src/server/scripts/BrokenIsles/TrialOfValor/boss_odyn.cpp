@@ -37,7 +37,7 @@
  *  - Cleansing Flame uses the one polygon that is known for all three of its casts; whether the real three differ
  *    (rotation of the gap) is not known
  *  - Heroic and Mythic: Protected, Runic Brand / Radiant Smite
- *  - the loot chest (the raid has no loot data at all yet)
+ *  - the conversation of the intro (3821); only Odyn's three lines are spoken, with estimated pauses
  */
 
 #include "AreaTrigger.h"
@@ -123,6 +123,9 @@ enum OdynEvents
     EVENT_STORM_OF_JUSTICE,
     EVENT_CLEAR_DRAW_POWER,
     EVENT_CLEANSING_FLAME,
+    EVENT_INTRO_CHECK,
+    EVENT_INTRO_2,
+    EVENT_INTRO_3,
 
     // Hymdall
     EVENT_DANCING_BLADE,
@@ -148,6 +151,9 @@ enum OdynTexts
     SAY_ODYN_STORMFORGED_SPEAR      = 3, // Odyn targets you with a Stormforged Spear!
     SAY_ODYN_STORM_OF_JUSTICE       = 4, // Feel the fury of the storm!
     SAY_ODYN_DEFEATED               = 5, // ENOUGH! Your worth is proven! ...
+    SAY_ODYN_INTRO_1                = 6, // Champions! You have spilled the blood of Helya's minions. ...
+    SAY_ODYN_INTRO_2                = 7, // Hymdall! Hyrja! Test the mettle of these mortals. ...
+    SAY_ODYN_INTRO_3                = 8, // The battle is yours to begin, heroes!
 
     // Hymdall
     SAY_HYMDALL_HORN_ANNOUNCE       = 0,
@@ -168,7 +174,8 @@ enum OdynActions
     ACTION_WITHDRAW,                // Odyn -> Hymdall and Hyrja
     ACTION_TEST_OF_THE_AGES,        // Odyn -> Hymdall or Hyrja: join the fight in stage 2
     ACTION_ENCOUNTER_RESET,         // Odyn -> Hymdall and Hyrja
-    ACTION_ENCOUNTER_DONE           // Odyn -> Hymdall and Hyrja
+    ACTION_ENCOUNTER_DONE,          // Odyn -> Hymdall and Hyrja
+    ACTION_INTRO_DONE               // Odyn -> Hymdall and Hyrja: they may be attacked now
 };
 
 enum OdynMisc
@@ -179,6 +186,7 @@ enum OdynMisc
 
     DATA_RUNE_INDEX         = 1,
     DATA_SUBDUED            = 2,
+    DATA_INTRO_DONE         = 3,
 
     STAGE_NOT_STARTED       = 0,
     STAGE_VALARJAR          = 1,
@@ -227,6 +235,7 @@ Position const HyrjaRejoinPos       = { 2414.0634f, 552.47f,   748.9953f, 4.8208
 float const ValarjarsBondRange      = 35.0f; // 228018 effect 1
 float const RuneRadius              = 4.5f;  // radius of the rune areatriggers 8784-8788
 Position const RoomCenter           = { 2428.83f, 528.594f, 748.995f, 0.0f };
+Position const SpoilsPosition       = { 2412.42f, 528.691f, 748.995f, 0.0f };
 int32 const LieutenantSubduedPct    = 25;
 int32 const OdynStormPct            = 55;
 int32 const OdynDefeatedPct         = 10;
@@ -272,6 +281,66 @@ struct boss_odyn_tov : public BossAI
         {
             _stage = STAGE_NOT_STARTED;
             me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+
+            // the intro is only held once; after a wipe Hymdall and Hyrja are ready at once
+            events.Reset();
+            if (_introDone)
+                ReleaseLieutenants();
+            else
+                events.ScheduleEvent(EVENT_INTRO_CHECK, 1s);
+        }
+    }
+
+    void ReleaseLieutenants()
+    {
+        for (uint32 data : { DATA_HYMDALL, DATA_HYRJA })
+            if (Creature* lieutenant = instance->GetCreature(data))
+                lieutenant->AI()->DoAction(ACTION_INTRO_DONE);
+    }
+
+    uint32 GetData(uint32 type) const override
+    {
+        return type == DATA_INTRO_DONE ? uint32(_introDone) : 0;
+    }
+
+    // Before the encounter: Odyn greets the raid when it enters the hall and then lets it start the fight.
+    // The pauses between his three lines are estimated.
+    void UpdateIntro(uint32 diff)
+    {
+        events.Update(diff);
+
+        switch (events.ExecuteEvent())
+        {
+            case EVENT_INTRO_CHECK:
+            {
+                bool playerInHall = false;
+                me->GetMap()->DoOnPlayers([&](Player* player)
+                {
+                    if (player->IsAlive() && !player->IsGameMaster() && player->IsWithinDist2d(&RoomCenter, 75.0f))
+                        playerInHall = true;
+                });
+
+                if (!playerInHall)
+                {
+                    events.ScheduleEvent(EVENT_INTRO_CHECK, 1s);
+                    break;
+                }
+
+                Talk(SAY_ODYN_INTRO_1);
+                events.ScheduleEvent(EVENT_INTRO_2, 14s);
+                break;
+            }
+            case EVENT_INTRO_2:
+                Talk(SAY_ODYN_INTRO_2);
+                events.ScheduleEvent(EVENT_INTRO_3, 11s);
+                break;
+            case EVENT_INTRO_3:
+                Talk(SAY_ODYN_INTRO_3);
+                _introDone = true;
+                ReleaseLieutenants();
+                break;
+            default:
+                break;
         }
     }
 
@@ -323,6 +392,7 @@ struct boss_odyn_tov : public BossAI
     void StartEncounter()
     {
         _stage = STAGE_VALARJAR;
+        _introDone = true;
         me->setActive(true);
         instance->SetBossState(DATA_ODYN, IN_PROGRESS);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
@@ -397,6 +467,9 @@ struct boss_odyn_tov : public BossAI
                 lieutenant->AI()->DoAction(ACTION_ENCOUNTER_DONE);
 
         Talk(SAY_ODYN_DEFEATED);
+
+        // his reward for the raid stands in front of the throne
+        me->SummonGameObject(GO_ODYN_SPOILS, SpoilsPosition, QuaternionData::fromEulerAnglesZYX(0.0f, 0.0f, 0.0f), 7_days);
     }
 
     void ResetEncounter()
@@ -576,7 +649,14 @@ struct boss_odyn_tov : public BossAI
 
     void UpdateAI(uint32 diff) override
     {
-        if (_stage == STAGE_NOT_STARTED || _stage == STAGE_DONE)
+        if (_stage == STAGE_NOT_STARTED)
+        {
+            if (!_introDone)
+                UpdateIntro(diff);
+            return;
+        }
+
+        if (_stage == STAGE_DONE)
             return;
 
         if (_defeated)
@@ -665,6 +745,7 @@ struct boss_odyn_tov : public BossAI
 private:
     uint8 _stage;
     bool _defeated;
+    bool _introDone = false; // kept over a respawn
     uint8 _stormOfJusticeCount = 0;
     uint8 _stormforgedSpearCount = 0;
     uint8 _cleansingFlameCount = 0;
@@ -699,10 +780,24 @@ struct npc_valarjar_lieutenant_tov : public ScriptedAI
         else
         {
             _withdrawn = false;
-            me->SetFaction(FACTION_MONSTER_2);
-            me->SetReactState(REACT_AGGRESSIVE);
-            me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+
+            // Odyn has to finish his greeting before they can be fought
+            Creature* odyn = _instance->GetCreature(DATA_ODYN);
+            if (odyn && odyn->IsAIEnabled() && odyn->AI()->GetData(DATA_INTRO_DONE))
+                BecomeHostile();
+            else
+            {
+                me->SetReactState(REACT_PASSIVE);
+                me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+            }
         }
+    }
+
+    void BecomeHostile()
+    {
+        me->SetFaction(FACTION_MONSTER_2);
+        me->SetReactState(REACT_AGGRESSIVE);
+        me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
     }
 
     void JustEngagedWith(Unit* /*who*/) override
@@ -781,6 +876,10 @@ struct npc_valarjar_lieutenant_tov : public ScriptedAI
                 _pendingSubdue = false;
                 me->SetFullHealth();
                 me->GetMotionMaster()->MoveJump(_rejoinPosition, 25.0f, 10.0f, POINT_REJOIN);
+                break;
+            case ACTION_INTRO_DONE:
+                if (!_withdrawn && !_stageTwo && !me->IsInCombat())
+                    BecomeHostile();
                 break;
             case ACTION_ENCOUNTER_RESET:
                 _events.Reset();

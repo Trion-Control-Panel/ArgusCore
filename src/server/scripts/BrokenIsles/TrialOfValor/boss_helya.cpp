@@ -30,10 +30,9 @@
  *  - positions, summon groups, the order of the stage changes: the LegionCore (uWoW) script and world database
  *
  * Not implemented, see ARGUSCORE_FIXES.md:
- *  - the wind of the Fury of the Maw wave that pushes players (the wave itself and its damage are there)
  *  - the Mythic Helarjar Mistwatchers and Mist Infusion
- *  - the emotes of the Striking Tentacle, the intro with the trash around the platform
- *  - Mythic uses nine tentacles like the other difficulties (it should be eight)
+ *  - the trash around the platform holding Helya back until it is dead
+ *  - on Mythic one of the nine tentacle points is left out; which one retail leaves out is not known
  */
 
 #include "AreaTrigger.h"
@@ -149,13 +148,19 @@ enum HelyaEvents
 
 enum HelyaTexts
 {
+    SAY_HELYA_INTRO_1           = 0,  // Oh no... Odyn's mighty champions have come to end my reign. ...
+    SAY_HELYA_INTRO_2           = 1,  // So kind of you to deliver your souls to me...
     SAY_HELYA_AGGRO             = 2,  // Come, mortals. You have earned an eternity of torment!
     SAY_HELYA_BILEWATER_BREATH  = 4,  // Relish the cold kiss of the sea!
     SAY_HELYA_STAGE_2           = 6,  // Soon you will join the ranks of my Kvaldir!
     SAY_HELYA_STAGE_3           = 8,  // Your efforts are for naught, mortals! Odyn will NEVER be free!
     SAY_HELYA_ORB_OF_CORROSION  = 9,  // You'll catch your death of cold!
     SAY_HELYA_CORRUPTED_BREATH  = 10, // Breathe deep... and despair!
-    SAY_HELYA_DEATH             = 11  // He... must not... win...
+    SAY_HELYA_DEATH             = 11, // He... must not... win...
+
+    // Striking Tentacle
+    SAY_TENTACLE_NEAR           = 0,  // A %s emerges near Helya!
+    SAY_TENTACLE_FAR            = 1   // A %s emerges far from Helya!
 };
 
 enum HelyaMisc
@@ -171,7 +176,9 @@ enum HelyaMisc
 };
 
 int32 const HelyaStageTwoPct        = 65;
-float const TentacleHealthSharePct  = 25.0f / float(GRIPPING_TENTACLE_COUNT); // 65% -> 40%, 2.77% each
+// the wind of the wave, as the client gets it: direction (its length is the speed) and magnitude
+Position const FuryOfTheMawWind     = { -3.0f, -5.19615f, 0.0f };
+float const FuryOfTheMawWindSpeed   = 6.0f;
 
 Position const HelyaOutsidePosition = { 553.95f, 733.01f, 5.1663f, 4.03013f };
 Position const HelyaHomePosition    = { 524.031f, 699.055f, 5.17631f, 4.29875f };
@@ -227,8 +234,28 @@ Creature* GetHelya(WorldObject const* object)
 // 114537 - Helya
 struct boss_helya_tov : public BossAI
 {
-    boss_helya_tov(Creature* creature) : BossAI(creature, DATA_HELYA), _stage(0), _energy(0.0f), _tentaclesDead(0),
-        _pendingStageTwo(false), _furyActive(false) { }
+    boss_helya_tov(Creature* creature) : BossAI(creature, DATA_HELYA), _stage(0), _energy(0.0f), _tentaclesDead(0), _tentacleCount(0),
+        _pendingStageTwo(false), _furyActive(false), _introDone(false) { }
+
+    // nine tentacles take her from 65% to 40%, the eight of Mythic from 65% to 45%
+    float TentacleHealthSharePct() const { return IsMythic() ? 2.5f : 25.0f / float(GRIPPING_TENTACLE_COUNT); }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (!_introDone && who->IsPlayer() && !who->ToPlayer()->IsGameMaster() && me->IsWithinDist(who, 120.0f)
+            && instance->GetBossState(DATA_HELYA) != DONE)
+        {
+            _introDone = true;
+            Talk(SAY_HELYA_INTRO_1);
+            me->m_Events.AddEventAtOffset([this]()
+            {
+                if (me->IsAlive() && !me->IsInCombat())
+                    Talk(SAY_HELYA_INTRO_2);
+            }, 13s);
+        }
+
+        BossAI::MoveInLineOfSight(who);
+    }
 
     void JustAppeared() override
     {
@@ -345,7 +372,22 @@ struct boss_helya_tov : public BossAI
         me->AttackStop();
         me->NearTeleportTo(HelyaOutsidePosition);
 
-        me->SummonCreatureGroup(SUMMON_GROUP_TENTACLES);
+        std::list<TempSummon*> tentacles;
+        me->SummonCreatureGroup(SUMMON_GROUP_TENTACLES, &tentacles);
+        _tentacleCount = GRIPPING_TENTACLE_COUNT;
+        if (IsMythic())
+        {
+            // eight tentacles on Mythic
+            for (TempSummon* tentacle : tentacles)
+            {
+                if (tentacle->GetEntry() == NPC_GRIPPING_TENTACLE)
+                {
+                    tentacle->DespawnOrUnsummon();
+                    --_tentacleCount;
+                    break;
+                }
+            }
+        }
 
         events.ScheduleEvent(EVENT_STAGE_TWO_START, 5s);
     }
@@ -374,10 +416,10 @@ struct boss_helya_tov : public BossAI
 
         ++_tentaclesDead;
 
-        uint64 loss = uint64(me->GetMaxHealth() * TentacleHealthSharePct / 100.0f);
+        uint64 loss = uint64(me->GetMaxHealth() * TentacleHealthSharePct() / 100.0f);
         me->SetHealth(me->GetHealth() > loss ? me->GetHealth() - loss : 1);
 
-        if (_tentaclesDead >= GRIPPING_TENTACLE_COUNT)
+        if (_tentaclesDead >= _tentacleCount)
             StartStageThree();
     }
 
@@ -678,8 +720,10 @@ private:
     uint8 _stage;
     float _energy;
     uint8 _tentaclesDead;
+    uint8 _tentacleCount;
     bool _pendingStageTwo;
     bool _furyActive;
+    bool _introDone;
 };
 
 // 114523 - Orb of Corruption
@@ -799,6 +843,9 @@ struct npc_striking_tentacle : public ScriptedAI
         me->SetReactState(REACT_PASSIVE);
         me->SetControlled(true, UNIT_STATE_ROOT);
         _events.ScheduleEvent(EVENT_ADD_1, 1s);
+
+        Creature* helya = GetHelya(me);
+        Talk(helya && me->IsWithinDist(helya, 30.0f) ? SAY_TENTACLE_NEAR : SAY_TENTACLE_FAR);
     }
 
     void UpdateAI(uint32 diff) override
@@ -1143,11 +1190,15 @@ struct at_helya_fury_of_the_maw : AreaTriggerAI
 
         if (Unit* caster = at->GetCaster())
             caster->CastSpell(unit, SPELL_FURY_OF_THE_MAW_DAMAGE, true);
+
+        // the wave carries players along with it
+        unit->ApplyMovementForce(at->GetGUID(), at->GetPosition(), FuryOfTheMawWindSpeed, MovementForceType::SingleDirectional, FuryOfTheMawWind);
     }
 
     void OnUnitExit(Unit* unit) override
     {
         unit->RemoveAurasDueToSpell(SPELL_FURY_OF_THE_MAW_DAMAGE, at->GetCasterGuid());
+        unit->RemoveMovementForce(at->GetGUID());
     }
 };
 

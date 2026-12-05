@@ -74,6 +74,7 @@ enum TOVCreatureIds
 enum TOVGameObjectIds
 {
     GO_ODYN_BOSS_DOOR               = 246145,
+    GO_ODYN_SPOILS                  = 260526,
     GO_VALARJAR_RUNE_GREEN          = 245699,
     GO_VALARJAR_RUNE_BLUE           = 245696,
     GO_VALARJAR_RUNE_YELLOW         = 245695,
