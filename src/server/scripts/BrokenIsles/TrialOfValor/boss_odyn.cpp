@@ -29,7 +29,8 @@
  *  - mechanics: the dungeon journal text of the encounter
  *  - timers, rune count per difficulty, stage 2 order: the BigWigs module for this encounter (its author marks
  *    Heroic and Mythic as confirmed on live, Looking For Raid and Normal as unconfirmed)
- *  - Runebearer, leap and withdraw positions, rune colour pairing: DestinyCore reference script, NOT verified
+ *  - Runebearer, leap, withdraw and return positions, rune colour pairing, fragment ring: the LegionCore (uWoW) and
+ *    DestinyCore scripts, which agree with each other; not checked against a sniff by this project
  *
  * Not implemented, see ARGUSCORE_FIXES.md:
  *  - a Spear of Light shattering when a player touches it, and Shatter Spears (areatrigger shape and cast time unknown)
@@ -195,18 +196,22 @@ RuneData const Runes[RuneCount] =
     { DATA_VALARJAR_RUNE_PURPLE, 227598, 227490, 227961 }
 };
 
+// LegionCore (uWoW) values; DestinyCore has four of the same five points
 Position const RunebearerPositions[RuneCount] =
 {
-    { 2466.094f, 573.3021f, 749.0782f },
-    { 2496.595f, 501.7517f, 749.0782f },
-    { 2465.967f, 484.0451f, 749.0782f },
-    { 2409.269f, 572.1702f, 749.0782f },
-    { 2409.139f, 485.3073f, 749.0782f }
+    { 2465.967f, 484.0451f, 749.0782f, 2.251475f },
+    { 2409.139f, 485.3073f, 749.0782f, 1.117011f },
+    { 2496.684f, 556.941f,  749.0782f, 3.525565f },
+    { 2466.094f, 573.3021f, 749.0782f, 4.014257f },
+    { 2496.595f, 501.7517f, 749.0782f, 2.740167f }
 };
 
 Position const OdynLeapPosition     = { 2399.73f,  528.816f, 748.997f, 0.0f };
 Position const HymdallWithdrawPos   = { 2402.68f,  477.41f,  772.893f, 0.0f };
 Position const HyrjaWithdrawPos     = { 2403.665f, 582.083f, 772.89f,  0.0f };
+// where they land when they return in stage 2 (LegionCore values)
+Position const HymdallRejoinPos     = { 2410.51f,   508.8186f, 748.9946f, 0.91346f };
+Position const HyrjaRejoinPos       = { 2414.0634f, 552.47f,   748.9953f, 4.82082f };
 
 float const ValarjarsBondRange      = 35.0f; // 228018 effect 1
 float const RuneRadius              = 4.0f;
@@ -462,10 +467,18 @@ struct boss_odyn_tov : public BossAI
     {
         summons.Summon(summon);
 
-        // each spear throws out Glowing Fragments as it lands (227712 effect 3: five, three in Looking For Raid)
+        // each spear throws out Glowing Fragments as it lands (227712 effect 3: five, three in Looking For Raid),
+        // in a ring 3 yards around it (ring size from LegionCore)
         if (summon->GetEntry() == NPC_SPEAR_OF_LIGHT)
-            for (uint32 i = 0; i < (IsLFR() ? 3u : 5u); ++i)
-                me->CastSpell(summon->GetRandomPoint(summon->GetPosition(), 20.0f), SPELL_GLOWING_FRAGMENT_AT, true);
+        {
+            uint32 fragments = IsLFR() ? 3 : 5;
+            for (uint32 i = 0; i < fragments; ++i)
+            {
+                Position pos = summon->GetPosition();
+                summon->MovePosition(pos, 3.0f, float(2.0 * M_PI) * i / fragments);
+                me->CastSpell(pos, SPELL_GLOWING_FRAGMENT_AT, true);
+            }
+        }
     }
 
     void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
@@ -609,8 +622,9 @@ private:
 // 114360 - Hyrja
 struct npc_valarjar_lieutenant_tov : public ScriptedAI
 {
-    npc_valarjar_lieutenant_tov(Creature* creature, uint32 partnerData, Position const& withdrawPosition) : ScriptedAI(creature),
-        _instance(creature->GetInstanceScript()), _stageTwo(false), _partnerData(partnerData), _withdrawPosition(withdrawPosition),
+    npc_valarjar_lieutenant_tov(Creature* creature, uint32 partnerData, Position const& withdrawPosition, Position const& rejoinPosition) :
+        ScriptedAI(creature), _instance(creature->GetInstanceScript()), _stageTwo(false), _partnerData(partnerData),
+        _withdrawPosition(withdrawPosition), _rejoinPosition(rejoinPosition),
         _subdued(false), _pendingSubdue(false), _pendingLeave(false), _withdrawn(false) { }
 
     void JustAppeared() override
@@ -711,7 +725,7 @@ struct npc_valarjar_lieutenant_tov : public ScriptedAI
                 _subdued = false;
                 _pendingSubdue = false;
                 me->SetFullHealth();
-                me->GetMotionMaster()->MoveJump(me->GetHomePosition(), 25.0f, 10.0f, POINT_REJOIN);
+                me->GetMotionMaster()->MoveJump(_rejoinPosition, 25.0f, 10.0f, POINT_REJOIN);
                 break;
             case ACTION_ENCOUNTER_RESET:
                 _events.Reset();
@@ -875,6 +889,7 @@ protected:
 private:
     uint32 _partnerData;
     Position _withdrawPosition;
+    Position _rejoinPosition;
     bool _subdued;
     bool _pendingSubdue;
     bool _pendingLeave;
@@ -884,7 +899,7 @@ private:
 // 114361 - Hymdall
 struct npc_hymdall_tov : public npc_valarjar_lieutenant_tov
 {
-    npc_hymdall_tov(Creature* creature) : npc_valarjar_lieutenant_tov(creature, DATA_HYRJA, HymdallWithdrawPos), _hornCount(0) { }
+    npc_hymdall_tov(Creature* creature) : npc_valarjar_lieutenant_tov(creature, DATA_HYRJA, HymdallWithdrawPos, HymdallRejoinPos), _hornCount(0) { }
 
     void ScheduleAbilities() override
     {
@@ -932,7 +947,8 @@ private:
 // 114360 - Hyrja
 struct npc_hyrja_tov : public npc_valarjar_lieutenant_tov
 {
-    npc_hyrja_tov(Creature* creature) : npc_valarjar_lieutenant_tov(creature, DATA_HYMDALL, HyrjaWithdrawPos), _expelLightCount(0), _shieldCount(0) { }
+    npc_hyrja_tov(Creature* creature) : npc_valarjar_lieutenant_tov(creature, DATA_HYMDALL, HyrjaWithdrawPos, HyrjaRejoinPos),
+        _expelLightCount(0), _shieldCount(0) { }
 
     void ScheduleAbilities() override
     {
