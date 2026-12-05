@@ -19,17 +19,22 @@
  * Odyn, first encounter of the Trial of Valor.
  *
  * Stage 1: the raid fights Hymdall and Hyrja while Odyn watches from his throne and casts Draw Power.
- * Stage 2: once both are at 25% health they withdraw and Odyn leaps into the room.
- * Stage 3: at 55% health Odyn drops the Spear of Light for the storm abilities.
+ * Stage 2: once both are held at 25% health they withdraw and Odyn leaps into the room. On Heroic and Mythic
+ *          Hymdall and Hyrja come back in turn (Test of the Ages) and leave again at 85% health.
+ * Stage 3: at 55% health Odyn trades the Spear of Light for the storm abilities.
  * The encounter ends at 10% health; Odyn does not die.
  *
- * Spell ids, effects, durations and radii are from the 7.3.5 client data. Timers, the jump and summon positions and
- * the rune colour pairing are taken from the DestinyCore reference script and are NOT verified against retail.
+ * Sources:
+ *  - spell ids, effects, durations, radii, target counts: 7.3.5 client data
+ *  - mechanics: the dungeon journal text of the encounter
+ *  - timers, rune count per difficulty, stage 2 order: the BigWigs module for this encounter (its author marks
+ *    Heroic and Mythic as confirmed on live, Looking For Raid and Normal as unconfirmed)
+ *  - Runebearer, leap and withdraw positions, rune colour pairing: DestinyCore reference script, NOT verified
  *
  * Not implemented, see ARGUSCORE_FIXES.md:
- *  - Hymdall and Hyrja rejoining the fight in turn during stage 2
+ *  - a Spear of Light shattering when a player touches it, and Shatter Spears (areatrigger shape and cast time unknown)
  *  - Cleansing Flame (stage 3): the areatrigger shapes of most of its variants are unknown
- *  - Mythic only: Runic Brand / Radiant Smite
+ *  - Heroic and Mythic: Protected, Runic Brand / Radiant Smite
  *  - the loot chest and the way down to Helheim after the encounter
  */
 
@@ -62,7 +67,6 @@ enum OdynSpells
     SPELL_UNERRING_BLAST_MISSILE        = 230989, // triggers 230990
     SPELL_ODYNS_TEST                    = 227626,
     SPELL_SPEAR_OF_LIGHT                = 228870, // missile, triggers 227712 (damage + summons 114467)
-    SPELL_SHATTER                       = 231016,
     SPELL_GLOWING_FRAGMENT_AT           = 227782,
     SPELL_GLOWING_FRAGMENT              = 227781,
     SPELL_ARCING_STORM                  = 229254,
@@ -73,6 +77,8 @@ enum OdynSpells
     SPELL_STORM_OF_JUSTICE              = 227807,
     SPELL_RAGING_TEMPEST_AT             = 227804,
     SPELL_RAGING_TEMPEST                = 227811,
+    SPELL_SPEAR_TRANSITION_HOLY         = 228734,
+    SPELL_SPEAR_TRANSITION_THUNDER      = 228740,
 
     // Valarjar Runebearer
     SPELL_RUNEBEARER_SPAWN              = 230415,
@@ -91,6 +97,7 @@ enum OdynSpells
 
     // Hymdall and Hyrja
     SPELL_VALARJARS_BOND                = 228018,
+    SPELL_VALARJARS_BOND_ODYN           = 229529, // stage 2, lasts 1.5 seconds and is refreshed while they stand together
     SPELL_REVIVIFY                      = 228171
 };
 
@@ -98,8 +105,9 @@ enum OdynEvents
 {
     // Odyn
     EVENT_DRAW_POWER = 1,
+    EVENT_LEAP_INTO_BATTLE,
     EVENT_SPEAR_OF_LIGHT,
-    EVENT_SHATTER,
+    EVENT_TEST_OF_THE_AGES,
     EVENT_STORMFORGED_SPEAR,
     EVENT_STORM_OF_JUSTICE,
     EVENT_CLEAR_DRAW_POWER,
@@ -146,6 +154,7 @@ enum OdynActions
     ACTION_DRAW_POWER_ENDED,        // Draw Power aura -> Odyn
     ACTION_UNERRING_BLAST_CAST,     // Unerring Blast -> Odyn
     ACTION_WITHDRAW,                // Odyn -> Hymdall and Hyrja
+    ACTION_TEST_OF_THE_AGES,        // Odyn -> Hymdall or Hyrja: join the fight in stage 2
     ACTION_ENCOUNTER_RESET,         // Odyn -> Hymdall and Hyrja
     ACTION_ENCOUNTER_DONE           // Odyn -> Hymdall and Hyrja
 };
@@ -154,6 +163,7 @@ enum OdynMisc
 {
     POINT_LEAP_INTO_BATTLE  = 1,
     POINT_WITHDRAW          = 2,
+    POINT_REJOIN            = 3,
 
     DATA_RUNE_INDEX         = 1,
     DATA_SUBDUED            = 2,
@@ -203,6 +213,13 @@ float const RuneRadius              = 4.0f;
 int32 const LieutenantSubduedPct    = 25;
 int32 const OdynStormPct            = 55;
 int32 const OdynDefeatedPct         = 10;
+int32 const LieutenantLeavePct      = 85;
+
+// Looking For Raid and Normal share their timers
+bool IsEasyRaid(Difficulty difficulty)
+{
+    return difficulty == DIFFICULTY_LFR_NEW || difficulty == DIFFICULTY_NORMAL_RAID;
+}
 
 namespace
 {
@@ -274,6 +291,9 @@ struct boss_odyn_tov : public BossAI
             case ACTION_UNERRING_BLAST_CAST:
                 // the damage of each missile is calculated when it lands, keep the rune bonus until then
                 events.ScheduleEvent(EVENT_CLEAR_DRAW_POWER, 5s);
+                // 35 seconds (45 on the easy difficulties) from the start of the 3 second cast
+                if (_stage == STAGE_VALARJAR || _stage == STAGE_ODYN)
+                    events.RescheduleEvent(EVENT_DRAW_POWER, IsEasyRaid(GetDifficulty()) ? 42s : 32s);
                 break;
             default:
                 break;
@@ -288,7 +308,10 @@ struct boss_odyn_tov : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
 
         events.Reset();
-        events.ScheduleEvent(EVENT_DRAW_POWER, 35s);
+        if (IsEasyRaid(GetDifficulty()))
+            events.ScheduleEvent(EVENT_DRAW_POWER, 45s);
+        else
+            events.ScheduleEvent(EVENT_DRAW_POWER, IsMythic() ? 35s : 40s);
     }
 
     void StartStageTwo()
@@ -300,9 +323,8 @@ struct boss_odyn_tov : public BossAI
                 lieutenant->AI()->DoAction(ACTION_WITHDRAW);
 
         Talk(SAY_ODYN_STAGE_2);
-        me->SetFaction(FACTION_MONSTER_2);
-        me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-        me->GetMotionMaster()->MoveJump(OdynLeapPosition, 25.0f, 10.0f, POINT_LEAP_INTO_BATTLE);
+        events.CancelEvent(EVENT_DRAW_POWER);
+        events.ScheduleEvent(EVENT_LEAP_INTO_BATTLE, 8s);
     }
 
     void StartStageThree()
@@ -312,13 +334,22 @@ struct boss_odyn_tov : public BossAI
 
         events.CancelEvent(EVENT_DRAW_POWER);
         events.CancelEvent(EVENT_SPEAR_OF_LIGHT);
-        events.CancelEvent(EVENT_SHATTER);
+        events.CancelEvent(EVENT_TEST_OF_THE_AGES);
         me->RemoveAurasDueToSpell(SPELL_DRAW_POWER);
         ClearDrawPower();
 
+        for (uint32 data : { DATA_HYMDALL, DATA_HYRJA })
+            if (Creature* lieutenant = instance->GetCreature(data))
+                lieutenant->AI()->DoAction(ACTION_WITHDRAW);
+
+        me->RemoveAurasDueToSpell(SPELL_SPEAR_TRANSITION_HOLY);
+        DoCastSelf(SPELL_SPEAR_TRANSITION_THUNDER, true);
         DoCastSelf(SPELL_ARCING_STORM, true);
-        events.ScheduleEvent(EVENT_STORM_OF_JUSTICE, 15s);
-        events.ScheduleEvent(EVENT_STORMFORGED_SPEAR, 18s);
+
+        _stormOfJusticeCount = 0;
+        _stormforgedSpearCount = 0;
+        events.ScheduleEvent(EVENT_STORM_OF_JUSTICE, 4s);
+        events.ScheduleEvent(EVENT_STORMFORGED_SPEAR, 9s);
     }
 
     void FinishEncounter()
@@ -382,8 +413,19 @@ struct boss_odyn_tov : public BossAI
             return;
 
         me->SetReactState(REACT_AGGRESSIVE);
+        DoCastSelf(SPELL_SPEAR_TRANSITION_HOLY, true);
         DoZoneInCombat();
-        events.ScheduleEvent(EVENT_SPEAR_OF_LIGHT, 5s);
+
+        events.ScheduleEvent(EVENT_DRAW_POWER, IsMythic() ? 37500ms : 43s);
+        // every 10 seconds, about every 15 on Mythic (encounter guides; not timed by the boss mod)
+        events.ScheduleEvent(EVENT_SPEAR_OF_LIGHT, IsMythic() ? 15s : 10s);
+
+        // Test of the Ages: Hyrja is the first to come back
+        if (!IsEasyRaid(GetDifficulty()))
+        {
+            _nextLieutenant = DATA_HYRJA;
+            events.ScheduleEvent(EVENT_TEST_OF_THE_AGES, 16s);
+        }
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo = nullptr*/) override
@@ -419,6 +461,11 @@ struct boss_odyn_tov : public BossAI
     void JustSummoned(Creature* summon) override
     {
         summons.Summon(summon);
+
+        // each spear throws out Glowing Fragments as it lands (227712 effect 3: five, three in Looking For Raid)
+        if (summon->GetEntry() == NPC_SPEAR_OF_LIGHT)
+            for (uint32 i = 0; i < (IsLFR() ? 3u : 5u); ++i)
+                me->CastSpell(summon->GetRandomPoint(summon->GetPosition(), 20.0f), SPELL_GLOWING_FRAGMENT_AT, true);
     }
 
     void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
@@ -459,7 +506,12 @@ struct boss_odyn_tov : public BossAI
 
         Trinity::Containers::RandomShuffle(players);
 
-        for (uint32 i = 0; i < RuneCount; ++i)
+        // three runes in stage 1 on the easy difficulties, all five otherwise
+        std::vector<uint32> runes = { 0, 1, 2, 3, 4 };
+        if (_stage == STAGE_VALARJAR && IsEasyRaid(GetDifficulty()))
+            Trinity::Containers::RandomResize(runes, 3);
+
+        for (uint32 i : runes)
         {
             SetRuneActive(i, true);
 
@@ -497,50 +549,38 @@ struct boss_odyn_tov : public BossAI
         switch (events.ExecuteEvent())
         {
             case EVENT_DRAW_POWER:
-                DrawPower();
-                events.ScheduleEvent(EVENT_DRAW_POWER, 65s);
+                DrawPower(); // the next one is scheduled when Unerring Blast has been cast
+                break;
+            case EVENT_LEAP_INTO_BATTLE:
+                me->SetFaction(FACTION_MONSTER_2);
+                me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+                me->GetMotionMaster()->MoveJump(OdynLeapPosition, 25.0f, 10.0f, POINT_LEAP_INTO_BATTLE);
+                break;
+            case EVENT_TEST_OF_THE_AGES:
+                if (Creature* lieutenant = instance->GetCreature(_nextLieutenant))
+                    lieutenant->AI()->DoAction(ACTION_TEST_OF_THE_AGES);
+                _nextLieutenant = _nextLieutenant == DATA_HYRJA ? DATA_HYMDALL : DATA_HYRJA;
+                events.ScheduleEvent(EVENT_TEST_OF_THE_AGES, IsMythic() ? 66s : 69500ms);
                 break;
             case EVENT_CLEAR_DRAW_POWER:
                 ClearDrawPower();
                 break;
             case EVENT_SPEAR_OF_LIGHT:
             {
+                // "several players": three on Mythic according to the encounter guides, used for every difficulty
                 std::vector<Player*> players;
                 GetAlivePlayers(me, players);
-                Trinity::Containers::RandomResize(players, IsLFR() ? 3 : 5); // 227712 effect 3
+                Trinity::Containers::RandomResize(players, 3);
                 for (Player* player : players)
                     me->CastSpell(player->GetPosition(), SPELL_SPEAR_OF_LIGHT, true);
 
-                events.ScheduleEvent(EVENT_SHATTER, 5s);
-                events.ScheduleEvent(EVENT_SPEAR_OF_LIGHT, 12s, 15s);
-                break;
-            }
-            case EVENT_SHATTER:
-            {
-                std::vector<Creature*> spears;
-                for (ObjectGuid const& guid : summons)
-                    if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
-                        if (summon->GetEntry() == NPC_SPEAR_OF_LIGHT)
-                            spears.push_back(summon);
-
-                if (spears.empty())
-                    break;
-
-                DoCastAOE(SPELL_SHATTER, true);
-                for (Creature* spear : spears)
-                {
-                    // 231016 effect 1: five fragments for each spear
-                    for (uint32 i = 0; i < 5; ++i)
-                        me->CastSpell(spear->GetRandomPoint(spear->GetPosition(), 20.0f), SPELL_GLOWING_FRAGMENT_AT, true);
-
-                    spear->DespawnOrUnsummon();
-                }
+                events.ScheduleEvent(EVENT_SPEAR_OF_LIGHT, IsMythic() ? 15s : 10s);
                 break;
             }
             case EVENT_STORM_OF_JUSTICE:
                 Talk(SAY_ODYN_STORM_OF_JUSTICE);
                 DoCastAOE(SPELL_STORM_OF_JUSTICE, true);
-                events.ScheduleEvent(EVENT_STORM_OF_JUSTICE, 12s);
+                events.ScheduleEvent(EVENT_STORM_OF_JUSTICE, (++_stormOfJusticeCount % 3) ? 11s : 13500ms);
                 break;
             case EVENT_STORMFORGED_SPEAR:
                 if (Unit* victim = me->GetVictim())
@@ -548,7 +588,7 @@ struct boss_odyn_tov : public BossAI
                     Talk(SAY_ODYN_STORMFORGED_SPEAR, victim);
                     DoCast(victim, SPELL_STORMFORGED_SPEAR);
                 }
-                events.ScheduleEvent(EVENT_STORMFORGED_SPEAR, 16s);
+                events.ScheduleEvent(EVENT_STORMFORGED_SPEAR, (++_stormforgedSpearCount % 3) ? 11s : 13500ms);
                 break;
             default:
                 break;
@@ -558,6 +598,9 @@ struct boss_odyn_tov : public BossAI
 private:
     uint8 _stage;
     bool _defeated;
+    uint8 _stormOfJusticeCount = 0;
+    uint8 _stormforgedSpearCount = 0;
+    uint32 _nextLieutenant = DATA_HYRJA;
     std::array<bool, RuneCount> _runeActive;
     ObjectGuid _lastMeleeTarget;
 };
@@ -567,14 +610,16 @@ private:
 struct npc_valarjar_lieutenant_tov : public ScriptedAI
 {
     npc_valarjar_lieutenant_tov(Creature* creature, uint32 partnerData, Position const& withdrawPosition) : ScriptedAI(creature),
-        _instance(creature->GetInstanceScript()), _partnerData(partnerData), _withdrawPosition(withdrawPosition),
-        _subdued(false), _pendingSubdue(false), _withdrawn(false) { }
+        _instance(creature->GetInstanceScript()), _stageTwo(false), _partnerData(partnerData), _withdrawPosition(withdrawPosition),
+        _subdued(false), _pendingSubdue(false), _pendingLeave(false), _withdrawn(false) { }
 
     void JustAppeared() override
     {
         _events.Reset();
+        _stageTwo = false;
         _subdued = false;
         _pendingSubdue = false;
+        _pendingLeave = false;
 
         // the template faction is the friendly one they have before and after the encounter
         if (_instance->GetBossState(DATA_ODYN) == DONE)
@@ -593,6 +638,9 @@ struct npc_valarjar_lieutenant_tov : public ScriptedAI
 
     void JustEngagedWith(Unit* /*who*/) override
     {
+        if (_stageTwo)
+            return;
+
         _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 2);
         me->setActive(true);
         DoZoneInCombat();
@@ -613,35 +661,57 @@ struct npc_valarjar_lieutenant_tov : public ScriptedAI
 
     void EnterEvadeMode(EvadeReason /*why*/) override
     {
-        if (_withdrawn)
+        // in stage 2 it is Odyn who decides that the raid has wiped
+        if (_withdrawn || _stageTwo)
             return;
 
         if (Creature* odyn = _instance->GetCreature(DATA_ODYN))
             odyn->AI()->DoAction(ACTION_LIEUTENANT_EVADED);
     }
 
+    void Withdraw()
+    {
+        if (_withdrawn)
+            return;
+
+        _withdrawn = true;
+        _pendingLeave = false;
+        _events.Reset();
+        _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+        me->InterruptNonMeleeSpells(true);
+        me->RemoveAurasDueToSpell(SPELL_VALARJARS_BOND);
+        me->RemoveAurasDueToSpell(SPELL_VALARJARS_BOND_ODYN);
+        me->SetReactState(REACT_PASSIVE);
+        me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+        me->AttackStop();
+        me->CombatStop(true);
+        EngagementOver();
+        me->GetMotionMaster()->MoveJump(_withdrawPosition, 25.0f, 10.0f, POINT_WITHDRAW);
+    }
+
     void DoAction(int32 action) override
     {
         switch (action)
         {
-            case ACTION_WITHDRAW:
             case ACTION_ENCOUNTER_DONE:
-                if (action == ACTION_ENCOUNTER_DONE)
-                    me->SetFaction(FACTION_FRIENDLY);
-
+                Withdraw();
+                me->SetFaction(FACTION_FRIENDLY);
+                break;
+            case ACTION_WITHDRAW:
                 if (_withdrawn)
+                    _stageTwo = false; // also stops a return to the arena that is still in the air
+                Withdraw();
+                break;
+            case ACTION_TEST_OF_THE_AGES:
+                if (!_withdrawn)
                     break;
 
-                _withdrawn = true;
-                _events.Reset();
-                _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-                me->InterruptNonMeleeSpells(true);
-                me->RemoveAurasDueToSpell(SPELL_VALARJARS_BOND);
-                me->SetReactState(REACT_PASSIVE);
-                me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                me->AttackStop();
-                me->CombatStop(true);
-                me->GetMotionMaster()->MoveJump(_withdrawPosition, 25.0f, 10.0f, POINT_WITHDRAW);
+                // they come back healed: Revivify restores them completely on these difficulties
+                _stageTwo = true;
+                _subdued = false;
+                _pendingSubdue = false;
+                me->SetFullHealth();
+                me->GetMotionMaster()->MoveJump(me->GetHomePosition(), 25.0f, 10.0f, POINT_REJOIN);
                 break;
             case ACTION_ENCOUNTER_RESET:
                 _events.Reset();
@@ -653,15 +723,43 @@ struct npc_valarjar_lieutenant_tov : public ScriptedAI
         }
     }
 
-    // At 25% health they stop taking damage and try to heal themselves with Revivify
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type != EFFECT_MOTION_TYPE || pointId != POINT_REJOIN || !_stageTwo)
+            return;
+
+        _withdrawn = false;
+        _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 2);
+        me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+        me->SetReactState(REACT_AGGRESSIVE);
+        DoZoneInCombat();
+
+        _events.Reset();
+        _events.ScheduleEvent(EVENT_CHECK_BOND, 1s);
+        ScheduleAbilities();
+    }
+
     void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/, SpellInfo const* /*spellInfo = nullptr*/) override
     {
-        if (_withdrawn || _subdued)
+        if (_withdrawn || _subdued || _pendingLeave)
         {
             damage = 0;
             return;
         }
 
+        // Stage 2: they leave the arena again at 85% health
+        if (_stageTwo)
+        {
+            if (me->HealthBelowPctDamaged(LieutenantLeavePct, damage))
+            {
+                uint64 floor = me->CountPctFromMaxHealth(LieutenantLeavePct);
+                damage = me->GetHealth() > floor ? uint32(me->GetHealth() - floor) : 0;
+                _pendingLeave = true; // handled on the next update, not from inside the damage calculation
+            }
+            return;
+        }
+
+        // Stage 1: at 25% health they stop taking damage and heal themselves with Revivify
         if (!me->HealthBelowPctDamaged(LieutenantSubduedPct, damage))
             return;
 
@@ -684,9 +782,42 @@ struct npc_valarjar_lieutenant_tov : public ScriptedAI
             _subdued = false;
     }
 
+    void CheckBond()
+    {
+        if (_stageTwo)
+        {
+            // Heroic and Mythic: the bond also ties them to Odyn
+            Creature* odyn = _instance->GetCreature(DATA_ODYN);
+            if (odyn && me->IsWithinDist2d(odyn, ValarjarsBondRange))
+            {
+                DoCastSelf(SPELL_VALARJARS_BOND_ODYN, true);
+                odyn->CastSpell(odyn, SPELL_VALARJARS_BOND_ODYN, true);
+            }
+            return;
+        }
+
+        Creature* partner = _instance->GetCreature(_partnerData);
+        if (partner && partner->IsAlive() && me->IsWithinDist2d(partner, ValarjarsBondRange))
+        {
+            if (!me->HasAura(SPELL_VALARJARS_BOND))
+                DoCastSelf(SPELL_VALARJARS_BOND, true);
+        }
+        else
+            me->RemoveAurasDueToSpell(SPELL_VALARJARS_BOND);
+    }
+
     void UpdateAI(uint32 diff) override
     {
-        if (_withdrawn || !UpdateVictim())
+        if (_withdrawn)
+            return;
+
+        if (_pendingLeave)
+        {
+            Withdraw();
+            return;
+        }
+
+        if (!UpdateVictim())
             return;
 
         if (_pendingSubdue)
@@ -718,19 +849,9 @@ struct npc_valarjar_lieutenant_tov : public ScriptedAI
             case 0:
                 break;
             case EVENT_CHECK_BOND:
-            {
-                Creature* partner = _instance->GetCreature(_partnerData);
-                if (partner && partner->IsAlive() && me->IsWithinDist2d(partner, ValarjarsBondRange))
-                {
-                    if (!me->HasAura(SPELL_VALARJARS_BOND))
-                        DoCastSelf(SPELL_VALARJARS_BOND, true);
-                }
-                else
-                    me->RemoveAurasDueToSpell(SPELL_VALARJARS_BOND);
-
+                CheckBond();
                 _events.ScheduleEvent(EVENT_CHECK_BOND, 1s);
                 break;
-            }
             default:
                 ExecuteAbility(eventId);
                 break;
@@ -738,26 +859,42 @@ struct npc_valarjar_lieutenant_tov : public ScriptedAI
     }
 
 protected:
+    bool IsEasy() const { return IsEasyRaid(GetDifficulty()); }
+
+    // BigWigs keeps a fixed list for the first Mythic casts and falls back to 20 seconds after it
+    template<std::size_t N>
+    static Milliseconds MythicTimer(std::array<uint32, N> const& timers, uint32 castCount)
+    {
+        return castCount < N ? Seconds(timers[castCount]) : 20s;
+    }
+
     InstanceScript* _instance;
     EventMap _events;
+    bool _stageTwo;
 
 private:
     uint32 _partnerData;
     Position _withdrawPosition;
     bool _subdued;
     bool _pendingSubdue;
+    bool _pendingLeave;
     bool _withdrawn;
 };
 
 // 114361 - Hymdall
 struct npc_hymdall_tov : public npc_valarjar_lieutenant_tov
 {
-    npc_hymdall_tov(Creature* creature) : npc_valarjar_lieutenant_tov(creature, DATA_HYRJA, HymdallWithdrawPos) { }
+    npc_hymdall_tov(Creature* creature) : npc_valarjar_lieutenant_tov(creature, DATA_HYRJA, HymdallWithdrawPos), _hornCount(0) { }
 
     void ScheduleAbilities() override
     {
+        _hornCount = 0;
+        // Dancing Blade is not timed by the boss mod; 20 seconds is the reference core's value
         _events.ScheduleEvent(EVENT_DANCING_BLADE, 20s);
-        _events.ScheduleEvent(EVENT_HORN_OF_VALOR, 75s);
+        if (_stageTwo)
+            _events.ScheduleEvent(EVENT_HORN_OF_VALOR, 10s);
+        else
+            _events.ScheduleEvent(EVENT_HORN_OF_VALOR, IsEasy() ? 10s : 8s);
     }
 
     void ExecuteAbility(uint32 eventId) override
@@ -773,25 +910,53 @@ struct npc_hymdall_tov : public npc_valarjar_lieutenant_tov
                 Talk(SAY_HYMDALL_HORN_ANNOUNCE);
                 Talk(SAY_HYMDALL_HORN);
                 DoCastAOE(SPELL_HORN_OF_VALOR);
-                _events.ScheduleEvent(EVENT_HORN_OF_VALOR, 75s);
+                ++_hornCount;
+                if (IsEasy())
+                    _events.ScheduleEvent(EVENT_HORN_OF_VALOR, 75s);
+                else if (IsMythic() && !_stageTwo)
+                    _events.ScheduleEvent(EVENT_HORN_OF_VALOR, MythicTimer(HornOfValorMythic, _hornCount));
+                else
+                    _events.ScheduleEvent(EVENT_HORN_OF_VALOR, (_hornCount % 2) ? 27s : 43s);
                 break;
             default:
                 break;
         }
     }
+
+private:
+    static constexpr std::array<uint32, 5> HornOfValorMythic = { 8, 22, 20, 35, 53 };
+
+    uint32 _hornCount;
 };
 
 // 114360 - Hyrja
 struct npc_hyrja_tov : public npc_valarjar_lieutenant_tov
 {
-    npc_hyrja_tov(Creature* creature) : npc_valarjar_lieutenant_tov(creature, DATA_HYMDALL, HyrjaWithdrawPos), _expelLightCount(0) { }
+    npc_hyrja_tov(Creature* creature) : npc_valarjar_lieutenant_tov(creature, DATA_HYMDALL, HyrjaWithdrawPos), _expelLightCount(0), _shieldCount(0) { }
 
     void ScheduleAbilities() override
     {
-        Talk(SAY_HYRJA_AGGRO);
         _expelLightCount = 0;
-        _events.ScheduleEvent(EVENT_EXPEL_LIGHT, 20s);
-        _events.ScheduleEvent(EVENT_SHIELD_OF_LIGHT, 30s);
+        _shieldCount = 0;
+
+        if (_stageTwo)
+        {
+            _events.ScheduleEvent(EVENT_EXPEL_LIGHT, 5s);
+            _events.ScheduleEvent(EVENT_SHIELD_OF_LIGHT, 9500ms);
+            return;
+        }
+
+        Talk(SAY_HYRJA_AGGRO);
+        if (IsEasy())
+        {
+            _events.ScheduleEvent(EVENT_SHIELD_OF_LIGHT, 30s);
+            _events.ScheduleEvent(EVENT_EXPEL_LIGHT, 40s);
+        }
+        else
+        {
+            _events.ScheduleEvent(EVENT_SHIELD_OF_LIGHT, IsMythic() ? 20s : 24s);
+            _events.ScheduleEvent(EVENT_EXPEL_LIGHT, IsMythic() ? 25s : 32s);
+        }
     }
 
     void ExecuteAbility(uint32 eventId) override
@@ -801,8 +966,15 @@ struct npc_hyrja_tov : public npc_valarjar_lieutenant_tov
             case EVENT_EXPEL_LIGHT:
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true))
                     DoCast(target, SPELL_EXPEL_LIGHT);
-                // two casts 20 seconds apart, then a longer pause
-                _events.ScheduleEvent(EVENT_EXPEL_LIGHT, (++_expelLightCount % 2) ? 20s : 55s);
+                ++_expelLightCount;
+                if (IsEasy())
+                    _events.ScheduleEvent(EVENT_EXPEL_LIGHT, (_expelLightCount % 2) ? 20s : 55s);
+                else if (_stageTwo)
+                    _events.ScheduleEvent(EVENT_EXPEL_LIGHT, 18s);
+                else if (IsMythic())
+                    _events.ScheduleEvent(EVENT_EXPEL_LIGHT, MythicTimer(ExpelLightMythic, _expelLightCount));
+                else
+                    _events.ScheduleEvent(EVENT_EXPEL_LIGHT, (_expelLightCount % 2) ? 32s : 38s);
                 break;
             case EVENT_SHIELD_OF_LIGHT:
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true))
@@ -811,7 +983,15 @@ struct npc_hyrja_tov : public npc_valarjar_lieutenant_tov
                     me->SetFacingToObject(target);
                     DoCast(target, SPELL_SHIELD_OF_LIGHT);
                 }
-                _events.ScheduleEvent(EVENT_SHIELD_OF_LIGHT, 35s);
+                ++_shieldCount;
+                if (IsEasy())
+                    _events.ScheduleEvent(EVENT_SHIELD_OF_LIGHT, 75s);
+                else if (_stageTwo)
+                    _events.ScheduleEvent(EVENT_SHIELD_OF_LIGHT, 25500ms);
+                else if (IsMythic())
+                    _events.ScheduleEvent(EVENT_SHIELD_OF_LIGHT, MythicTimer(ShieldOfLightMythic, _shieldCount));
+                else
+                    _events.ScheduleEvent(EVENT_SHIELD_OF_LIGHT, (_shieldCount % 2) ? 32s : 38s);
                 break;
             default:
                 break;
@@ -819,7 +999,11 @@ struct npc_hyrja_tov : public npc_valarjar_lieutenant_tov
     }
 
 private:
-    uint8 _expelLightCount;
+    static constexpr std::array<uint32, 6> ExpelLightMythic = { 25, 20, 15, 30, 20, 15 };
+    static constexpr std::array<uint32, 6> ShieldOfLightMythic = { 20, 20, 33, 22, 20, 35 };
+
+    uint32 _expelLightCount;
+    uint32 _shieldCount;
 };
 
 // 114996 - Valarjar Runebearer
