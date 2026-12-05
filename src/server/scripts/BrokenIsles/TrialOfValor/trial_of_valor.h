@@ -56,6 +56,18 @@ enum TOVCreatureIds
     NPC_SPEAR_OF_LIGHT              = 114467,
     NPC_DANCING_BLADE               = 114560,
     NPC_RAGING_TEMPEST              = 114485,
+
+    // Helya
+    NPC_ORB_OF_CORRUPTION           = 114523,
+    NPC_ORB_OF_CORROSION            = 114566,
+    NPC_BILEWATER_SLIME             = 114553,
+    NPC_STRIKING_TENTACLE           = 114881,
+    NPC_GRIPPING_TENTACLE           = 114900,
+    NPC_GRIPPING_TENTACLE_BASE_1    = 114901,
+    NPC_GRIPPING_TENTACLE_BASE_2    = 114905,
+    NPC_GRIMELORD                   = 114709,
+    NPC_NIGHT_WATCH_MARINER         = 114809,
+    NPC_DECAYING_MINION             = 114568,
 };
 
 enum TOVGameObjectIds
