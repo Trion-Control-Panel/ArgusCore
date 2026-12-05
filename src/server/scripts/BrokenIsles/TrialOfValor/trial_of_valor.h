@@ -69,6 +69,7 @@ enum TOVCreatureIds
     NPC_NIGHT_WATCH_MARINER         = 114809,
     NPC_DECAYING_MINION             = 114568,
     NPC_KVALDIR_LONGBOAT            = 115941,
+    NPC_HELARJAR_MISTWATCHER        = 116335,
 };
 
 enum TOVGameObjectIds

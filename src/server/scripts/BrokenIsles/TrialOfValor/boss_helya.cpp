@@ -30,8 +30,7 @@
  *  - positions, summon groups, the order of the stage changes: the LegionCore (uWoW) script and world database
  *
  * Not implemented, see ARGUSCORE_FIXES.md:
- *  - the Mythic Helarjar Mistwatchers and Mist Infusion
- *  - the trash around the platform holding Helya back until it is dead
+ *  - Mythic: Corrupted (the mind control of an axion that is not healed off)
  *  - on Mythic one of the nine tentacle points is left out; which one retail leaves out is not known
  */
 
@@ -118,7 +117,13 @@ enum HelyaSpells
     SPELL_LANTERN_OF_DARKNESS           = 228619,
 
     // Decaying Minion
-    SPELL_VIGOR                         = 203816
+    SPELL_VIGOR                         = 203816,
+
+    // Helarjar Mistwatcher (Mythic)
+    SPELL_BLEAK_ERUPTION                = 231862,
+    SPELL_MIST_INFUSION                 = 228854,
+
+    SPELL_RALLY_OF_THE_KVALDIR          = 232346
 };
 
 enum HelyaEvents
@@ -150,7 +155,8 @@ enum HelyaTexts
 {
     SAY_HELYA_INTRO_1           = 0,  // Oh no... Odyn's mighty champions have come to end my reign. ...
     SAY_HELYA_INTRO_2           = 1,  // So kind of you to deliver your souls to me...
-    SAY_HELYA_AGGRO             = 2,  // Come, mortals. You have earned an eternity of torment!
+    SAY_HELYA_RELEASED          = 2,  // Come, mortals. You have earned an eternity of torment!
+    SAY_HELYA_AGGRO             = 3,  // Your souls belong to me!
     SAY_HELYA_BILEWATER_BREATH  = 4,  // Relish the cold kiss of the sea!
     SAY_HELYA_STAGE_2           = 6,  // Soon you will join the ranks of my Kvaldir!
     SAY_HELYA_STAGE_3           = 8,  // Your efforts are for naught, mortals! Odyn will NEVER be free!
@@ -182,6 +188,15 @@ float const FuryOfTheMawWindSpeed   = 6.0f;
 
 Position const HelyaOutsidePosition = { 553.95f, 733.01f, 5.1663f, 4.03013f };
 Position const HelyaHomePosition    = { 524.031f, 699.055f, 5.17631f, 4.29875f };
+Position const MistwatcherPositions[2] =
+{
+    { 564.366f,  653.4237f, 17.9559f,  2.401197f },
+    { 469.7802f, 703.5213f, 17.96658f, 6.12398f  }
+};
+
+// the Kvaldir and their beasts around the platform; Helya only joins the fight once they are dead
+uint32 const HelyaGuardEntries[] = { 114547, 114922, 114813, 114539, 114932, 114548, 114811 };
+
 Position const GrimelordPosition    = { 458.674f, 639.483f, 7.53757f, 4.433769f };
 Position const MarinerPosition      = { 516.007f, 614.179f, 5.5823f, 3.943812f };
 // where a longboat appears and the first point it sails to; the left one carries the Mariner, the right one the Grimelord
@@ -263,6 +278,37 @@ struct boss_helya_tov : public BossAI
         me->SetMaxPower(POWER_ENERGY, 100); // power is set to 0 in Creature::UpdateMaxPower
         me->SetReactState(REACT_AGGRESSIVE);
         DoCastSelf(SPELL_HELYA_ENERGY_BLUE, true);
+
+        // her guards may not be loaded yet when she appears, so the first look at them waits a moment
+        _guarded = instance->GetBossState(DATA_HELYA) != DONE;
+        _guardCheckTimer = 5000;
+        if (_guarded)
+            me->SetImmuneToPC(true);
+    }
+
+    bool HasGuardsAlive() const
+    {
+        for (uint32 entry : HelyaGuardEntries)
+        {
+            std::list<Creature*> guards;
+            me->GetCreatureListWithEntryInGrid(guards, entry, 150.0f);
+            for (Creature const* guard : guards)
+                if (guard->IsAlive())
+                    return true;
+        }
+
+        return false;
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        // Mythic: a Mist Infusion that goes through brings the next Fury of the Maw 30% closer
+        if (spellInfo->Id != SPELL_MIST_INFUSION || _stage != HELYA_STAGE_2 || _furyActive)
+            return;
+
+        Milliseconds remaining = events.GetTimeUntilEvent(EVENT_FURY_OF_THE_MAW);
+        if (remaining != Milliseconds::max())
+            events.RescheduleEvent(EVENT_FURY_OF_THE_MAW, remaining > 14350ms ? remaining - 13350ms : 1s);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -429,8 +475,12 @@ struct boss_helya_tov : public BossAI
 
         switch (summon->GetEntry())
         {
-            case NPC_GRIMELORD:
             case NPC_NIGHT_WATCH_MARINER:
+                if (_stage == HELYA_STAGE_3)
+                    summon->CastSpell(summon, SPELL_RALLY_OF_THE_KVALDIR, true);
+                DoZoneInCombat(summon);
+                break;
+            case NPC_GRIMELORD:
             case NPC_DECAYING_MINION:
             case NPC_GRIPPING_TENTACLE:
                 DoZoneInCombat(summon);
@@ -565,6 +615,23 @@ struct boss_helya_tov : public BossAI
 
     void UpdateAI(uint32 diff) override
     {
+        if (_guarded)
+        {
+            if (_guardCheckTimer > diff)
+            {
+                _guardCheckTimer -= diff;
+                return;
+            }
+
+            _guardCheckTimer = 2000;
+            if (HasGuardsAlive())
+                return;
+
+            _guarded = false;
+            me->SetImmuneToPC(false);
+            Talk(SAY_HELYA_RELEASED);
+        }
+
         if (!UpdateVictim())
             return;
 
@@ -689,7 +756,12 @@ struct boss_helya_tov : public BossAI
             case EVENT_LONGBOAT_CREW:
                 me->SummonCreature(NPC_NIGHT_WATCH_MARINER, MarinerPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
                 if (_stage == HELYA_STAGE_2)
+                {
                     me->SummonCreature(NPC_GRIMELORD, GrimelordPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
+                    if (IsMythic())
+                        for (Position const& pos : MistwatcherPositions)
+                            me->SummonCreature(NPC_HELARJAR_MISTWATCHER, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
+                }
                 break;
             case EVENT_STAGE_THREE_START:
                 Talk(SAY_HELYA_STAGE_3);
@@ -724,6 +796,8 @@ private:
     bool _pendingStageTwo;
     bool _furyActive;
     bool _introDone;
+    bool _guarded = false;
+    uint32 _guardCheckTimer = 2000;
 };
 
 // 114523 - Orb of Corruption
@@ -1034,6 +1108,38 @@ private:
     EventMap _events;
 };
 
+// 116335 - Helarjar Mistwatcher
+struct npc_helarjar_mistwatcher : public ScriptedAI
+{
+    npc_helarjar_mistwatcher(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustAppeared() override
+    {
+        me->SetFaction(FACTION_MONSTER_2);
+        me->SetReactState(REACT_PASSIVE);
+        DoCastSelf(SPELL_BLEAK_ERUPTION, true);
+        _events.ScheduleEvent(EVENT_ADD_1, 3s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        if (_events.ExecuteEvent() == EVENT_ADD_1)
+        {
+            if (Creature* helya = GetHelya(me))
+                DoCast(helya, SPELL_MIST_INFUSION);
+            _events.ScheduleEvent(EVENT_ADD_1, 7s);
+        }
+    }
+
+private:
+    EventMap _events;
+};
+
 // 228054 - Taint of the Sea
 class spell_helya_taint_of_the_sea : public AuraScript
 {
@@ -1213,6 +1319,7 @@ void AddSC_boss_helya_tov()
     RegisterTrialOfValorCreatureAI(npc_grimelord);
     RegisterTrialOfValorCreatureAI(npc_night_watch_mariner);
     RegisterTrialOfValorCreatureAI(npc_decaying_minion);
+    RegisterTrialOfValorCreatureAI(npc_helarjar_mistwatcher);
     RegisterSpellScript(spell_helya_taint_of_the_sea);
     RegisterSpellScript(spell_helya_tentacle_strike);
     RegisterSpellScript(spell_helya_corrupted_axion);

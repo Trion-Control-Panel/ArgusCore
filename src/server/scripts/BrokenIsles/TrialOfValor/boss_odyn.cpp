@@ -36,7 +36,7 @@
  *  - a Spear of Light shattering when a player touches it, and Shatter Spears (areatrigger shape and cast time unknown)
  *  - Cleansing Flame uses the one polygon that is known for all three of its casts; whether the real three differ
  *    (rotation of the gap) is not known
- *  - Heroic and Mythic: Protected, Runic Brand / Radiant Smite
+ *  - Mythic: Test of the Chosen (229169 / 232301)
  *  - the conversation of the intro (3821); only Odyn's three lines are spoken, with estimated pauses
  */
 
@@ -70,6 +70,13 @@ enum OdynSpells
     SPELL_DRAW_POWER                    = 227503,
     SPELL_UNERRING_BLAST                = 227629,
     SPELL_UNERRING_BLAST_MISSILE        = 230989, // triggers 230990
+    SPELL_UNERRING_BLAST_WIPE_MISSILE   = 231277, // triggers 231278, used when all five runes are still active
+    SPELL_PROTECTED                     = 229584, // Mythic
+    SPELL_RUNIC_BRAND                   = 231297, // Mythic, stage 3
+    SPELL_RUNIC_BRAND_ENERGY            = 231384,
+    SPELL_RADIANT_SMITE                 = 231350,
+    SPELL_RADIANT_SMITE_DAMAGE          = 231355,
+    SPELL_ECHO_OF_RADIANCE              = 231357,
     SPELL_ODYNS_TEST                    = 227626,
     SPELL_SPEAR_OF_LIGHT                = 228870, // missile, triggers 227712 (damage + summons 114467)
     SPELL_GLOWING_FRAGMENT_AT           = 227782,
@@ -124,6 +131,9 @@ enum OdynEvents
     EVENT_CLEAR_DRAW_POWER,
     EVENT_CLEANSING_FLAME,
     EVENT_INTRO_CHECK,
+    EVENT_PROTECTED_CHECK,
+    EVENT_RUNIC_BRAND,
+    EVENT_RADIANT_SMITE,
     EVENT_INTRO_2,
     EVENT_INTRO_3,
 
@@ -203,16 +213,18 @@ struct RuneData
     uint32 RunicShieldSpell;
     uint32 BrandedSpell;
     uint32 DrawPowerSpell;
+    uint32 PlayerBrandSpell;        // Mythic, stages 1 and 2: attuned to this rune
+    uint32 RunicBrandSpell;         // Mythic, stage 3: Runic Brand of this colour
 };
 
-// Colour pairing taken from the reference script: green, blue, yellow, orange, purple
+// green, blue, yellow, orange, purple; the pairing is the same in LegionCore, DestinyCore and the rune positions
 RuneData const Runes[RuneCount] =
 {
-    { DATA_VALARJAR_RUNE_GREEN,  227594, 227500, 227976 },
-    { DATA_VALARJAR_RUNE_BLUE,   227595, 227499, 227975 },
-    { DATA_VALARJAR_RUNE_YELLOW, 227596, 227498, 227974 },
-    { DATA_VALARJAR_RUNE_ORANGE, 227597, 227491, 227973 },
-    { DATA_VALARJAR_RUNE_PURPLE, 227598, 227490, 227961 }
+    { DATA_VALARJAR_RUNE_GREEN,  227594, 227500, 227976, 229583, 231346 },
+    { DATA_VALARJAR_RUNE_BLUE,   227595, 227499, 227975, 229582, 231345 },
+    { DATA_VALARJAR_RUNE_YELLOW, 227596, 227498, 227974, 229581, 231344 },
+    { DATA_VALARJAR_RUNE_ORANGE, 227597, 227491, 227973, 229580, 231342 },
+    { DATA_VALARJAR_RUNE_PURPLE, 227598, 227490, 227961, 229579, 231311 }
 };
 
 // LegionCore (uWoW) values; DestinyCore has four of the same five points
@@ -440,6 +452,8 @@ struct boss_odyn_tov : public BossAI
         _stormforgedSpearCount = 0;
         _cleansingFlameCount = 0;
         events.ScheduleEvent(EVENT_CLEANSING_FLAME, 1s);
+        if (IsMythic())
+            events.ScheduleEvent(EVENT_RUNIC_BRAND, 21s);
         events.ScheduleEvent(EVENT_STORM_OF_JUSTICE, 4s);
         events.ScheduleEvent(EVENT_STORMFORGED_SPEAR, 9s);
     }
@@ -595,8 +609,56 @@ struct boss_odyn_tov : public BossAI
             return;
 
         uint32 runeIndex = summon->AI()->GetData(DATA_RUNE_INDEX);
-        if (runeIndex < RuneCount)
+        if (runeIndex >= RuneCount)
+            return;
+
+        if (!IsMythic())
+        {
             SetRuneActive(runeIndex, false);
+            return;
+        }
+
+        // Mythic: the rune no longer feeds Unerring Blast but stays empowered. Up to four players without a brand are
+        // attuned to it and are Protected from the blast while they stand in it.
+        _runeActive[runeIndex] = false;
+        _runeEmpowered[runeIndex] = true;
+
+        std::vector<Player*> players;
+        GetAlivePlayers(me, players);
+        players.erase(std::remove_if(players.begin(), players.end(), [](Player const* player)
+        {
+            for (RuneData const& rune : Runes)
+                if (player->HasAura(rune.PlayerBrandSpell))
+                    return true;
+            return false;
+        }), players.end());
+
+        Trinity::Containers::RandomResize(players, 4);
+        for (Player* player : players)
+            me->AddAura(Runes[runeIndex].PlayerBrandSpell, player);
+
+        events.RescheduleEvent(EVENT_PROTECTED_CHECK, 500ms);
+    }
+
+    void UpdateProtected()
+    {
+        me->GetMap()->DoOnPlayers([this](Player* player)
+        {
+            bool isProtected = false;
+            for (uint32 i = 0; i < RuneCount && !isProtected; ++i)
+            {
+                if (!_runeEmpowered[i] || !player->HasAura(Runes[i].PlayerBrandSpell))
+                    continue;
+
+                GameObject* rune = instance->GetGameObject(Runes[i].GameObjectData);
+                isProtected = rune && player->IsWithinDist2d(rune, RuneRadius);
+            }
+
+            if (isProtected && !player->HasAura(SPELL_PROTECTED))
+                me->AddAura(SPELL_PROTECTED, player);
+            else if (!isProtected)
+                player->RemoveAurasDueToSpell(SPELL_PROTECTED);
+        });
     }
 
     void SetRuneActive(uint32 runeIndex, bool active)
@@ -611,9 +673,13 @@ struct boss_odyn_tov : public BossAI
         for (uint32 i = 0; i < RuneCount; ++i)
         {
             SetRuneActive(i, false);
+            _runeEmpowered[i] = false;
             me->RemoveAurasDueToSpell(Runes[i].DrawPowerSpell);
+            instance->DoRemoveAurasDueToSpellOnPlayers(Runes[i].PlayerBrandSpell);
         }
 
+        events.CancelEvent(EVENT_PROTECTED_CHECK);
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_PROTECTED);
         summons.DespawnEntry(NPC_VALARJAR_RUNEBEARER);
         me->SetPower(POWER_ENERGY, 0);
     }
@@ -705,6 +771,29 @@ struct boss_odyn_tov : public BossAI
                 events.ScheduleEvent(EVENT_SPEAR_OF_LIGHT, IsMythic() ? 15s : 10s);
                 break;
             }
+            case EVENT_PROTECTED_CHECK:
+                UpdateProtected();
+                events.ScheduleEvent(EVENT_PROTECTED_CHECK, 500ms);
+                break;
+            case EVENT_RUNIC_BRAND:
+            {
+                // Mythic: every player gets a rune at random; six seconds later Radiant Smite makes each of them hurt
+                // everyone nearby who carries a different one
+                DoCastAOE(SPELL_RUNIC_BRAND, true);
+                DoCastSelf(SPELL_RUNIC_BRAND_ENERGY, true);
+
+                std::vector<Player*> players;
+                GetAlivePlayers(me, players);
+                for (Player* player : players)
+                    DoCast(player, Runes[urand(0, RuneCount - 1)].RunicBrandSpell, true);
+
+                events.ScheduleEvent(EVENT_RADIANT_SMITE, 6s);
+                break;
+            }
+            case EVENT_RADIANT_SMITE:
+                DoCastAOE(SPELL_RADIANT_SMITE);
+                events.ScheduleEvent(EVENT_RUNIC_BRAND, 29500ms); // 28 seconds after the 1.5 second cast
+                break;
             case EVENT_CLEANSING_FLAME:
             {
                 // The three casts follow each other every 35 seconds and each flame burns for 35 seconds. Their client
@@ -751,6 +840,7 @@ private:
     uint8 _cleansingFlameCount = 0;
     uint32 _nextLieutenant = DATA_HYRJA;
     std::array<bool, RuneCount> _runeActive;
+    std::array<bool, RuneCount> _runeEmpowered = { };
     ObjectGuid _lastMeleeTarget;
 };
 
@@ -1339,7 +1429,13 @@ class spell_odyn_unerring_blast : public SpellScript
 
     void HandleHitTarget(SpellEffIndex /*effIndex*/)
     {
-        GetCaster()->CastSpell(GetHitUnit(), SPELL_UNERRING_BLAST_MISSILE, true);
+        // with all five runes still active the blast is the one nobody survives
+        Unit* caster = GetCaster();
+        bool allRunesActive = true;
+        for (RuneData const& rune : Runes)
+            allRunesActive = allRunesActive && caster->HasAura(rune.DrawPowerSpell);
+
+        caster->CastSpell(GetHitUnit(), allRunesActive ? SPELL_UNERRING_BLAST_WIPE_MISSILE : SPELL_UNERRING_BLAST_MISSILE, true);
     }
 
     void HandleAfterCast()
@@ -1354,6 +1450,76 @@ class spell_odyn_unerring_blast : public SpellScript
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_odyn_unerring_blast::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
         OnEffectHitTarget += SpellEffectFn(spell_odyn_unerring_blast::HandleHitTarget, EFFECT_0, SPELL_EFFECT_DUMMY);
         AfterCast += SpellCastFn(spell_odyn_unerring_blast::HandleAfterCast);
+    }
+};
+
+// 231384 - Runic Brand
+class spell_odyn_runic_brand_energy : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        // Odyn reaches 100 energy when the aura ends
+        int32 totalTicks = std::max<int32>(1, aurEff->GetTotalTicks());
+        GetTarget()->SetPower(POWER_ENERGY, std::min<int32>(100, int32(aurEff->GetTickNumber()) * 100 / totalTicks));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_odyn_runic_brand_energy::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 231350 - Radiant Smite
+class spell_odyn_radiant_smite : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_RADIANT_SMITE_DAMAGE, SPELL_ECHO_OF_RADIANCE });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target) { return !target->IsPlayer(); });
+    }
+
+    void HandleHitTarget(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        caster->CastSpell(target, SPELL_RADIANT_SMITE_DAMAGE, true);
+        // each player then triggers an Echo of Radiance around himself
+        target->CastSpell(target, SPELL_ECHO_OF_RADIANCE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(caster->GetGUID()));
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_odyn_radiant_smite::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_odyn_radiant_smite::HandleHitTarget, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 231357 - Echo of Radiance
+class spell_odyn_echo_of_radiance : public SpellScript
+{
+    // players who carry the same rune as the one the echo comes from are immune to it
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* caster = GetCaster();
+        uint32 casterBrand = 0;
+        for (RuneData const& rune : Runes)
+            if (caster->HasAura(rune.RunicBrandSpell))
+                casterBrand = rune.RunicBrandSpell;
+
+        targets.remove_if([caster, casterBrand](WorldObject const* target)
+        {
+            Unit const* unit = target->ToUnit();
+            return !target->IsPlayer() || target == caster || (casterBrand && unit->HasAura(casterBrand));
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_odyn_echo_of_radiance::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
     }
 };
 
@@ -1528,6 +1694,9 @@ void AddSC_boss_odyn_tov()
     RegisterSpellScript(spell_odyn_draw_power);
     RegisterSpellScript(spell_odyn_unerring_blast);
     RegisterSpellScript(spell_odyn_arcing_storm);
+    RegisterSpellScript(spell_odyn_runic_brand_energy);
+    RegisterSpellScript(spell_odyn_radiant_smite);
+    RegisterSpellScript(spell_odyn_echo_of_radiance);
     RegisterSpellScriptWithArgs((spell_tov_players_only<TARGET_UNIT_DEST_AREA_ENTRY, false>), "spell_tov_players_only");
     RegisterSpellScriptWithArgs((spell_tov_players_only<TARGET_UNIT_DEST_AREA_ENTRY, true>), "spell_tov_other_players_only");
     RegisterSpellScript(spell_hymdall_horn_of_valor);
